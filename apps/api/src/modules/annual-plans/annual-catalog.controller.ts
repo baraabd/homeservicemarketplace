@@ -4,6 +4,7 @@ import { Public } from '../iam/authentication/decorators/public.decorator';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
+import { WebCheckoutGuard } from '../iam/authentication/guards/web-checkout.guard';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { Roles } from '../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
@@ -46,7 +47,7 @@ export class AnnualCatalogAdminController {
 }
 
 @Controller({ path: 'me/provider/annual-plans', version: '1' })
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, WebCheckoutGuard)
 @Roles('provider')
 export class AnnualCatalogProviderController {
   constructor(private readonly catalog: AnnualCatalogService) {}

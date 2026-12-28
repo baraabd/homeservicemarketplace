@@ -1,5 +1,6 @@
 import {
   validAnnualPaymentMethod,
+  acceptsAccountMethod,
   type AnnualPaymentMethod,
   type AnnualPlan,
   type AnnualPlanCode,
@@ -106,7 +107,7 @@ const reason = z.string().trim().min(3).max(500);
 export const planChange = z.strictObject({ plan: annualPlanSchema, reason });
 export const gatewayChange = z.strictObject({ config: gatewaySchema, reason });
 
-export const methodSchema = z
+const destinationSchema = z
   .strictObject({
     ...destinationFields,
     id: z.union([z.literal(''), z.uuid()]),
@@ -115,6 +116,7 @@ export const methodSchema = z
     nameAr: name,
     nameEn: name,
     kind: z.enum(['QR', 'TRANSFER', 'LINK', 'OFFICE']),
+    instrument: z.literal('APPLE_PAY').optional(),
     rail: z.literal('SYRIATEL_CASH').optional(),
     checkoutUrl: z.string().trim().max(2048),
     officeAddress: z.string().trim().max(500),
@@ -126,6 +128,9 @@ export const methodSchema = z
       (!m.rail || (m.countryCode === 'SY' && m.kind === 'QR')) &&
       validAnnualPaymentMethod(m),
   ) satisfies z.ZodType<AnnualPaymentMethod>;
+export const methodSchema = destinationSchema.refine(
+  (method) => !method.enabled || acceptsAccountMethod(method, method.countryCode),
+);
 export const methodChange = z.strictObject({ method: methodSchema, reason });
 
 // A private reference is valid only when loading a server-owned database row.
@@ -136,4 +141,4 @@ const storedQr = destinationFields.qrImageUrl.or(
     .refine((value) => qrReference(value) !== null),
 );
 export const storedGatewaySchema = gatewaySchema.safeExtend({ qrImageUrl: storedQr });
-export const storedMethodSchema = methodSchema.safeExtend({ qrImageUrl: storedQr });
+export const storedMethodSchema = destinationSchema.safeExtend({ qrImageUrl: storedQr });

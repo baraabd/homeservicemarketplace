@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const platformModule =
-  /^(?:@capacitor\/|@aparajita\/capacitor-|capacitor-|cordova-|react-native(?:\/|$)|expo(?:\/|-|$))/;
+  /^(?:@revenuecat\/|@capacitor\/|@aparajita\/capacitor-|capacitor-|cordova-|react-native(?:\/|$)|expo(?:\/|-|$))/;
 const hardware = new Set([
   'Capacitor',
   'cordova',

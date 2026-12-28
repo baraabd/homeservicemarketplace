@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../runtime/environment';
 import { useState } from 'react';
 import { BriefcaseBusiness, CircleUserRound, MapPin, Menu, X } from 'lucide-react';
 import { Link } from 'react-router';
@@ -148,7 +149,15 @@ export function AppSelector() {
             </section>
             <section>
               <h3>{ar ? 'للمهنيين' : 'For professionals'}</h3>
-              <Link to="/explore/pro">{ar ? 'مزايا العمل والباقات' : 'Benefits and plans'}</Link>
+              <Link to="/explore/pro">
+                {nativeRuntime
+                  ? ar
+                    ? 'مزايا العمل'
+                    : 'Professional benefits'
+                  : ar
+                    ? 'مزايا العمل والباقات'
+                    : 'Benefits and plans'}
+              </Link>
               <Link
                 to={user ? '/provider' : '/explore/pro'}
                 onClick={() => setIntendedApp('provider')}
@@ -164,34 +173,36 @@ export function AppSelector() {
                 {ar ? 'تطبيق العميل' : 'Customer app'}
               </Link>
             </section>
-            <section>
-              <h3>{ar ? 'احصل على التطبيق' : 'Get the app'}</h3>
-              {(['seeker', 'provider'] as const).map((role) => {
-                const links = storeLinks(role);
-                const title =
-                  role === 'provider'
-                    ? ar
-                      ? 'المهني'
-                      : 'Professional'
-                    : ar
-                      ? 'العميل'
-                      : 'Customer';
-                return (
-                  <div key={role} className="flex flex-wrap items-center gap-2">
-                    <strong>{title}</strong>
-                    {links.length ? (
-                      links.map(({ url, label }) => (
-                        <a key={url} className="market-badge" href={url}>
-                          {label}
-                        </a>
-                      ))
-                    ) : (
-                      <a href="#apps">{ar ? 'استخدم الويب' : 'Use the web'}</a>
-                    )}
-                  </div>
-                );
-              })}
-            </section>
+            {!nativeRuntime && (
+              <section>
+                <h3>{ar ? 'احصل على التطبيق' : 'Get the app'}</h3>
+                {(['seeker', 'provider'] as const).map((role) => {
+                  const links = storeLinks(role);
+                  const title =
+                    role === 'provider'
+                      ? ar
+                        ? 'المهني'
+                        : 'Professional'
+                      : ar
+                        ? 'العميل'
+                        : 'Customer';
+                  return (
+                    <div key={role} className="flex flex-wrap items-center gap-2">
+                      <strong>{title}</strong>
+                      {links.length ? (
+                        links.map(({ url, label }) => (
+                          <a key={url} className="market-badge" href={url}>
+                            {label}
+                          </a>
+                        ))
+                      ) : (
+                        <a href="#apps">{ar ? 'استخدم الويب' : 'Use the web'}</a>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            )}
           </div>
           <div className="market-legal">
             <a href="#start" className="inline-flex items-center gap-2 text-xl font-black">

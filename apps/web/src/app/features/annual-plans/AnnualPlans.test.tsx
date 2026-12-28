@@ -501,6 +501,20 @@ describe('Provider country payments', () => {
     });
   }
 
+  it('hides a legacy Apple Pay link in Syria even when the browser supports the wallet', async () => {
+    vi.stubGlobal('isSecureContext', true);
+    vi.stubGlobal('ApplePaySession', { canMakePayments: () => true });
+    try {
+      offer('SY', [{ ...paymera, nameEn: 'Apple Pay' }, mobile]);
+      mount();
+      fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+      expect(screen.queryByText(/Apple Pay/i)).toBeNull();
+      expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps an open bank transfer draft on scanner failure and shows the persisted review after recovery', async () => {
     offer('SA', [mobile, { ...bank, id: 'off', enabled: false }, bank]);
     mock.onPost(payments).reply(() => {

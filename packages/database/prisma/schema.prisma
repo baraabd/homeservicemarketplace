@@ -634,6 +634,7 @@ model Notification {
 }
 
 model ProviderProfile {
+  storeMemberships         StoreMembership[]
   directoryHandle          String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   directRequests           ServiceRequest[]                 @relation("DirectRequests")
   id                       String                           @id @default(cuid())
@@ -4429,4 +4430,21 @@ model B2ObjectVersion {
   leaseToken String?   @db.VarChar(128)
   leaseUntil DateTime? @db.Timestamptz(3)
   retiredAt  DateTime? @db.Timestamptz(3)
+}
+
+model StoreMembership {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  providerProfileId String
+  provider          ProviderProfile  @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  mode              MoneyAdapterMode
+  checkedAt         DateTime?
+  checkoutUntil     DateTime?
+  platform          String?
+  productId         String?
+  planCode          String?
+  startsAt          DateTime?
+  expiresAt         DateTime?
+  autoRenew         Boolean          @default(false)
+
+  @@unique([providerProfileId, mode])
 }

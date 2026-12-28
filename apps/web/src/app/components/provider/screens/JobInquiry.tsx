@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../../runtime/environment';
 import { lazy, Suspense, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -24,7 +25,8 @@ interface Props {
 
 function PlanNotice({ annualMarket, lang }: Pick<Props, 'annualMarket' | 'lang'>) {
   const ar = lang === 'ar';
-  const { canReadSelf } = useMoneyAccess(!annualMarket);
+  const showAnnual = nativeRuntime || annualMarket;
+  const { canReadSelf } = useMoneyAccess(!showAnnual);
   return (
     <aside
       data-testid="job-inquiry-locked"
@@ -35,9 +37,9 @@ function PlanNotice({ annualMarket, lang }: Pick<Props, 'annualMarket' | 'lang'>
         {ar ? 'مراسلة العميل قبل تقديم العرض متاحة ' : 'Messaging before a bid is available '}
         <strong>{ar ? 'للباقات المدفوعة فقط.' : 'on paid plans only.'}</strong>
       </p>
-      {(annualMarket || canReadSelf) && (
+      {(showAnnual || canReadSelf) && (
         <Link
-          to={annualMarket ? '/provider/annual-plans' : '/provider/my-plan'}
+          to={showAnnual ? '/provider/annual-plans' : '/provider/my-plan'}
           className="inline-flex min-h-11 items-center gap-0.5 rounded-lg text-xs font-bold text-blue-700 hover:underline focus-visible:outline-2 dark:text-blue-300"
         >
           {ar ? 'عرض الباقات' : 'View plans'}

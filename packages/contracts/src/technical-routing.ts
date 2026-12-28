@@ -254,6 +254,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'step',
   'steps',
   'stop',
+  'store',
   'stripe',
   'submit',
   'submit-for-review',

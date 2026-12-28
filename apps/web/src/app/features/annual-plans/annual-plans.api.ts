@@ -70,6 +70,7 @@ export interface Payments extends Pick<
 
 export type ProviderCatalog = Pick<AnnualCatalog, 'plans' | 'shamCash'> & {
   current: AnnualPlan;
+  storeLocked?: boolean;
   methods?: AnnualPaymentMethod[];
   countryCode?: string;
   simulation?: AnnualSandboxView['simulation'];

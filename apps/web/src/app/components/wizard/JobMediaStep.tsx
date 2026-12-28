@@ -83,7 +83,11 @@ export function JobMediaStep({
             {t('wizardOptional')}
           </span>
         </div>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">{t('wizardMediaHint')}</p>
+        <p id="request-photo-use" className="mt-2 text-sm leading-relaxed text-slate-600">
+          {lang === 'ar'
+            ? 'استخدم الكاميرا أو اختر صورة محفوظة لتوضيح العمل للمهنيين. يمكنك المتابعة من دون صور.'
+            : 'Use the camera or choose a saved photo to show professionals the work. You can continue without photos.'}
+        </p>
         {capture.notice && <p role="alert">{capture.notice}</p>}
         <input
           ref={camera}
@@ -112,6 +116,7 @@ export function JobMediaStep({
             <button
               type="button"
               key={label}
+              aria-describedby="request-photo-use"
               disabled={!remaining}
               onClick={() => ref.current?.click()}
               className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-2xl border border-amber-300 bg-amber-50/60 p-3 text-sm font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50 motion-safe:transition motion-safe:active:scale-95"

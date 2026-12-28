@@ -57,6 +57,7 @@ function fixture(provider = true) {
     mfaBackupCode: remove(),
     oauthAccount: remove(),
     providerServiceArea: remove(),
+    storeMembership: remove(),
     providerOnboardingDraft: remove(),
     mediaAsset: { updateMany: jest.fn() },
     providerProfile: { update: jest.fn() },
@@ -172,6 +173,9 @@ describe('self-service account deletion', () => {
         }),
       }),
     );
+    expect(tx.storeMembership.deleteMany).toHaveBeenCalledWith({
+      where: { providerProfileId: 'pro' },
+    });
     expect(tx.providerProfile.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'pro' },

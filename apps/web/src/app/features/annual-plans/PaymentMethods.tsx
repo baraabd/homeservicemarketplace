@@ -188,7 +188,11 @@ export function PaymentMethods({
               className="ap-button"
               key={nameEn}
               onClick={() =>
-                onEdit({ ...newMethod(country, kind, nameAr, nameEn), ...(rail ? { rail } : {}) })
+                onEdit({
+                  ...newMethod(country, kind, nameAr, nameEn),
+                  ...(rail ? { rail } : {}),
+                  ...(nameEn === 'Apple Pay' ? { instrument: 'APPLE_PAY' as const } : {}),
+                })
               }
             >
               <Plus size={15} aria-hidden />

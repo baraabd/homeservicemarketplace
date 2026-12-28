@@ -26,7 +26,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
   ar: {
     title: 'مكالمة صوتية',
     inApp: 'داخل التطبيق',
-    private: 'مكالمة داخل التطبيق دون مشاركة رقم الهاتف',
+    private: 'يتيح الميكروفون للطرف الآخر سماعك دون إظهار رقم هاتفك.',
     accept: 'رد',
     decline: 'رفض',
     cancel: 'إلغاء الاتصال',
@@ -55,7 +55,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
       'relay-unavailable': 'تعذّر الاتصال بخادم المكالمات. أعد المحاولة لاحقًا أو أرسل رسالة.',
       'relay-required': 'خادم المكالمات غير مهيّأ بعد. يمكنك استخدام الرسائل حاليًا.',
       forbidden: 'لم تعد المكالمات متاحة لهذا الطلب.',
-      'microphone-denied': 'اسمح باستخدام الميكروفون من إعدادات الموقع في المتصفح، ثم أعد الاتصال.',
+      'microphone-denied': 'اسمح باستخدام الميكروفون من إعدادات الجهاز أو المتصفح، ثم أعد الاتصال.',
       'microphone-unavailable':
         'تعذّر تشغيل الميكروفون. تحقّق من توصيله وأغلق أي تطبيق آخر يستخدمه.',
       declined: 'رُفضت المكالمة.',
@@ -68,7 +68,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
   en: {
     title: 'Voice call',
     inApp: 'In-app audio',
-    private: 'In-app calls keep your phone number private',
+    private: 'The microphone lets the other person hear you without sharing your phone number.',
     accept: 'Answer',
     decline: 'Decline',
     cancel: 'Cancel call',
@@ -99,7 +99,7 @@ export const voiceCopy: Record<Lang, CallCopy> = {
       'relay-required': 'The call relay is not set up yet. You can still send a message.',
       forbidden: 'Calls are no longer available for this request.',
       'microphone-denied':
-        'Allow microphone access in your browser’s site settings, then call again.',
+        'Allow microphone access in device or browser settings, then call again.',
       'microphone-unavailable':
         'Check that your microphone is connected and close other apps using it.',
       declined: 'Call declined.',

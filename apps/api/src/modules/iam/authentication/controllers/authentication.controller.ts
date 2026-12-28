@@ -248,7 +248,11 @@ export class AuthenticationController {
     @Body('intent') intent?: unknown,
   ): Promise<AuthResponse | void> {
     const names = authCookieNames(this.config);
-    if (detectClientKind(req) === 'MOBILE' && readRefreshCookie(req, names.refresh))
+    const mobile = detectClientKind(req) === 'MOBILE';
+    if (
+      (mobile && readRefreshCookie(req, names.refresh)) ||
+      (!mobile && req.header(MOBILE_REFRESH_HEADER) !== undefined)
+    )
       throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
     const presented = extractRefreshToken(req, names.refresh);
     // Only the anonymous browser bootstrap can opt into a no-session result.
@@ -613,7 +617,9 @@ function buildContext(req: Request): ClientContext {
 
 function detectClientKind(req: Request): ClientKind {
   const raw = req.header(CLIENT_KIND_HEADER)?.toLowerCase();
-  return raw === 'mobile' ? 'MOBILE' : 'WEB';
+  if (raw === undefined || raw === 'web') return 'WEB';
+  if (raw === 'mobile') return 'MOBILE';
+  throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
 }
 
 function isBrowserCookieRequest(req: Request): boolean {

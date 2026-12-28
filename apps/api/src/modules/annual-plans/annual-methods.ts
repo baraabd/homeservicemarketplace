@@ -1,4 +1,8 @@
-import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import {
+  acceptsAccountMethod,
+  type AnnualPaymentMethod,
+  type ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../shared/errors/app-error';
 import { storedMethodSchema } from './annual-plan-policy';
@@ -44,7 +48,10 @@ export async function listDestinations(tx: PrismaTx, countryCode?: string) {
     where: countryCode ? { countryCode, enabled: true } : {},
     orderBy: [{ countryCode: 'asc' }, { id: 'asc' }],
   });
-  return rows.map(readDestination);
+  const methods = rows.map(readDestination);
+  return countryCode
+    ? methods.filter((method) => acceptsAccountMethod(method, countryCode))
+    : methods;
 }
 
 /** Called both before scanning and again under the profile lock before binding evidence. */
@@ -59,7 +66,9 @@ export async function lockDestination(tx: PrismaTx, id: string, countryCode: str
     where: { id, countryCode, enabled: true },
   });
   if (!row) throw conflict('STALE_TERMS');
-  return readDestination(row);
+  const method = readDestination(row);
+  if (!acceptsAccountMethod(method, countryCode)) throw conflict('STALE_TERMS');
+  return method;
 }
 
 export function paymentRail(method: AnnualPaymentMethod) {

@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../runtime/environment';
 import type { PublicAnnualPlan } from '@homeservicemarketplace/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { BriefcaseBusiness, Calculator, MapPin, Send } from 'lucide-react';
@@ -152,7 +153,7 @@ export default function GuestProvider() {
             <Calculator size={22} />
             {ar ? 'أدوات مفيدة' : 'Useful tools'}
           </Link>
-          <PublicPlans />
+          {!nativeRuntime && <PublicPlans />}
         </ProviderContainer>
       </main>
       <ProviderStickyActions>

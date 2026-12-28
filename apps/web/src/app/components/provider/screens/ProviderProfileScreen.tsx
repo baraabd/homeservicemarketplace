@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../../runtime/environment';
 import { AppLinks } from '../../AppLinks';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
@@ -87,7 +88,7 @@ export function ProviderProfileScreen() {
   const location = useLocation();
   const auth = useAuth();
   const profileQuery = useProviderProfile();
-  const moneyAccess = useMoneyAccess();
+  const moneyAccess = useMoneyAccess(!nativeRuntime);
   const upgradeMut = useUpgradeToProvider();
   const availabilityMut = useUpdateProviderAvailability();
 
@@ -514,7 +515,7 @@ export function ProviderProfileScreen() {
               onClick: () => navigate('/provider/profile/tile-calculator'),
               testId: 'provider-menu-tile-calculator',
             },
-            ...(profile.status === 'ACTIVE' && annualPaymentCountry(profile)
+            ...(profile.status === 'ACTIVE' && (nativeRuntime || annualPaymentCountry(profile))
               ? [
                   {
                     icon: <Award size={16} />,
@@ -524,7 +525,7 @@ export function ProviderProfileScreen() {
                   },
                 ]
               : []),
-            ...(moneyAccess.canReadSelf
+            ...(!nativeRuntime && moneyAccess.canReadSelf
               ? [
                   {
                     icon: <CreditCard size={16} />,

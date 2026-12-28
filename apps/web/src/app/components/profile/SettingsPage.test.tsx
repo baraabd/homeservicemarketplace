@@ -31,7 +31,7 @@ beforeEach(() => {
 afterEach(() => mock.restore());
 
 describe('SettingsPage — R17-B notification honesty', () => {
-  it('offers no push, email, SMS or bid-alert switch, and says what is true', () => {
+  it('keeps links to public notices without claiming delivery settings are available', () => {
     renderSettings();
     for (const label of [
       'Push Notifications',
@@ -43,9 +43,11 @@ describe('SettingsPage — R17-B notification honesty', () => {
     }
     const info = screen.getByTestId('settings-notifications-info');
     expect(info).toHaveTextContent('In-app notifications');
-    expect(info).toHaveTextContent(
-      'Choosing push, email or SMS notifications isn’t available yet, and the app sends none of them.',
-    );
+    expect(info).toHaveTextContent('Device notification settings are currently unavailable.');
     expect(info.querySelector('button')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Privacy Notice' })).toHaveAttribute(
+      'href',
+      '/legal/privacy',
+    );
   });
 });

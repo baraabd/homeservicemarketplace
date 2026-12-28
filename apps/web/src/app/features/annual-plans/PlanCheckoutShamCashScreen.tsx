@@ -286,6 +286,13 @@ function SubscriptionView({
                 : 'Test environment. Do not send real funds.'}
             </p>
           )}
+          {countryCode === 'SY' && (
+            <p className="ap-notice">
+              {ar
+                ? 'للاشتراك أو التجديد، اختر الباقة ثم وسيلة الدفع المحلية. راجع المبلغ وبيانات المستلم، وأرسل الإيصال مرة واحدة. أجور الزيارات والإصلاحات منفصلة.'
+                : 'To subscribe or renew, choose a plan and a local method. Verify the amount and recipient, then submit your receipt once. Visits and repairs are paid separately.'}
+            </p>
+          )}
           <p className="ap-hint">
             {ar ? 'طرق الدفع المتاحة في' : 'Payment options in'}{' '}
             {countryName(methods[0].countryCode, lang)} ·{' '}

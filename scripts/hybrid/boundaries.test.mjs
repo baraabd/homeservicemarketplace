@@ -7,6 +7,7 @@ test('container APIs stay at the application edge', () => {
     "import { Camera } from '@capacitor/camera'",
     "export * from '../../../apps/web/src/runtime/session'",
     "require('@aparajita/capacitor-secure-storage')",
+    "void import('@revenuecat/purchases-capacitor')",
     "void import('@capacitor/network')",
     "type Camera = import('@capacitor/camera').CameraPlugin",
     'navigator.geolocation.watchPosition(cb)',

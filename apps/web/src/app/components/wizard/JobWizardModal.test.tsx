@@ -1390,6 +1390,9 @@ describe('JobWizardModal — optional media step', () => {
     expect(camera.accept).toBe('image/*');
     expect(camera.multiple).toBe(false);
     expect(camera).toHaveAttribute('capture', 'environment');
+    expect(screen.getByRole('button', { name: 'Take a photo' })).toHaveAccessibleDescription(
+      /show professionals/,
+    );
     const capture = vi.spyOn(camera, 'click');
     const browse = vi.spyOn(gallery, 'click');
     fireEvent.click(screen.getByRole('button', { name: 'Take a photo' }));
@@ -1403,7 +1406,7 @@ describe('JobWizardModal — optional media step', () => {
     await finishMedia();
     expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
     expect(screen.queryByTestId('job-wizard-camera-input')).toBeNull();
-    expect(screen.getByTestId('job-wizard-locate-me')).toBeInTheDocument();
+    expect(screen.getByTestId('job-wizard-locate-me')).toHaveAccessibleDescription(/OpenStreetMap/);
   });
 
   it('keeps camera and gallery previews on back navigation and preserves the entered location', async () => {

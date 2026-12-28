@@ -124,6 +124,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         '@capacitor/geolocation',
         '@capacitor/network',
         '@capacitor/push-notifications',
+        '@revenuecat/purchases-capacitor',
         '@radix-ui/react-alert-dialog',
         '@radix-ui/react-dialog',
         '@radix-ui/react-label',

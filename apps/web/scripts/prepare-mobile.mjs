@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, copyFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { configureIOSPrompts } from './mobile-permissions.mjs';
 import apps from '../mobile-apps.json' with { type: 'json' };
 
 const web = fileURLToPath(new URL('../', import.meta.url));
@@ -49,7 +50,11 @@ run(web, process.env.npm_execpath, ['run', 'typecheck:e2e']);
 const parent = join(web, '.native');
 mkdirSync(parent, { recursive: true });
 const target = mkdtempSync(join(parent, surface + '-' + platform + '-'));
-copyFileSync(join(web, 'package.json'), join(target, 'package.json'));
+const manifest = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'));
+// Only professionals can buy digital plans. Keep the billing SDK and its
+// transitive Play Billing permission out of the customer container.
+if (surface === 'seeker') delete manifest.dependencies['@revenuecat/purchases-capacitor'];
+writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
 writeFileSync(
   join(target, 'capacitor.config.json'),
   JSON.stringify({
@@ -79,6 +84,9 @@ if (platform === 'android') {
   );
   const permissions = [
     'CAMERA',
+    // Capacitor’s WebChromeClient requires both for a WebRTC audio grant.
+    'RECORD_AUDIO',
+    'MODIFY_AUDIO_SETTINGS',
     'ACCESS_COARSE_LOCATION',
     'ACCESS_FINE_LOCATION',
     'POST_NOTIFICATIONS',
@@ -89,7 +97,8 @@ if (platform === 'android') {
     permissions
       .map((p) => `    <uses-permission android:name="android.permission.${p}" />`)
       .join('\n') +
-      '\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>',
+      '\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n' +
+      '    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>',
   );
   insert(
     manifest,
@@ -106,22 +115,7 @@ if (platform === 'android') {
   if (firebaseConfig)
     copyFileSync(firebaseConfig, join(target, 'android/app/google-services.json'));
 } else {
-  const purpose =
-    surface === 'provider'
-      ? 'Pin your service area or share your trip with a booked customer while this app is open.'
-      : 'Pin the address for your service request.';
-  insert(
-    'App/App/Info.plist',
-    /<\/dict>\s*<\/plist>/g,
-    `
-    <key>NSCameraUsageDescription</key><string>Take a photo to attach to your request, profile or chat.</string>
-    <key>NSPhotoLibraryUsageDescription</key><string>Choose a photo to share in the app.</string>
-    <key>NSPhotoLibraryAddUsageDescription</key><string>Save a photo if you choose to export it.</string>
-    <key>NSLocationWhenInUseUsageDescription</key><string>${purpose}</string>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>${purpose}</string>
-    <key>NSMicrophoneUsageDescription</key><string>Join a voice call about your booking.</string>
-</dict></plist>`,
-  );
+  configureIOSPrompts(join(target, 'ios'), surface, insert);
   writeFileSync(
     join(target, 'ios/App/App/App.entitlements'),
     `<?xml version="1.0" encoding="UTF-8"?>

@@ -153,11 +153,11 @@ export const SERVICE_AREA_COPY: Record<Lang, ServiceAreaCopy> = {
     radiusMissing:
       'Your work radius is not available yet. Choose your country or retry loading the page.',
     locationServiceHint:
-      'OpenStreetMap supplies the map and looks up your city when you use current location.',
+      'With permission, we can fill an empty work area automatically. OpenStreetMap receives the coordinates to look up your city.',
 
     privacyTitle: 'Your exact location stays private',
     privacyBody:
-      'We never show your address or your exact position to anyone. Customers see an approximate area only.',
+      'Customers see your approximate work area. Sharing a live trip with a booked customer is a separate choice.',
     privacyPublic:
       'Publicly visible: your city and a rough area. Never your street or a pin on your home.',
 
@@ -251,10 +251,11 @@ export const SERVICE_AREA_COPY: Record<Lang, ServiceAreaCopy> = {
     pointOutsideMarket: 'هذه النقطة خارج الدولة التي اخترتها، لذلك لم تُحفظ. اختر نقطة داخلها.',
     radiusMissing: 'نطاق التنقّل غير متاح بعد. اختر الدولة أو أعد تحميل الصفحة.',
     locationServiceHint:
-      'توفّر OpenStreetMap الخريطة وتستخدم إحداثيات الجهاز لمعرفة المدينة عند اختيار الموقع الحالي.',
+      'عند منح الإذن قد نملأ منطقة العمل الفارغة تلقائيًا. تتلقّى OpenStreetMap الإحداثيات لمعرفة مدينتك.',
 
     privacyTitle: 'موقعك الدقيق يبقى خاصاً',
-    privacyBody: 'لا نعرض عنوانك أو موقعك الدقيق لأي أحد. يرى العملاء منطقة تقريبية فقط.',
+    privacyBody:
+      'يرى العملاء منطقة عملك التقريبية. مشاركة موقعك أثناء الطريق مع عميل الحجز خيار منفصل.',
     privacyPublic: 'الظاهر للعموم: مدينتك ومنطقة تقريبية. لا شارعك ولا علامة على منزلك.',
 
     radiusLegend: 'إلى أي مدى تتنقّل',

@@ -113,6 +113,9 @@ export class SessionService {
         return { kind: 'replay', familyId: row.familyId, userId: row.userId, sessionId: row.id };
       }
 
+      // Preserve the issuing channel throughout a family. A native refresh
+      // token must never be exchangeable for browser checkout cookies.
+      if (row.clientKind !== params.device.clientKind) return { kind: 'invalid' };
       if (row.expiresAt.getTime() <= Date.now()) return { kind: 'invalid' };
       const standing = await this.sessions.findByIdWithUserStanding(row.id, trx);
       if (

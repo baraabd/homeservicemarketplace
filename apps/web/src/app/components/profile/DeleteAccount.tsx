@@ -53,14 +53,27 @@ function deletionError(reason: string, ar: boolean) {
   }
 }
 
-export function DeleteAccount() {
+export function DeleteAccount({
+  reauthenticateAt = '/login',
+  staffNotice,
+}: {
+  reauthenticateAt?: string;
+  staffNotice?: string;
+} = {}) {
   const { user } = useAuth();
-  if (!user || user.roles?.some((role) => !['customer', 'provider', 'seeker'].includes(role)))
-    return null;
-  return <DeletionDialog key={user.id} user={user} />;
+  if (!user) return null;
+  if (user.roles?.some((role) => !['customer', 'provider', 'seeker'].includes(role)))
+    return staffNotice ? <p>{staffNotice}</p> : null;
+  return <DeletionDialog key={user.id} user={user} reauthenticateAt={reauthenticateAt} />;
 }
 
-function DeletionDialog({ user }: { user: MeResponse }) {
+function DeletionDialog({
+  user,
+  reauthenticateAt,
+}: {
+  user: MeResponse;
+  reauthenticateAt: string;
+}) {
   const { lang, dir, darkMode } = useLang();
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -121,8 +134,8 @@ function DeletionDialog({ user }: { user: MeResponse }) {
         <AlertDialogDescription className="text-inherit text-sm leading-6">
           <bdi className="mb-2 block break-all font-semibold">{user.email ?? user.phoneNumber}</bdi>
           {ar
-            ? 'ستفقد الوصول إلى حساب العميل والمهني وأي باقة متبقية، وسيجري تسجيل خروجك من جميع الأجهزة. لا يمكن التراجع عن الحذف. تُحفظ سجلات المعاملات والمحادثات والتحقق والتدقيق.'
-            : 'You will lose access to both customer and professional profiles and any remaining plan time. All devices will be signed out. This cannot be undone. Transaction, chat, verification and audit records are retained.'}
+            ? 'ستفقد الوصول إلى حساب العميل والمهني وأي باقة متبقية، وسيجري تسجيل خروجك من جميع الأجهزة. لا يمكن التراجع عن الحذف. ألغِ أي اشتراك متجدّد من متجر التطبيقات بشكل منفصل. تُحفظ سجلات المعاملات والمحادثات والتحقق والتدقيق.'
+            : 'You will lose access to both customer and professional profiles and any remaining plan time. All devices will be signed out. This cannot be undone. Cancel any recurring store subscription separately in your app store. Transaction, chat, verification and audit records are retained.'}
         </AlertDialogDescription>
         {!requiresLogin && (
           <label className="grid gap-2 text-sm font-medium">
@@ -155,7 +168,7 @@ function DeletionDialog({ user }: { user: MeResponse }) {
               className="min-h-12 grow rounded-xl bg-blue-700 px-3 font-semibold text-white"
               onClick={async () => {
                 await logout();
-                navigate('/login', { replace: true });
+                navigate(reauthenticateAt, { replace: true });
               }}
             >
               {ar ? 'إعادة تسجيل الدخول' : 'Sign in again'}

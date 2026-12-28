@@ -101,6 +101,7 @@ describe('voice call controls', () => {
     const { rerender } = render(<Surface />);
     expect(screen.getByRole('dialog')).toHaveAttribute('dir', 'rtl');
     expect(screen.getByText('مكالمة واردة')).toBeVisible();
+    expect(screen.getByText(/يتيح الميكروفون/)).toBeVisible();
     expect(screen.queryByText(/hidden@/)).toBeNull();
     expect(call.accept).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'رد' }));

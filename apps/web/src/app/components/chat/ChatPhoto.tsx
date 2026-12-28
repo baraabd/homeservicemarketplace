@@ -1,5 +1,5 @@
 import { Camera, ImagePlus, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../../lib/api';
 import { usePhotoCapture } from '../../../runtime/media';
 import { useLang } from '../../i18n/LanguageContext';
@@ -42,6 +42,7 @@ export function PhotoPicker({
     if (valid && !disabled) change(file);
   }
   const capture = usePhotoCapture(lang, select);
+  const purposeId = useId();
   const action =
     'grid min-h-11 min-w-11 place-items-center rounded-full focus-visible:ring-2 disabled:opacity-50';
   return (
@@ -81,10 +82,19 @@ export function PhotoPicker({
             className={action}
             disabled={disabled}
             aria-label={ar ? 'التقاط صورة' : 'Take photo'}
+            aria-describedby={purposeId}
             onClick={() => camera.current?.click()}
           >
             <Camera size={20} />
           </button>
+          <span
+            id={purposeId}
+            className="min-w-0 flex-1 text-xs leading-5 text-slate-600 dark:text-slate-300"
+          >
+            {ar
+              ? 'التقط صورة للمحادثة وراجعها قبل الإرسال.'
+              : 'Take a chat photo and review it before sending.'}
+          </span>
           {[true, false].map((take) => (
             <input
               hidden

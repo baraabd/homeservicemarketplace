@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../runtime/environment';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Stripe, StripeElements } from '@stripe/stripe-js';
 import type {
@@ -5,6 +6,7 @@ import type {
   MoneyStripeSessionV1,
   PaymentIntentWireV1,
 } from '@homeservicemarketplace/contracts';
+import { canUseApplePay } from '../../../runtime/wallet';
 import { onActionFailure } from '../../../lib/technical/technical-handled';
 import { Button } from '../../components/ui/button';
 import {
@@ -65,15 +67,18 @@ const controlClass =
   'h-auto min-h-11 min-w-0 max-w-full whitespace-normal wrap-anywhere transition-none';
 
 /** No redirect, local status or Stripe browser result activates a subscription. */
-export function StripePlanPurchase({
-  plan,
-  lang,
-  userId,
-}: {
+interface StripePlanProps {
   userId: string;
   plan: MoneyPlanVersionWireV1;
   lang: 'ar' | 'en';
-}) {
+  country?: string | null;
+}
+
+export function StripePlanPurchase(props: StripePlanProps) {
+  return nativeRuntime ? null : <BrowserPurchase {...props} />;
+}
+
+function BrowserPurchase({ plan, lang, userId, country }: StripePlanProps) {
   const text = copy[lang];
   const [keys, setKeys] = useState(() => stripePurchaseKeys(userId, plan.id));
   const inFlight = useRef(false);
@@ -85,7 +90,7 @@ export function StripePlanPurchase({
   const [failed, setFailed] = useState(false);
   // Every session or language change creates a distinct element lifecycle.
   // Readiness for an older element must not enable its replacement.
-  const elementContext = useMemo(() => ({ session, lang }), [session, lang]);
+  const elementContext = useMemo(() => ({ session, lang, country }), [session, lang, country]);
   const [readyContext, setReadyContext] = useState<typeof elementContext>();
   const [unresolved, setUnresolved] = useState(false);
   const target = useRef<HTMLDivElement>(null);
@@ -97,7 +102,7 @@ export function StripePlanPurchase({
     };
   }, []);
   useEffect(() => {
-    const { session, lang } = elementContext;
+    const { session, lang, country } = elementContext;
     if (!session?.clientSecret || !session.publishableKey) return;
     let disposed = false;
     let unmount: (() => void) | undefined;
@@ -115,7 +120,9 @@ export function StripePlanPurchase({
         if (!stripe) throw new Error('CHECKOUT_UNAVAILABLE');
         if (!target.current) return;
         const elements = stripe.elements({ clientSecret: session.clientSecret!, locale: lang });
-        const payment = elements.create('payment');
+        const payment = elements.create('payment', {
+          wallets: { applePay: country === 'SA' && canUseApplePay() ? 'auto' : 'never' },
+        });
         payment.on('ready', () => {
           if (!disposed) setReadyContext(elementContext);
         });

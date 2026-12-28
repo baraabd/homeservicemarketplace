@@ -20,6 +20,7 @@ import type { Response } from 'express';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
+import { WebCheckoutGuard } from '../iam/authentication/guards/web-checkout.guard';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { Roles } from '../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
@@ -69,7 +70,7 @@ export class ShamCashProviderController {
   }
 
   @Post('payments')
-  @UseGuards(CsrfGuard)
+  @UseGuards(WebCheckoutGuard, CsrfGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(
     FileInterceptor('receipt', {

@@ -15,6 +15,7 @@ export interface SessionWithUserStanding {
   id: string;
   userId: string;
   currentJti: string;
+  clientKind: ClientKind;
   revokedAt: Date | null;
   expiresAt: Date;
   user: {
@@ -91,7 +92,7 @@ export class SessionRepository {
     tx?: PrismaTx,
   ): Promise<Array<SessionWithUserStanding | null>> {
     const rows = await this.db(tx).$queryRaw<SessionStandingRow[]>(Prisma.sql`
-      SELECT s."id", s."userId", s."currentJti", s."revokedAt", s."expiresAt",
+      SELECT s."id", s."userId", s."currentJti", s."clientKind", s."revokedAt", s."expiresAt",
              u."id" AS "standingUserId", u."status" AS "standingStatus",
              u."isActive" AS "standingIsActive", u."deletedAt" AS "standingDeletedAt"
       FROM "Session" s
@@ -106,6 +107,7 @@ export class SessionRepository {
         id: row.id,
         userId: row.userId,
         currentJti: row.currentJti,
+        clientKind: row.clientKind,
         revokedAt: row.revokedAt,
         expiresAt: row.expiresAt,
         user:
