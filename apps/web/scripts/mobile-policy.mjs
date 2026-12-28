@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+} from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { httpsOrigin } from '../../../scripts/deploy/vercel-release.mjs';
@@ -27,21 +37,49 @@ export function assertCleanIndex() {
     );
 }
 
+// Pin the opened file before validating its type and size. Checking the path
+// alone would allow a replacement between validation and reading the bytes.
+export function readAsset(path, maxBytes = Infinity) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxBytes)
+      throw new Error('Invalid asset or association file');
+    const data = readFileSync(fd);
+    const current = lstatSync(path);
+    if (
+      !current.isFile() ||
+      current.dev !== stat.dev ||
+      current.ino !== stat.ino ||
+      current.mtimeMs !== stat.mtimeMs ||
+      current.size !== stat.size ||
+      data.length !== stat.size
+    )
+      throw new Error('Asset changed during verification');
+    return data;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 // Vite copies public/ as-is, so inspect the actual files delivered to both shells.
 export function checkWebPayload(dir) {
-  if (!existsSync(join(dir, 'index.html'))) throw new Error('Web entry point missing');
-  for (const name of readdirSync(dir, { recursive: true })) {
-    const path = join(dir, name);
-    const info = lstatSync(path);
-    if (info.isDirectory()) continue;
+  const root = realpathSync(dir);
+  let entryFound = false;
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const path = join(entry.parentPath, entry.name);
+    const name = relative(root, path);
     if (
-      !info.isFile() ||
+      !entry.isFile() ||
       protectedName.test(name.split(sep).join('/')) ||
       /(?:^|[/\\])\.env(?:\.|$)|\.map$/iu.test(name) ||
-      privateKey.test(readFileSync(path, 'latin1'))
+      privateKey.test(readAsset(path).toString('latin1'))
     )
       throw new Error('Unexpected credential, link or source map in web assets');
+    if (name === 'index.html') entryFound = true;
   }
+  if (!entryFound) throw new Error('Web entry point missing');
 }
 
 export function externalPath(env, key, directory = false) {

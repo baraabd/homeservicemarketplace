@@ -1,7 +1,8 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { productionWebOrigin } from '../../../scripts/deploy/production-web-origin.mjs';
+import { readAsset } from './mobile-policy.mjs';
 import { associationFiles } from '../app-associations.ts';
 
 // Apple's uncompressed AASA limit. Both documents have a small, fixed scope.
@@ -77,10 +78,7 @@ export async function verifyAssociations({ webDir, host, env, live }) {
   const dir = join(webDir, '.well-known');
   if (!(await lstat(dir)).isDirectory()) throw new Error('Expected a real .well-known directory');
   for (const [name, expected] of Object.entries(files)) {
-    const path = join(dir, name);
-    const info = await lstat(path);
-    if (!info.isFile() || info.size > maxBytes) throw new Error('Invalid association file ' + name);
-    checkDocument(name, await readFile(path), expected);
+    checkDocument(name, readAsset(join(dir, name), maxBytes), expected);
   }
   if (live) {
     for (const [name, expected] of Object.entries(files))

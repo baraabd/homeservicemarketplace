@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -109,6 +109,15 @@ test('refuses malformed, overbroad or stale files on disk', async (t) => {
   }
   await rm(join(directory, android));
   await assert.rejects(verifyAssociations(options), /ENOENT/);
+});
+
+test('refuses a link to a valid association file outside the publication directory', async (t) => {
+  const { files, directory, options } = await fixture(t);
+  const external = join(options.webDir, 'copy.json');
+  await writeFile(external, JSON.stringify(files[apple]));
+  await rm(join(directory, apple));
+  await symlink(external, join(directory, apple));
+  await assert.rejects(verifyAssociations(options), /ELOOP|Asset changed/);
 });
 
 test('checks both HTTPS endpoints directly without sending credentials', async (t) => {

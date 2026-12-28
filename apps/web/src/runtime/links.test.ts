@@ -40,7 +40,7 @@ describe('external destinations', () => {
   it('routes each published link scope exclusively to the matching installed app', () => {
     for (const { surface, paths } of apps) {
       for (const pattern of paths) {
-        const path = pattern.replace('*', 'sample-1');
+        const path = pattern.replaceAll('*', 'sample-1');
         expect(appLink(origin + path, origin, surface)).toBe(path);
         expect(
           appLink(origin + path, origin, surface === 'seeker' ? 'provider' : 'seeker'),
