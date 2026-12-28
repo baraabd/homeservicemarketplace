@@ -198,6 +198,7 @@ test('dual-role session can reach shared tools and switch surfaces from profile'
   const mark = page.getByTestId('home-header-avatar');
   await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();
   await page.context().setOffline(true);
+  await page.getByTestId('offline-continue').click();
   await expect(mark.getByRole('img', { name: 'Offline' })).toBeVisible();
   await page.context().setOffline(false);
   await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();

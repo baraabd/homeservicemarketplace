@@ -52,6 +52,7 @@ model User {
   conversationParticipants          ConversationParticipant[]
   messages                          Message[]
   mfaBackupCodes                    MfaBackupCode[]
+  pushDevices                       PushDevice[]
   notifications                     Notification[]
   oauthAccounts                     OauthAccount[]
   providerProfile                   ProviderProfile?
@@ -564,7 +565,16 @@ model Conversation {
   @@index([updatedAt])
 }
 
+model MessagePhoto {
+  messageId String  @id
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  objectKey String  @unique
+  sizeBytes Int
+  digest    String
+}
+
 model Message {
+  photo          MessagePhoto?
   id             String                      @id @default(cuid())
   conversationId String
   senderUserId   String?
@@ -582,6 +592,22 @@ model Message {
   @@unique([conversationId, senderUserId, idempotencyKey])
   @@index([conversationId, createdAt])
   @@index([deletedAt])
+}
+
+/// Encrypted registration, scoped to a rotating session family. Delivery
+/// always joins the currently active session, including after logout.
+model PushDevice {
+  id         String   @id
+  userId     String
+  familyId   String   @unique
+  channel    String
+  surface    String
+  language   String
+  envelope   Bytes
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Notification {

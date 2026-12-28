@@ -630,6 +630,7 @@ test.describe('R11 reviews and reputation — real browser, API and PostgreSQL',
     await page.getByTestId('booking-review-star-3').click();
     await page.getByTestId('booking-review-comment').fill('Typed while offline');
     await context.setOffline(true);
+    await page.getByTestId('offline-continue').click();
     await page.getByTestId('booking-review-submit').click();
     await expect(page.getByTestId('booking-review-error')).toHaveAttribute('data-error', 'NETWORK');
     await expect(page.getByTestId('booking-review-saved')).toHaveCount(0);

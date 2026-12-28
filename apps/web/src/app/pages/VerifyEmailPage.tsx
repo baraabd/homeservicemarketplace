@@ -101,7 +101,7 @@ export function VerifyEmailPage() {
   return (
     <div
       className="flex flex-col items-center justify-center bg-white px-6 text-center"
-      style={{ minHeight: '100svh' }}
+      style={{ minHeight: 'var(--app-height, 100svh)' }}
     >
       {status === 'verifying' && (
         <>

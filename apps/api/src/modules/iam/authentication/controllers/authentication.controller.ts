@@ -248,6 +248,8 @@ export class AuthenticationController {
     @Body('intent') intent?: unknown,
   ): Promise<AuthResponse | void> {
     const names = authCookieNames(this.config);
+    if (detectClientKind(req) === 'MOBILE' && readRefreshCookie(req, names.refresh))
+      throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
     const presented = extractRefreshToken(req, names.refresh);
     // Only the anonymous browser bootstrap can opt into a no-session result.
     // Explicit refresh and protected retries still require valid credentials.
@@ -288,6 +290,24 @@ export class AuthenticationController {
   }
 
   // --- Logout -------------------------------------------------------------
+  // Mobile sign-out can revoke the device family even after its access JWT expires.
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60 * 1000 } })
+  @Post('mobile/logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logoutMobile(@Req() req: Request): Promise<void> {
+    const raw = req.header(MOBILE_REFRESH_HEADER);
+    if (
+      !raw ||
+      detectClientKind(req) !== 'MOBILE' ||
+      req.header('authorization') ||
+      Object.values(authCookieNames(this.config)).some((name) => readCookie(req, name))
+    ) {
+      throw new BadRequestException({ code: 'AUTH_AMBIGUOUS_TRANSPORT' });
+    }
+    await this.auth.logoutMobile(raw, buildContext(req));
+  }
+
   // The browser sends the refresh cookie only beneath /v1/auth/refresh.
   // This route can end the device session after the access cookie expires
   // without rotating credentials or widening the refresh cookie's scope.

@@ -55,6 +55,7 @@ const omitted = new Set([
   'node_modules',
   'dist',
   '.turbo',
+  '.native',
   '.git',
   'test-results',
   'playwright-report',
@@ -244,6 +245,11 @@ test.beforeAll(async () => {
   await cp(path.join(repoRoot, 'packages/contracts'), contracts, { recursive: true, filter });
   // The copied Vite source imports the shared build policy. Carry its exact
   // dependency into this isolated workspace, as with contracts above.
+  const hybridDirectory = path.join('scripts', 'hybrid');
+  await cp(path.join(repoRoot, hybridDirectory), path.join(scratch, hybridDirectory), {
+    recursive: true,
+    filter,
+  });
   const cspDirectory = path.join('scripts', 'production', 'security-app');
   await mkdir(path.join(scratch, cspDirectory), { recursive: true });
   await copyFile(

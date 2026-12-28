@@ -59,7 +59,7 @@ export function SwipeableScreen({ onBack, children }: { onBack: () => void; chil
     <div
       className="flex flex-col"
       style={{
-        minHeight: '100svh',
+        minHeight: 'var(--app-height, 100svh)',
         transform: `translateX(${dir === 'ltr' ? Math.max(dragX * 0.4, 0) : Math.min(dragX * 0.4, 0)}px)`,
         transition: dragX !== 0 ? 'none' : 'transform 0.35s cubic-bezier(0.4,0,0.2,1)',
       }}

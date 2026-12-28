@@ -784,6 +784,11 @@ export class AuthenticationService {
     return { issued, roles, userId: issued.session.userId };
   }
 
+  async logoutMobile(raw: string, ctx: ClientContext): Promise<void> {
+    const session = await this.sessions.peekByRefreshRaw(raw);
+    if (session?.clientKind === 'MOBILE') await this.logout(session.userId, session.id, ctx);
+  }
+
   async logoutBrowser(cookies: BrowserLogoutCookies, ctx: ClientContext): Promise<void> {
     const session = await this.sessions.findBrowserLogoutSession(cookies);
     if (session) await this.logout(session.userId, session.id, ctx);

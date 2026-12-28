@@ -1015,6 +1015,7 @@ test.describe('R08 Provider V2 field authority under failure — real services',
       const before = await draftOf(account);
 
       await context.setOffline(true);
+      await page.getByTestId('offline-continue').click();
       await page.getByTestId('field-displayName').fill('Typed While Offline');
       await expect(saveStatus(page)).toHaveAttribute('data-status', 'offline', { timeout: 15_000 });
       await expect(saveStatus(page)).toContainText('Keep this page open');

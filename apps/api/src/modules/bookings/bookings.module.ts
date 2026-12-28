@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
+import {
+  ProviderLocationController,
+  SeekerLocationController,
+} from './technician-location.controller';
+import { TechnicianLocationService } from './technician-location.service';
 import { CashAutoCloseJob } from './cash-auto-close.job';
 
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
@@ -15,8 +20,8 @@ import { BookingsService } from './bookings.service';
 // createForUser hook used inside the cancel-booking transaction.
 @Module({
   imports: [AuthenticationModule, NotificationsModule, ProviderCapabilityModule],
-  controllers: [BookingsController],
-  providers: [BookingsService, CashAutoCloseJob],
+  controllers: [BookingsController, ProviderLocationController, SeekerLocationController],
+  providers: [BookingsService, CashAutoCloseJob, TechnicianLocationService],
   exports: [BookingsService],
 })
 export class BookingsModule {}

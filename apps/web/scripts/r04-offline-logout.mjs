@@ -22,6 +22,7 @@ export async function acceptOfflineLogout({ context, page, peer, web, api, prepa
   await expect(page.getByText('Are you sure you want to sign out?', { exact: true })).toBeVisible();
   step('offline-click');
   await context.setOffline(true);
+  await page.getByTestId('offline-continue').click();
   await page.getByRole('button', { name: 'Sign Out', exact: true }).last().click();
   step('local-notice');
   await expect(page.getByTestId('auth-logout-notice')).toContainText('not confirmed');

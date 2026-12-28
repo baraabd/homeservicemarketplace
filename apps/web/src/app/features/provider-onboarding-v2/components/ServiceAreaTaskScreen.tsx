@@ -1,3 +1,4 @@
+import { supportsLocation, locationPermission } from '@/runtime/location';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { LocateFixed, Star } from 'lucide-react';
 import type { ProviderOnboardingDraftView } from '@homeservicemarketplace/contracts';
@@ -142,7 +143,7 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
   };
   const locate = () => {
     if (!editable || locating || countryPending) return;
-    if (!navigator.geolocation) {
+    if (!supportsLocation()) {
       setLocationMessage(copy.permissionUnavailable);
       return;
     }
@@ -223,17 +224,16 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       checkedGrantedLocation.current
     )
       return;
-    if (!navigator.geolocation || !navigator.permissions?.query) return;
+    if (!supportsLocation()) return;
     let cancelled = false;
     const requestAtCheck = request.current;
-    void navigator.permissions
-      .query({ name: 'geolocation' })
+    void locationPermission()
       .then((permission) => {
         if (cancelled || checkedGrantedLocation.current) return;
         checkedGrantedLocation.current = true;
         // Manual input or an explicit GPS request wins even when the browser
         // was slow to answer the automatic permission check.
-        if (permission.state === 'granted' && request.current === requestAtCheck) {
+        if (permission === 'granted' && request.current === requestAtCheck) {
           locateRef.current();
         }
       })

@@ -1,3 +1,4 @@
+import { PushPreference } from './PushPreference';
 import { useState } from 'react';
 import type { NotificationResourceType } from '@homeservicemarketplace/contracts';
 import {
@@ -245,6 +246,7 @@ export function NotificationDrawer({
 
         {/* List */}
         <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+          {isOpen && <PushPreference />}
           {readFailed ? (
             <p role="alert" className="px-4 py-3 text-sm text-rose-700">
               {T.readFailed}

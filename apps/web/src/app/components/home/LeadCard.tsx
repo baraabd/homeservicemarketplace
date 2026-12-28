@@ -187,9 +187,7 @@ export function LeadCard({
               {status === 'completed'
                 ? 'View'
                 : status === 'active'
-                  ? // The destination is the booking's recorded progress;
-                    // there is no live tracking.
-                    'Progress'
+                  ? 'Progress'
                   : typeof bids === 'number' && bids > 0
                     ? `Bids (${bids})`
                     : 'Bids'}

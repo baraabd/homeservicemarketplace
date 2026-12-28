@@ -345,7 +345,15 @@ describe('JobDetailView — booking source', () => {
       'Waiting for a live connection for calls. You can still send a message.',
     );
     expect(screen.queryByText(/coming soon/i)).toBeNull();
-    expect(screen.queryByRole('button', { name: /Track/ })).toBeNull();
+    const locationPath = '/v1/me/bookings/bk-1/location';
+    expect(mock.history.get.some((request) => request.url === locationPath)).toBe(false);
+    mock.onGet(locationPath).reply(200, { point: null, remainingMs: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Track technician' }));
+    expect(await screen.findByText(/Waiting for the technician to share/)).toBeVisible();
+    await waitFor(() =>
+      expect(mock.history.get.some((request) => request.url === locationPath)).toBe(true),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close map' }));
   });
 
   it('renders timeline timestamps from real events (no hardcoded 9:00 AM placeholder)', async () => {

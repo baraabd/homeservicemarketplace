@@ -167,6 +167,14 @@ export const router = createBrowserRouter([
         : { index: true, Component: AppSelector },
 
       // ── Public ──────────────────────────────────────────────────────
+      {
+        path: 'open',
+        loader: async ({ request }) => {
+          const { installedRoute } = await import('../runtime/links');
+          const path = new URL(request.url).searchParams.get('path');
+          return redirect(installedRoute(path, import.meta.env.VITE_APP_SURFACE) ?? '/select');
+        },
+      },
       { path: 'select', Component: AppSelector },
       { path: 'tools', Component: lazyPage(() => import('./features/landing/ToolsPage')) },
       {

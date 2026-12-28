@@ -1,3 +1,4 @@
+import { appAssociations } from './app-associations';
 import {
   TECHNICAL_ROUTE_OPERATIONS,
   TECHNICAL_ROUTE_SEGMENTS,
@@ -25,6 +26,11 @@ const { productionWebOrigin } = createRequire(import.meta.url)(
 // The browser API origin is baked into production artifacts and must be
 // explicit there. Local development may follow the backend's configured PORT.
 export default defineConfig(async ({ mode, command, isPreview }) => {
+  // Keep the build gate in the application source. Historical measurement
+  // controls use the same manifests with their own original build sources.
+  if (command === 'build') {
+    createRequire(import.meta.url)('../../scripts/hybrid/boundaries.mjs').checkRepository();
+  }
   const env = loadEnv(mode, process.cwd(), '');
   const endpoint = await webApiEndpoint({
     root: path.resolve(__dirname, '../..'),
@@ -59,6 +65,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         : {}),
     },
     plugins: [
+      appAssociations(env),
       // The React and Tailwind plugins are both required for Make, even if
       // Tailwind is not being actively used – do not remove them
       react(),
@@ -108,6 +115,15 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
       entries: [],
       noDiscovery: false,
       include: [
+        // Import analysis discovers the native adapters even in browser dev.
+        // Pre-bundle them to avoid a full reload while filling the login form.
+        '@aparajita/capacitor-secure-storage',
+        '@capacitor/app',
+        '@capacitor/camera',
+        '@capacitor/core',
+        '@capacitor/geolocation',
+        '@capacitor/network',
+        '@capacitor/push-notifications',
         '@radix-ui/react-alert-dialog',
         '@radix-ui/react-dialog',
         '@radix-ui/react-label',

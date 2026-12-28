@@ -386,6 +386,7 @@ test.describe('R31 My Plan real API', () => {
     );
 
     await context.setOffline(true);
+    await page.getByTestId('offline-continue').click();
     await expect(page.getByText(EN.offline, { exact: true })).toBeVisible();
     await expect(page.getByTestId('my-plan-refresh')).toBeDisabled();
     await expect(page.getByTestId('my-plan-status')).toHaveText(EN.states.ACTIVE);

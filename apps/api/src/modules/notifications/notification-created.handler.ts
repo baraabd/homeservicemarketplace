@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { PushService } from './push/push.service';
+import { Injectable, Optional } from '@nestjs/common';
 import type { OutboxEvent, PrismaTx } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 
@@ -37,7 +38,10 @@ export class NotificationCreatedHandler implements OutboxHandler {
   readonly name = 'notification.created.publish.v1';
   readonly eventTypes = [OutboxEventType.NOTIFICATION_CREATED];
 
-  constructor(private readonly realtime: RealtimeEventsPublisher) {}
+  constructor(
+    private readonly realtime: RealtimeEventsPublisher,
+    @Optional() private readonly push?: PushService,
+  ) {}
 
   async handle(event: OutboxEvent, tx: PrismaTx): Promise<OutboxHandlerResult | void> {
     const parsed = payload.safeParse(event.payload);
@@ -53,6 +57,9 @@ export class NotificationCreatedHandler implements OutboxHandler {
         this.realtime.publishFor(row.userId, 'notification.created', summary, {
           actorUserId: parsed.data.actorUserId,
         });
+        if (row.userId !== parsed.data.actorUserId && row.readAt === null) {
+          this.push?.publish(row.userId, row.deepLink, row.type === 'BOOKING_IN_PROGRESS');
+        }
         await Promise.resolve();
       },
     };

@@ -74,6 +74,15 @@ describe('technical diagnostic metadata boundaries', () => {
       technicalRoute('/v1/media/uploads/avatars/account/avatar.png?sig=' + 'x'.repeat(2300)),
     ).toBe('/v1/media/uploads/avatar');
     expect(technicalRoute('/v1/technical/incidents/startup')).toBeNull();
+    expect(technicalRoute('/v1/auth/mobile/logout')).toBeNull();
+    expect(technicalRoute('/v1/me/push?device=private')).toBe('/v1/me/push');
+    expect(technicalRoute('/v1/me/account')).toBe('/v1/me/account');
+    expect(technicalRoute('/v1/provider/bookings/private-trip/location/stop')).toBe(
+      '/v1/provider/bookings/:id/location/stop',
+    );
+    expect(technicalRoute('/v1/me/conversations/private-room/messages/private-media/photo')).toBe(
+      '/v1/me/conversations/:id/messages/:id/photo',
+    );
     expect(technicalRoute('/v1/me/request-intakes/private-draft-id/assist?key=private')).toBe(
       '/v1/me/request-intakes/:id/assist',
     );

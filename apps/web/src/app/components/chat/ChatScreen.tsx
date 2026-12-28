@@ -1,3 +1,4 @@
+import { ChatPhoto, PhotoPicker } from './ChatPhoto';
 import { useEffect, useMemo } from 'react';
 import { Send, Check, CheckCheck, Clock, Loader2 } from 'lucide-react';
 import type { ConversationSummary, MessageSummary } from '@homeservicemarketplace/contracts';
@@ -13,6 +14,7 @@ import { useChatScroll } from './useChatScroll';
 interface RenderMessage {
   id: string;
   text: string;
+  hasPhoto?: boolean;
   sender: 'user' | 'pro';
   time: string;
   read: boolean;
@@ -34,6 +36,7 @@ function apiToRender(row: MessageSummary, lang: 'en' | 'ar'): RenderMessage {
   return {
     id: row.id,
     text: row.body,
+    hasPhoto: row.hasPhoto,
     sender: row.sentByMe ? 'user' : 'pro',
     time: messageTime(new Date(row.createdAt), lang),
     // The contract doesn't expose a per-message read flag yet — it
@@ -62,7 +65,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
   const messagesQuery = useMessages(conversationId, { live: isVisible });
-  const sendMut = useSendMessage(conversationId);
+  const sendMut = useSendMessage();
   const markReadMut = useMarkConversationRead(conversationId);
 
   const { inquiry, accessUnknown, canReply, canCall } = chatAccess(messagesQuery);
@@ -76,7 +79,10 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
 
   // One send can be pending. Use its actual request, never text matching:
   // two sends with identical text must remain distinct.
-  const pending = sendMut.isPending ? sendMut.variables : undefined;
+  const pending =
+    sendMut.isPending && sendMut.variables.conversationId === conversationId
+      ? sendMut.variables.draft
+      : undefined;
   const messages = useMemo(() => {
     const rows = (messagesQuery.data?.items ?? []).map((m) => apiToRender(m, langKey));
     if (pending) {
@@ -235,12 +241,15 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
                       style={{ fontSize: '14px', lineHeight: '1.5' }}
                       dir="auto"
                     >
+                      {msg.hasPhoto && conversationId && (
+                        <ChatPhoto room={conversationId} side="me" id={msg.id} />
+                      )}
                       {msg.text}
                     </div>
 
                     {/* Time + read receipt */}
                     <div
-                      className={`flex items-center gap-1 px-1 ${isUser ? 'flex-row-reverse' : ''}`}
+                      className={`flex flex-wrap items-center gap-1 px-1 ${isUser ? 'flex-row-reverse' : ''}`}
                     >
                       <span className="text-xs text-slate-600 dark:text-slate-300">{msg.time}</span>
                       {/* R12: a message the server has not acknowledged says
@@ -249,10 +258,11 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
                         (msg.pending ? (
                           <span
                             className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300"
+                            role="status"
                             data-testid="chat-message-pending"
                           >
                             <Clock size={11} aria-hidden="true" />
-                            {langKey === 'ar' ? 'جارٍ الإرسال…' : 'Sending…'}
+                            {composer.delivery}
                           </span>
                         ) : msg.read ? (
                           <CheckCheck size={12} className="text-amber-500" />
@@ -271,6 +281,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
       {/* ── Input Bar ── */}
       {canReply && (
         <div className="flex-shrink-0 bg-white dark:bg-slate-800 border-t border-slate-100 dark:border-slate-700 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          <PhotoPicker key={conversationId} {...composer.picker} />
           {composer.error && (
             <div
               className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"

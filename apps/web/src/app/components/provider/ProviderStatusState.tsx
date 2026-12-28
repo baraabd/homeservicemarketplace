@@ -4,6 +4,7 @@ import type { ProviderProfileStatus } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { useAuth } from '../../../lib/auth-provider';
 import { ProviderButton } from '../../features/provider-ui';
+import { DeleteAccount } from '../profile/DeleteAccount';
 
 // Sprint 5.1.2 — non-ACTIVE provider state surface.
 //
@@ -211,7 +212,7 @@ export function ProviderStatusState({
   return (
     <div
       className={`flex flex-col items-center justify-center px-6 ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
-      style={{ minHeight: '100svh', fontFamily, direction: dir }}
+      style={{ minHeight: 'var(--app-height, 100svh)', fontFamily, direction: dir }}
       dir={dir}
       data-testid={`provider-status-${status.toLowerCase()}`}
     >
@@ -279,6 +280,7 @@ export function ProviderStatusState({
         >
           {lang === 'ar' ? 'تسجيل الخروج' : 'Sign out'}
         </button>
+        <DeleteAccount />
       </div>
     </div>
   );

@@ -1,3 +1,5 @@
+import { MessagePhotos, photoDigest, type PhotoUpload } from './message-photos';
+import { PushService } from '../notifications/push/push.service';
 import { Injectable, Optional } from '@nestjs/common';
 import type {
   ConversationListResponse,
@@ -9,7 +11,7 @@ import type {
   SendMessageResponse,
 } from '@homeservicemarketplace/contracts';
 import { ConversationParticipantRole, Prisma } from '@homeservicemarketplace/database';
-import type { Message, PrismaTx } from '@homeservicemarketplace/database';
+import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import { BookingRepository } from '../../infrastructure/persistence/bookings/booking.repository';
 import { ProviderProfileRepository } from '../../infrastructure/persistence/bids/provider-profile.repository';
@@ -22,7 +24,10 @@ import {
   ConversationParticipantRepository,
   type ParticipantWithContext,
 } from '../../infrastructure/persistence/conversations/conversation-participant.repository';
-import { MessageRepository } from '../../infrastructure/persistence/conversations/message.repository';
+import {
+  MessageRepository,
+  type StoredMessage as Message,
+} from '../../infrastructure/persistence/conversations/message.repository';
 import {
   MarketplaceWriteAdmission,
   onWriteAuthorizationFailure,
@@ -78,6 +83,8 @@ export class ConversationsService {
     private readonly inquiries: RequestInquiryPolicy,
     @Optional()
     private readonly writes: MarketplaceWriteAdmission = new MarketplaceWriteAdmission(),
+    @Optional() private readonly push?: PushService,
+    @Optional() private readonly photos?: MessagePhotos,
   ) {}
 
   // ─── list ──────────────────────────────────────────────────────────────────
@@ -326,6 +333,18 @@ export class ConversationsService {
     };
   }
 
+  async readPhoto(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+    side: ConversationSide,
+  ) {
+    await this.assertParticipant(userId, conversationId, side);
+    const message = await this.messages.findInConversation(conversationId, messageId);
+    if (!message?.photo || !this.photos) throw new AppError('NOT_FOUND', 'Photo not found.', 404);
+    return this.photos.read(message.photo);
+  }
+
   // ─── sendMessage ───────────────────────────────────────────────────────────
   // Inside a transaction: insert the message + bump
   // Conversation.updatedAt so the conversations list re-orders this
@@ -347,10 +366,11 @@ export class ConversationsService {
     body: string,
     side: ConversationSide,
     idempotencyKey?: string,
+    file?: PhotoUpload,
   ): Promise<SendMessageResponse> {
     return this.writes.run(
       `room:${conversationId}`,
-      () => this.storeMessage(userId, conversationId, body, side, idempotencyKey),
+      () => this.storeMessage(userId, conversationId, body, side, idempotencyKey, file),
       { retryAuthorization: Boolean(idempotencyKey) },
     );
   }
@@ -361,16 +381,31 @@ export class ConversationsService {
     body: string,
     side: ConversationSide,
     idempotencyKey?: string,
+    file?: PhotoUpload,
   ): Promise<SendMessageResponse> {
     const participant = await this.assertParticipant(userId, conversationId, side);
+    const digest = photoDigest(file);
     if (idempotencyKey) {
       const prior = await this.messages.findByIdempotencyKey(
         conversationId,
         userId,
         idempotencyKey,
       );
-      if (prior) return replayOf(prior, body, userId);
+      if (prior) return replayOf(prior, body, userId, digest);
     }
+    // Check access before any expensive media I/O and again under the write lock.
+    if (file) {
+      const requestId = participant.conversation.requestId;
+      if (!requestId || !this.photos || !idempotencyKey)
+        throw new AppError(
+          'VALIDATION_ERROR',
+          'Photo requires a writable room and a message key.',
+          400,
+        );
+      assertInAppMessage(body);
+      await this.tx.run((tx) => this.inquiries.authorizeSend(participant, requestId, tx));
+    }
+    const photo = file && digest && this.photos ? await this.photos.save(file, digest) : undefined;
     let created: Message;
     let recipientUserId: string | undefined;
     try {
@@ -392,6 +427,7 @@ export class ConversationsService {
             senderRole: participant.role,
             body,
             idempotencyKey: idempotencyKey ?? null,
+            ...(photo && { photo }),
           },
           tx,
         );
@@ -399,13 +435,14 @@ export class ConversationsService {
         return message;
       });
     } catch (err) {
+      if (photo) await this.photos?.discard(photo);
       if (idempotencyKey && isMessageIdempotencyConflict(err)) {
         const winner = await this.messages.findByIdempotencyKey(
           conversationId,
           userId,
           idempotencyKey,
         );
-        if (winner) return replayOf(winner, body, userId);
+        if (winner) return replayOf(winner, body, userId, digest);
       }
       throw err;
     }
@@ -426,6 +463,10 @@ export class ConversationsService {
     // their inbox without sending any message text outside the chat room.
     if (recipientUserId) {
       this.realtime.publishFor(recipientUserId, 'message.created', { conversationId });
+      this.push?.publish(
+        recipientUserId,
+        `/${side === 'PROVIDER' ? 'home' : 'provider'}/messages/${conversationId}`,
+      );
     }
 
     // The sender's other devices may be displaying only their inbox.
@@ -483,8 +524,13 @@ export class ConversationsService {
 }
 
 // R12 — a send that names a message already stored under its key.
-function replayOf(prior: Message, body: string, userId: string): SendMessageResponse {
-  if (prior.body !== body) {
+function replayOf(
+  prior: Message,
+  body: string,
+  userId: string,
+  digest?: string,
+): SendMessageResponse {
+  if (prior.body !== body || prior.photo?.digest !== digest) {
     throw new AppError(
       'CONFLICT',
       'This message key was already used for a different message.',
@@ -554,6 +600,7 @@ function toMessageSummary(row: Message, selfUserId: string): MessageSummary {
   return {
     id: row.id,
     senderRole: row.senderRole,
+    ...(row.photo && { hasPhoto: true }),
     body: row.body,
     sentByMe: row.senderUserId === selfUserId,
     createdAt: row.createdAt.toISOString(),
@@ -568,6 +615,7 @@ function toMessageSummaryForBroadcast(row: Message): Omit<MessageSummary, 'sentB
   return {
     id: row.id,
     senderRole: row.senderRole,
+    ...(row.photo && { hasPhoto: true }),
     body: row.body,
     createdAt: row.createdAt.toISOString(),
   };

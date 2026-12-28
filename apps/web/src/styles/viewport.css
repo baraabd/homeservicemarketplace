@@ -1,0 +1,129 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --app-height: calc(100svh - var(--safe-top) - var(--safe-bottom));
+  --chat-height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+}
+#root {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+}
+#root .min-h-screen {
+  min-height: var(--app-height);
+}
+.offline-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: max(1.25rem, var(--safe-top)) max(1.25rem, var(--safe-right))
+    max(1.25rem, var(--safe-bottom)) max(1.25rem, var(--safe-left));
+  color: #172541;
+  background: radial-gradient(ellipse at 50% 30%, #fff 20%, #edf4fe);
+  text-align: center;
+  font-family: Cairo, system-ui, sans-serif;
+}
+.offline-screen[open] {
+  display: grid;
+  place-items: center;
+}
+.offline-screen article {
+  max-width: 24rem;
+}
+.offline-mark {
+  display: inline-grid;
+  place-items: center;
+  border-radius: 38%;
+  width: 5rem;
+  height: 5rem;
+  background: #fff0d7;
+  color: #9e480b;
+}
+.offline-screen h1 {
+  margin-block: 1.5rem 0.75rem;
+  font-size: clamp(1.4rem, 5vw, 1.8rem);
+  font-weight: 800;
+}
+.offline-screen p {
+  color: #465978;
+  line-height: 1.9;
+}
+.offline-screen button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  min-width: 0;
+  padding-inline: 0.5rem;
+  border-radius: 1rem;
+  margin-block: 1.75rem 0.75rem;
+  background: #17479e;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.offline-screen button:focus-visible {
+  outline: 3px solid #bc5008;
+  outline-offset: 4px;
+}
+.offline-screen [role='status'] {
+  min-height: 2em;
+}
+
+#root .h-dvh {
+  height: var(--chat-height);
+}
+#root .min-h-dvh {
+  min-height: var(--chat-height);
+}
+#root .h-screen {
+  height: var(--app-height);
+}
+@media (max-height: 400px) {
+  .offline-screen {
+    padding-block: max(0.5rem, var(--safe-top)) max(0.5rem, var(--safe-bottom));
+  }
+  .offline-screen h1 {
+    font-size: 1.2rem;
+    margin-block: 0.35rem;
+  }
+  .offline-screen p {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .offline-screen button {
+    min-height: 2.75rem;
+    margin-block: 0.5rem 0.25rem;
+  }
+  .offline-screen [role='status'] {
+    min-height: 1.5em;
+  }
+}
+
+.offline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block: 1.5rem 0.5rem;
+}
+.offline-actions button {
+  flex: 1 1 8rem;
+  margin: 0;
+}
+.offline-actions button:last-child {
+  background: #e1eaf8;
+  color: #183e7d;
+}
+@media (max-height: 400px) {
+  .offline-actions {
+    margin-block: 0.45rem 0.2rem;
+  }
+  .offline-mark {
+    display: none;
+  }
+}

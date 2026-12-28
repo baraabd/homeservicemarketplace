@@ -1,3 +1,4 @@
+import type { ChatSend } from '../../../lib/chat/payload';
 import {
   useInfiniteQuery,
   useMutation,
@@ -8,7 +9,6 @@ import { useMessageInterval, useDomainInterval } from '../../../lib/realtime/use
 import type {
   ConversationListResponse,
   MessageListResponse,
-  SendMessageRequest,
 } from '@homeservicemarketplace/contracts';
 
 import { providerQueryKeys } from '../../../lib/provider/query-keys';
@@ -52,12 +52,14 @@ export function useProviderMessages(conversationId: string | null | undefined) {
   });
 }
 
-export function useSendProviderMessage(conversationId: string | null | undefined) {
+export function useSendProviderMessage() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: SendMessageRequest) => sendProviderMessage(conversationId!, input),
-    onSuccess: (data) => {
-      if (!conversationId) return;
+    // Explicit sends wait in this session's mutation cache with their original key.
+    networkMode: 'online',
+    mutationFn: ({ conversationId, draft, options }: ChatSend) =>
+      sendProviderMessage(conversationId, draft, options),
+    onSuccess: (data, { conversationId }) => {
       qc.setQueryData<InfiniteData<MessageListResponse>>(
         providerQueryKeys.chat.messages(conversationId),
         (current) => appendAcknowledgedMessage(current, data.message),

@@ -61,7 +61,11 @@ export function runtimeSafetyProblems(env: AppEnv, raw: Record<string, unknown>)
   if (env.COOKIE_SAMESITE === 'none' && !env.COOKIE_SECURE) {
     issues.push('COOKIE_SAMESITE: none requires secure cookies');
   }
-  if (env.CORS_ORIGINS.some((origin) => !isOrigin(origin, hardened))) {
+  if (
+    env.CORS_ORIGINS.some(
+      (origin) => origin !== 'capacitor://localhost' && !isOrigin(origin, hardened),
+    )
+  ) {
     issues.push(
       'CORS_ORIGINS: use exact origins without wildcards, credentials, paths or query strings; hardened origins require HTTPS',
     );

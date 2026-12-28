@@ -9,6 +9,7 @@ export interface MessageSummary {
   id: string;
   senderRole: ConversationParticipantRole;
   body: string;
+  hasPhoto?: boolean;
   sentByMe: boolean;
   createdAt: string;
 }
