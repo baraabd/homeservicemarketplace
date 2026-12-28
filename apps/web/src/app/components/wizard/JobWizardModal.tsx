@@ -1111,8 +1111,13 @@ export function JobWizardModal({
                 className="min-w-0 border-0 p-0"
               >
                 <h2 className="text-lg font-bold text-slate-950">{t('serviceLocation')}</h2>
-                <p className="mb-3 mt-1 text-sm leading-relaxed text-slate-600">
-                  {t('wizardLocationHint')}
+                <p
+                  id="request-location-use"
+                  className="mb-3 mt-1 text-sm leading-relaxed text-slate-600"
+                >
+                  {lang === 'ar'
+                    ? 'اكتب العنوان يدويًا أو استخدم موقعك لتحديد مكان الخدمة. تُرسل إحداثيات الدبوس إلى OpenStreetMap لاقتراح العنوان.'
+                    : 'Type the service address or use your location to set the pin. OpenStreetMap receives pin coordinates to suggest an address.'}
                 </p>
                 <div
                   className={`relative ${isPosting ? 'pointer-events-none' : ''}`}
@@ -1150,6 +1155,7 @@ export function JobWizardModal({
                     onClick={handleRequestLocation}
                     disabled={isPosting || geo.status === 'pending'}
                     aria-label={locationLabel}
+                    aria-describedby="request-location-use"
                     data-testid="job-wizard-locate-me"
                     className="absolute top-3 right-3 z-[1000] min-h-11 max-w-[75%] rounded-2xl bg-white shadow-lg border border-slate-200 flex gap-2 px-3 items-center justify-center motion-safe:active:scale-95 motion-safe:transition disabled:opacity-80"
                   >

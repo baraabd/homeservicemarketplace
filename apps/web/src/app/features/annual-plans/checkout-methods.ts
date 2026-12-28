@@ -1,3 +1,5 @@
+import { isApplePay, acceptsAccountMethod } from '@homeservicemarketplace/contracts';
+import { canUseApplePay } from '../../../runtime/wallet';
 import type {
   AnnualPaymentMethod,
   AnnualPlan,
@@ -37,7 +39,10 @@ function countryMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
     return configured(legacy) ? [legacy] : [];
   }
   return (methods ?? []).filter(
-    (method) => method.countryCode === countryCode && configured(method),
+    (method) =>
+      acceptsAccountMethod(method, countryCode ?? '') &&
+      (!isApplePay(method) || canUseApplePay()) &&
+      configured(method),
   );
 }
 
@@ -59,6 +64,7 @@ export function canReceiveReceipt(payments: Payments, methodId: string | undefin
 
 export function checkoutMethods(account: Account, target?: AnnualPlan) {
   const { current, payments, simulation } = account;
+  if (account.storeLocked) return [];
   const trialUpgrade = simulation && target && rank[target.code] > rank[current.code];
   return countryMethods(account).filter((method) => {
     if (method.id === 'shamcash' && !isShamCash(method)) return false;
@@ -79,8 +85,12 @@ export function manualReviewConfirmation(lang: Lang) {
 
 /** Holds apply to all changes, including immediate return to free. A payment
  * outage alone must not prevent cancelling a subscription. */
-export function planHold({ payments, current, simulation }: Account, lang: Lang) {
+export function planHold({ payments, current, simulation, storeLocked }: Account, lang: Lang) {
   const ar = lang === 'ar';
+  if (storeLocked)
+    return ar
+      ? 'يوجد اشتراك أو عملية شراء قيد التحقق في متجر التطبيقات. راجع اشتراكات المتجر قبل إجراء أي دفعة أخرى.'
+      : 'A store subscription or purchase is in progress. Check your store subscriptions before making another payment.';
   if (payments.blockedByOtherEnvironment) return paymentHoldMessage(lang);
   if (payments.legacyMembershipActive)
     return ar

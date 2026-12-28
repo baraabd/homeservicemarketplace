@@ -35,7 +35,7 @@ export function useConversationCall(viewer: ChatViewer) {
     note:
       reason ??
       (ar
-        ? 'مكالمة صوتية داخل التطبيق دون مشاركة رقم هاتفك.'
-        : 'In-app voice calls keep your phone number private.'),
+        ? 'نستخدم الميكروفون للمكالمة دون إظهار رقم هاتفك.'
+        : 'Calls use your microphone and keep your phone number private.'),
   };
 }

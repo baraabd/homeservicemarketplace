@@ -30,6 +30,7 @@ function makeSession(over: Partial<SessionWithUserStanding> = {}): SessionWithUs
     id: SESSION_ID,
     userId: USER_ID,
     currentJti: JTI,
+    clientKind: 'WEB',
     revokedAt: null,
     expiresAt: new Date(NOW + 30 * 24 * HOUR),
     user: {
@@ -69,7 +70,7 @@ describe('SessionValidationService.assertSessionActive', () => {
 
   it('admits a live session held by a user in good standing', async () => {
     const { service } = build(makeSession());
-    await expect(service.assertSessionActive(claims)).resolves.toBeUndefined();
+    await expect(service.assertSessionActive(claims)).resolves.toBe('WEB');
   });
 
   it('reads the session by id in a single indexed lookup (no N+1)', async () => {
@@ -216,7 +217,7 @@ describe('SessionValidationService.assertSessionActive', () => {
       ).rejects.toMatchObject(OPAQUE_401);
       await expect(
         service.assertSessionActive({ userId: USER_ID, sessionId: 'sess-b', jti: 'jti-b' }),
-      ).resolves.toBeUndefined();
+      ).resolves.toBe('WEB');
     });
   });
 });

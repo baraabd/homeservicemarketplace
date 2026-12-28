@@ -52,13 +52,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   // SessionValidationService for the full rule set and the fail-closed policy.
   async validate(payload: AccessTokenClaims): Promise<AuthenticatedUser> {
     assertAccessTokenClaims(payload);
-    await this.sessionValidation.assertSessionActive({
+    const clientKind = await this.sessionValidation.assertSessionActive({
       userId: payload.sub,
       sessionId: payload.sid,
       jti: payload.jti,
     });
     return {
       id: payload.sub,
+      clientKind,
       sessionId: payload.sid,
       jti: payload.jti,
       accessExpiresAtSeconds: payload.exp,

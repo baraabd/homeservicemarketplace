@@ -1,3 +1,4 @@
+import { hasStoreCommitment } from './shamcash.repository';
 import { activeAnnualProvider } from './annual-provider';
 import { AppConfigService } from '../../config/app-config.service';
 import { annualPaymentMode, annualSandboxEnabled } from './annual-payment-mode';
@@ -164,7 +165,8 @@ export class AnnualCatalogService {
         if (!provider) return denied();
         const countryCode = annualPaymentCountry(provider);
         if (!countryCode) return denied();
-        const selling = annualPaymentMode(this.config) !== 'DISABLED';
+        const storeLocked = await hasStoreCommitment(tx, provider.id, new Date());
+        const selling = !storeLocked && annualPaymentMode(this.config) !== 'DISABLED';
         // Keep the scanner probe outside the transaction. An unavailable receipt
         // route must never expose an unusable transfer destination.
         const availability = await receiptAvailability(
@@ -202,6 +204,7 @@ export class AnnualCatalogService {
           : destinations;
         return {
           ...membership,
+          storeLocked,
           plans: plans.filter((p) => p.isActive),
           countryCode,
           methods,

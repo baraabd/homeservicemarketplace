@@ -309,6 +309,28 @@ describe('SessionService', () => {
       expect(h.committedWrites()).toEqual([]);
     });
 
+    it.each([
+      ['MOBILE', 'WEB'],
+      ['WEB', 'MOBILE'],
+    ] as const)(
+      'rejects a %s refresh presented as %s without consuming it',
+      async (issued, requested) => {
+        const h = makeHarness();
+        h.sessions.findByTokenHash.mockResolvedValue(makeSessionRow({ clientKind: issued }));
+        await expect(
+          h.svc.rotate({
+            presentedRefreshRaw: 'synthetic-refresh',
+            roles: ['provider'],
+            device: { ipAddress: '127.0.0.1', userAgent: 'test', clientKind: requested },
+            requestId: null,
+          }),
+        ).rejects.toMatchObject({ response: { code: 'AUTH_REFRESH_INVALID' } });
+        expect(h.sessions.markRevokedIfActive).not.toHaveBeenCalled();
+        expect(h.sessions.create).not.toHaveBeenCalled();
+        expect(h.committedWrites()).toEqual([]);
+      },
+    );
+
     it('unknown refresh token → 401 and no audit entry for replay', async () => {
       const h = makeHarness();
       h.sessions.findByTokenHash.mockResolvedValue(null);

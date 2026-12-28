@@ -30,6 +30,8 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { OutboxRepository } from '../../../infrastructure/outbox/outbox.repository';
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
+import { lockAnnualProvider } from '../../annual-plans/annual-plan-resolver';
+import { hasStoreCommitment } from '../../annual-plans/shamcash.repository';
 import { AuditService } from '../../iam/audit/audit.service';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { SubscriptionActivationService } from '../domain/subscription-activation.service';
@@ -314,6 +316,11 @@ export class MoneyCommandService {
       async (tx) => {
         const provider = await this.provider(userId, tx);
         const { quote, binding } = await this.calculateQuote(provider.id, request, tx);
+        // The store checkout reserves the same provider row. Recheck under
+        // that lock before persisting a new external subscription intent.
+        await lockAnnualProvider(tx, provider.id);
+        if (await hasStoreCommitment(tx, provider.id, new Date()))
+          throw conflict('STORE_MEMBERSHIP_ACTIVE');
         const authority = { providerProfileId: provider.id, quote, binding };
         const total = money(quote.total);
         if (total.amountMinor === 0n) throw invalid('MONEY_ZERO_TOTAL_POLICY_BLOCKED');

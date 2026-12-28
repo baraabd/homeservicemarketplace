@@ -1,6 +1,7 @@
+import { nativeRuntime } from '../../../runtime/environment';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { ArrowLeft, RefreshCw, ShieldCheck, WifiOff } from 'lucide-react';
 import type {
   MoneyMyPlanWireV1,
@@ -255,6 +256,10 @@ function PlanDetails({
 /** A projection of server state. URL parameters, redirects and client clocks
  * cannot grant access; every mount, selection and reconnect reads the API. */
 export function MyPlanScreen() {
+  return nativeRuntime ? <Navigate to="/provider/annual-plans" replace /> : <WebMyPlanScreen />;
+}
+
+function WebMyPlanScreen() {
   const { user } = useAuth();
   const access = useMoneyAccess();
   const { lang, dir, toggleLang, darkMode, toggleDarkMode } = useLang();
@@ -517,6 +522,9 @@ export function MyPlanScreen() {
                             plan={item}
                             lang={lang}
                             userId={userId}
+                            country={
+                              profile?.status === 'ACTIVE' ? annualPaymentCountry(profile) : null
+                            }
                           />
                         ) : (
                           <p className="mt-3 text-sm text-muted-foreground">

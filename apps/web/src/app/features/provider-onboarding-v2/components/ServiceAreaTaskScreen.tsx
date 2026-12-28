@@ -410,9 +410,14 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
       />
 
       <div className="flex flex-col gap-2">
+        <div id="service-area-location-use" className="text-pv-help text-pv-muted">
+          <p>{copy.locationHelp}</p>
+          <p>{copy.locationServiceHint}</p>
+        </div>
         <ProviderButton
           tone="secondary"
           shape="onboarding"
+          aria-describedby="service-area-location-use"
           data-testid="service-area-locate"
           disabled={
             !editable ||
@@ -464,8 +469,6 @@ export function ServiceAreaTaskScreen({ view, lang, editable }: ServiceAreaTaskS
         </div>
         <p className="text-pv-help text-pv-muted">{copy.mapInstructions}</p>
         <p className="text-pv-help text-pv-muted">{copy.privacyPublic}</p>
-        <p className="text-pv-help text-pv-muted">{copy.locationHelp}</p>
-        <p className="text-pv-help text-pv-muted">{copy.locationServiceHint}</p>
         {point && editable ? (
           <ProviderButton
             tone="ghost"

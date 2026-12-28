@@ -43,6 +43,7 @@ export {
 } from './technical-monitor';
 export type * from './technical-monitor';
 export type * from './annual-plans';
+export * from './billing';
 export {
   isReservedAnnualGateway,
   validAnnualPaymentMethod,

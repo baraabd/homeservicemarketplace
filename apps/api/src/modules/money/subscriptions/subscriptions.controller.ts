@@ -4,6 +4,7 @@ import { IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class
 
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
+import { WebCheckoutGuard } from '../../iam/authentication/guards/web-checkout.guard';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
@@ -44,6 +45,7 @@ export class SubscriptionsController {
   ) {}
 
   @Get('plans')
+  @UseGuards(WebCheckoutGuard)
   @Permissions('money:read:self')
   listPlans(@CurrentUser() user: AuthenticatedUser, @Query() query: PlanCatalogQueryDto) {
     return this.plans.listForUser(user.id, query);

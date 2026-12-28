@@ -1,6 +1,7 @@
 import { Plus, X } from 'lucide-react';
 import {
   isReservedAnnualGateway,
+  isApplePay,
   type AnnualPaymentMethod,
 } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
@@ -86,6 +87,13 @@ export function MethodFields({ method, patch }: Props) {
             </p>
           )}
         </>
+      )}
+      {isApplePay(method) && (method.countryCode !== 'SA' || method.kind !== 'LINK') && (
+        <p className="ap-notice ap-bad" role="alert">
+          {ar
+            ? 'لا يمكن تفعيل هذه المحفظة لهذا البلد وطريقة الدفع. اختر وسيلة محلية أخرى.'
+            : 'This wallet is unavailable for this market and payment type. Choose another local method.'}
+        </p>
       )}
       {isReservedAnnualGateway(method) && (
         <p className="ap-notice ap-bad" role="alert">

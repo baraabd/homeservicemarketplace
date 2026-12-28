@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../runtime/environment';
 import type { NotificationSummary } from '@homeservicemarketplace/contracts';
 import { targetFromSummary } from '../../../lib/realtime/notification-target';
 import { resolveAdminRoute } from '../admin/admin-routes';
@@ -24,5 +25,14 @@ export function notificationDestination(
       : PROVIDER_ROUTE.test(url.pathname) ||
         (target?.kind === 'dispute-detail' &&
           /^\/disputes\/[A-Za-z0-9_-]{1,100}$/.test(url.pathname));
+  if (
+    nativeRuntime &&
+    known &&
+    experience === 'provider' &&
+    (url.pathname === '/provider/my-plan' ||
+      url.pathname === '/provider/annual-plans' ||
+      url.pathname.startsWith('/provider/manual-payments/'))
+  )
+    return '/provider/annual-plans';
   return known ? `${url.pathname}${url.search}${url.hash}` : null;
 }

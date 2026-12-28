@@ -37,6 +37,7 @@ import {
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
+import { WebCheckoutGuard } from '../../iam/authentication/guards/web-checkout.guard';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
 import { Roles } from '../../iam/authorization/decorators/roles.decorator';
@@ -145,7 +146,7 @@ export class MoneyController {
 
   @Post('quotes')
   @HttpCode(200)
-  @UseGuards(CsrfGuard)
+  @UseGuards(WebCheckoutGuard, CsrfGuard)
   @Permissions('money:purchase:self')
   quote(
     @CurrentUser() user: AuthenticatedUser,
@@ -156,7 +157,7 @@ export class MoneyController {
   }
 
   @Post('intents')
-  @UseGuards(CsrfGuard)
+  @UseGuards(WebCheckoutGuard, CsrfGuard)
   @Permissions('money:purchase:self')
   createIntent(
     @CurrentUser() user: AuthenticatedUser,
@@ -180,7 +181,7 @@ export class MoneyController {
 
   @Post('intents/:id/attempts')
   @HttpCode(202)
-  @UseGuards(CsrfGuard)
+  @UseGuards(WebCheckoutGuard, CsrfGuard)
   @Permissions('money:purchase:self')
   startCollection(
     @CurrentUser() user: AuthenticatedUser,
@@ -199,7 +200,7 @@ export class MoneyController {
 
   @Post('attempts/:id/resume')
   @HttpCode(202)
-  @UseGuards(CsrfGuard)
+  @UseGuards(WebCheckoutGuard, CsrfGuard)
   @Permissions('money:purchase:self')
   resumeCollection(
     @CurrentUser() user: AuthenticatedUser,

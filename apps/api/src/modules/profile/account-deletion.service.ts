@@ -257,6 +257,8 @@ async function retireProvider(tx: PrismaTx, providerProfileId: string, deletedAt
     },
     select: { id: true },
   });
+  // Drop the link to the external subscriber. The store controls cancellation.
+  await tx.storeMembership.deleteMany({ where: { providerProfileId } });
   await tx.providerOnboardingDraft.deleteMany({ where: { providerProfileId } });
   await tx.providerServiceArea.deleteMany({ where: { providerProfileId } });
   await tx.providerPortfolioItem.updateMany({

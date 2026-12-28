@@ -45,6 +45,7 @@ describe('Concurrent authoritative reads', () => {
       id,
       userId: 'owner-' + id,
       currentJti: 'current',
+      clientKind: id === 'b' ? 'MOBILE' : 'WEB',
       revokedAt: null,
       expiresAt: new Date(Date.now() + 60_000),
       standingUserId: 'owner-' + id,
@@ -67,6 +68,10 @@ describe('Concurrent authoritative reads', () => {
       check('missing'),
     ]);
     expect(query).toHaveBeenCalledTimes(1);
+    expect(results.slice(0, 2)).toEqual([
+      { status: 'fulfilled', value: 'WEB' },
+      { status: 'fulfilled', value: 'MOBILE' },
+    ]);
     expect(results.map(({ status }) => status)).toEqual([
       'fulfilled',
       'fulfilled',

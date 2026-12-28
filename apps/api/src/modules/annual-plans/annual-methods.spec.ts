@@ -22,6 +22,19 @@ const method: AnnualPaymentMethod = {
 };
 
 describe('annual checkout destinations', () => {
+  it.each([
+    { nameEn: 'Apple Pay' },
+    { nameAr: 'آبِل باي' },
+    { nameAr: 'أبل بي' },
+    { instrument: 'APPLE_PAY' },
+    { checkoutUrl: 'https://example.test/APPLE-pay' },
+  ])('blocks new Syrian wallet destinations and keeps old rows readable %j', (patch) => {
+    const value = { ...method, ...patch, countryCode: 'SY' };
+    expect(methodSchema.safeParse(value).success).toBe(false);
+    expect(readDestination({ ...value, value })).toMatchObject(value);
+    expect(methodSchema.safeParse({ ...value, countryCode: 'SA' }).success).toBe(true);
+  });
+
   it('prefers the registered country and preserves unambiguous legacy names', () => {
     expect(
       annualPaymentCountry({ serviceAreaCountry: 'Syria', serviceAreaCountryCode: ' sa ' }),

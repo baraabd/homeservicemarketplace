@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../runtime/environment';
 import { createBrowserRouter, redirect } from 'react-router';
 import { appEntry } from './features/landing/app-destinations';
 import { Root } from './Root';
@@ -28,6 +29,7 @@ const HomePage = lazyPage(() =>
 const ProviderPage = lazyPage(() =>
   import('./pages/ProviderPage').then((module) => ({ default: module.ProviderPage })),
 );
+const StorePage = lazyPage(() => import('./features/annual-plans/StorePage'), { standalone: true });
 const AnnualPlanPage = lazyPage(
   () =>
     import('./features/annual-plans/PlanCheckoutShamCashScreen').then((module) => ({
@@ -218,7 +220,7 @@ export const router = createBrowserRouter([
           { path: 'disputes/*', Component: DisputesPage, handle: { standalone: true } },
           {
             path: 'provider/annual-plans',
-            Component: AnnualPlanPage,
+            Component: nativeRuntime ? StorePage : AnnualPlanPage,
             handle: { standalone: true },
           },
           {

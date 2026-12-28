@@ -563,6 +563,44 @@ dbDescribe(
       expect(await h.prisma.moneyPaymentConfirmation.count()).toBe(0);
     });
 
+    it('prevents new web intents during a pending or active store subscription', async () => {
+      const now = new Date();
+      const future = new Date(now.getTime() + 3_600_000);
+      const { id } = await h.prisma.storeMembership.create({
+        data: {
+          providerProfileId: h.actors.owner.providerProfileId!,
+          mode: 'SANDBOX',
+          checkoutUntil: future,
+        },
+      });
+      const key = h.key('store-conflict');
+      const attempt = () =>
+        owner.request('/v1/money/intents', {
+          method: 'POST',
+          idempotencyKey: key,
+          body: purchase(),
+        });
+      try {
+        errorResponse(await attempt(), 409, 'CONFLICT', 'STORE_MEMBERSHIP_ACTIVE');
+        await h.prisma.storeMembership.update({
+          where: { id },
+          data: {
+            checkoutUntil: null,
+            checkedAt: now,
+            platform: 'mobile-ios',
+            productId: 'test-pro',
+            planCode: 'pro',
+            startsAt: now,
+            expiresAt: future,
+          },
+        });
+        errorResponse(await attempt(), 409, 'CONFLICT', 'STORE_MEMBERSHIP_ACTIVE');
+        expect(await h.prisma.moneyPaymentIntent.count({ where: { idempotencyKey: key } })).toBe(0);
+      } finally {
+        await h.prisma.storeMembership.delete({ where: { id } });
+      }
+    });
+
     it('applies the production no-store policy to private reads and early failures', async () => {
       const privateRead = await seeker.request('/v1/me/bookings?status=COMPLETED');
       expect(privateRead.status).toBe(200);

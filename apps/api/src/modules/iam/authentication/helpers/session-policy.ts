@@ -48,7 +48,7 @@ export function assertAccessTokenClaims(claims: AccessTokenClaims): void {
 
 // A refresh and an access check must agree on the latest session snapshot.
 export function isActiveSession(
-  session: SessionWithUserStanding | null,
+  session: Omit<SessionWithUserStanding, 'clientKind'> | null,
   expected: SessionIdentity,
 ): boolean {
   return (

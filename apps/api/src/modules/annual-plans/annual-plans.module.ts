@@ -1,3 +1,5 @@
+import { StoreController, StoreHookController } from './store.controller';
+import { StoreService } from './store.service';
 import { Module } from '@nestjs/common';
 import { TechnicalIncidentsModule } from '../technical-monitor/technical-incidents.module';
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
@@ -35,6 +37,8 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
     ProviderVerificationModule,
   ],
   controllers: [
+    StoreController,
+    StoreHookController,
     PublicAnnualPlansController,
     AnnualCatalogAdminController,
     AnnualSandboxController,
@@ -43,6 +47,7 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
     ShamCashProviderController,
   ],
   providers: [
+    StoreService,
     AnnualCatalogService,
     AnnualSandboxService,
     CurrentAdminGuard,

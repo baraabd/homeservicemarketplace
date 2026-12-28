@@ -113,7 +113,11 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         canActivate(context: ExecutionContext) {
           const req = context.switchToHttp().getRequest();
           const id = req.header('x-test-actor');
-          req.user = { id, roles: [providers.includes(id) ? 'provider' : 'admin'] };
+          req.user = {
+            id,
+            clientKind: 'WEB',
+            roles: [providers.includes(id) ? 'provider' : 'admin'],
+          };
           req.authTransport = 'cookie';
           return Boolean(id);
         },

@@ -146,6 +146,10 @@ describe('K02 signup consent', () => {
       fireEvent.click(screen.getByRole('link', { name: 'Read the Privacy Notice' })),
     );
     const privacy = await screen.findByRole('dialog', { name: 'Privacy Notice' });
+    fireEvent.click(within(privacy).getByText('How the app uses data and permissions'));
+    expect(within(privacy).getByText(/OpenStreetMap/)).toBeVisible();
+    expect(within(privacy).getByText(/refresh credential/)).toBeVisible();
+    expect(mock.history.post.some((request) => request.url === '/v1/auth/register')).toBe(false);
     const closeButtons = within(privacy).getAllByRole('button', { name: 'Close' });
     await act(async () => closeButtons[closeButtons.length - 1]!.click());
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

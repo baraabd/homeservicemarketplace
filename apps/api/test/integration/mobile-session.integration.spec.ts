@@ -6,6 +6,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import {
   ACCESS_COOKIE,
+  CSRF_COOKIE,
   REFRESH_COOKIE,
 } from '../../src/modules/iam/authentication/helpers/cookies';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
@@ -35,19 +36,18 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
     return response;
   }
 
-  async function credentials(response: Response): Promise<AuthTokens> {
+  async function credentials(response: Response, userId: string): Promise<AuthTokens> {
     expect(response.status).toBe(200);
     const result = (await response.json()) as AuthResponse;
-    expect(result.userId).toBe(h.fixture.users.seeker);
+    expect(result.userId).toBe(userId);
     if (!result.tokens?.accessToken || !result.tokens.refreshToken || result.tokens.expiresIn <= 0)
       throw new Error('Missing native credentials');
     return result.tokens;
   }
 
-  it('rotates a cookie-free device session and signs out only its family using the refresh header', async () => {
-    const { users, password } = h.fixture;
-    const browser = await httpSession(h).login(users.seeker);
-    const email = users.seeker + '@example.test';
+  async function signIn(userId: string): Promise<AuthTokens> {
+    const { password } = h.fixture;
+    const email = userId + '@example.test';
     const login = () => mobile('login', {}, { email, password });
     let challenge = await login();
     // Parallel HTTP suites share the loopback IP's real login budget.
@@ -59,7 +59,7 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
     const start = (await challenge.json()) as OtpChallengeResponse;
     expect(start.otpRequired).toBe(true);
     expect(start).not.toHaveProperty('tokens');
-    const before = await credentials(
+    return credentials(
       await mobile(
         'verify-otp',
         {},
@@ -68,7 +68,14 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
           code: h.otp(email),
         },
       ),
+      userId,
     );
+  }
+
+  it('rotates a cookie-free device session and signs out only its family using the refresh header', async () => {
+    const { users } = h.fixture;
+    const browser = await httpSession(h).login(users.seeker);
+    const before = await signIn(users.seeker);
     const bearer = (pair: AuthTokens) => ({ Authorization: 'Bearer ' + pair.accessToken });
     const refresh = (pair: AuthTokens) => ({ 'X-Refresh-Token': pair.refreshToken });
     const session = await mobile('session', bearer(before));
@@ -81,10 +88,41 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
       (await mobile('refresh', { ...refresh(before), Cookie: REFRESH_COOKIE + '=browser' })).status,
     ).toBe(400);
 
-    const after = await credentials(await mobile('refresh', refresh(before)));
+    expect((await mobile('refresh', { ...refresh(before), 'X-Client-Kind': 'web' })).status).toBe(
+      400,
+    );
+    // Moving a valid mobile credential into a cookie cannot convert its family.
+    expect(
+      (
+        await mobile('refresh', {
+          'X-Client-Kind': 'web',
+          Cookie: REFRESH_COOKIE + '=' + before.refreshToken + '; ' + CSRF_COOKIE + '=test',
+          'X-CSRF-Token': 'test',
+        })
+      ).status,
+    ).toBe(401);
+
+    const after = await credentials(await mobile('refresh', refresh(before)), users.seeker);
     expect(after.accessToken !== before.accessToken).toBe(true);
     expect(after.refreshToken !== before.refreshToken).toBe(true);
     expect((await mobile('session', bearer(before))).status).toBe(401);
+
+    const bookingId = await h.fixture.booking();
+    await h.fixture.db.booking.update({
+      where: { id: bookingId },
+      data: {
+        status: 'IN_PROGRESS',
+        execution: { create: { startedAt: new Date(), markedFinishedAt: new Date() } },
+      },
+    });
+    const payment = await fetch(h.url + '/v1/me/bookings/' + bookingId + '/confirm-cash', {
+      method: 'POST',
+      headers: { ...bearer(after), 'X-Client-Kind': 'mobile' },
+    });
+    expect(payment.status).toBe(200);
+    expect(await h.fixture.db.booking.findUnique({ where: { id: bookingId } })).toMatchObject({
+      status: 'COMPLETED',
+    });
 
     const logout = 'mobile/logout';
     expect(
@@ -96,5 +134,25 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
     expect((await mobile('session', bearer(after))).status).toBe(401);
     expect((await mobile('refresh', refresh(after))).status).toBe(401);
     expect((await browser.request('/v1/auth/session')).body).toMatchObject({ id: users.seeker });
+  });
+
+  it('keeps annual checkout on browser sessions while mobile providers can read payment history', async () => {
+    const { users, db } = h.fixture;
+    await db.providerProfile.update({
+      where: { userId: users.provider },
+      data: { status: 'ACTIVE', serviceAreaCountryCode: 'SY' },
+    });
+    const browser = await httpSession(h).login(users.provider);
+    const catalog = '/v1/me/provider/annual-plans';
+    expect((await browser.request(catalog)).status).toBe(200);
+
+    const { accessToken } = await signIn(users.provider);
+    const headers = { Authorization: 'Bearer ' + accessToken, 'X-Client-Kind': 'mobile' };
+    const history = h.url + '/v1/me/annual-plans/payments';
+    expect((await fetch(history, { headers })).status).toBe(200);
+    expect((await fetch(history, { headers, method: 'POST' })).status).toBe(403);
+    expect((await fetch(h.url + catalog, { headers })).status).toBe(403);
+    const swapped = { Cookie: ACCESS_COOKIE + '=' + accessToken, 'X-Client-Kind': 'web' };
+    expect((await fetch(h.url + catalog, { headers: swapped })).status).toBe(403);
   });
 });

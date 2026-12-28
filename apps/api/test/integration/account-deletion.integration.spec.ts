@@ -14,6 +14,9 @@ gated('Account deletion with real OTP, CSRF, PostgreSQL and Redis', () => {
       const path = '/v1/me/account';
       const body = { expectedUserId: users.provider, confirmation: 'حذف' };
       const request = { method: 'DELETE', body };
+      const billing = await db.storeMembership.create({
+        data: { mode: 'SANDBOX', provider: { connect: { userId: users.provider } } },
+      });
       const bookingId = await h.fixture.booking();
       expect((await provider.request(path, { ...request, csrf: false })).status).toBe(403);
       expect((await provider.request(path, request)).status).toBe(409);
@@ -39,6 +42,7 @@ gated('Account deletion with real OTP, CSRF, PostgreSQL and Redis', () => {
       const profile = await db.providerProfile.findUniqueOrThrow({
         where: { userId: users.provider },
       });
+      expect(await db.storeMembership.findUnique({ where: { id: billing.id } })).toBeNull();
       expect(profile).toMatchObject({
         deletedAt: expect.any(Date),
         availability: 'OFFLINE',

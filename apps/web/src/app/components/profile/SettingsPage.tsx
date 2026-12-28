@@ -9,10 +9,10 @@ import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { DeleteAccount } from './DeleteAccount';
 import {
-  LEGAL_PAGES,
+  LEGAL_PAGE_TITLES,
   legalPath,
   type LegalPageId,
-} from '../../features/legal/copy/legal-documents.copy';
+} from '../../features/legal/copy/legal-navigation.copy';
 
 const AccountSignInSettings = lazy(() =>
   import('./AccountSignInSettings').then((module) => ({ default: module.AccountSignInSettings })),
@@ -124,8 +124,8 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
         : 'Shown under the bell, including new bid alerts.',
     channelsUnavailable:
       lang === 'ar'
-        ? 'لا يتوفر بعد اختيار إشعارات الجهاز أو البريد أو الرسائل النصية، ولا يُرسل التطبيق أيًّا منها.'
-        : 'Choosing push, email or SMS notifications isn’t available yet, and the app sends none of them.',
+        ? 'يتعذّر الآن عرض إعدادات إشعارات هذا الجهاز.'
+        : 'Device notification settings are currently unavailable.',
     privacy: lang === 'ar' ? 'الخصوصية' : 'Privacy',
     location: lang === 'ar' ? 'خدمات الموقع' : 'Location Services',
     locationSub: lang === 'ar' ? 'للتطابق الأفضل مع المحترفين' : 'For better pro matching',
@@ -251,7 +251,7 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
                 className="flex min-h-12 items-center justify-between px-4 py-3 text-slate-800 dark:text-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
                 style={{ fontSize: '14px', fontWeight: 500 }}
               >
-                {LEGAL_PAGES[id][lang === 'ar' ? 'ar' : 'en'].title}
+                {LEGAL_PAGE_TITLES[id][lang]}
                 {dir === 'rtl' ? (
                   <ChevronLeft size={18} aria-hidden="true" className="text-slate-400" />
                 ) : (

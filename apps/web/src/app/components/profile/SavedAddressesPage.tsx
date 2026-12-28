@@ -568,8 +568,17 @@ export function SavedAddressesPage({ onBack }: SavedAddressesPageProps) {
                   className="w-full bg-slate-100 dark:bg-slate-700 rounded-2xl px-4 py-3 text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none focus:ring-2 focus:ring-amber-300 transition-all"
                   style={{ fontSize: '14px' }}
                 />
+                <p
+                  id="saved-address-location-use"
+                  className="text-sm leading-6 text-slate-600 dark:text-slate-300"
+                >
+                  {lang === 'ar'
+                    ? 'اكتب العنوان أو استخدم موقعك مرة واحدة. تتلقّى OpenStreetMap الإحداثيات لاقتراح العنوان قبل حفظه.'
+                    : 'Enter an address or use your location once. OpenStreetMap receives the coordinates to suggest an address for you to review before saving.'}
+                </p>
                 <button
                   type="button"
+                  aria-describedby="saved-address-location-use"
                   disabled={locating}
                   onClick={async () => {
                     setLocating(true);

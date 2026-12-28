@@ -68,6 +68,7 @@ interface AnnualSnapshot {
   members: ({
     id: string;
     planKey: string | null;
+    storeCode: string | null;
     simulatedCode?: string;
     simulatedUntil?: string;
     serviceAreaCountryCode?: string | null;
@@ -96,7 +97,7 @@ async function readAnnualSnapshot(
     SELECT
       (SELECT jsonb_agg(plan) FROM (SELECT code, version, value FROM "AnnualPlan") plan) AS catalog,
       (SELECT jsonb_agg(member) FROM (
-        SELECT provider.id, paid."planKey"
+        SELECT provider.id, paid."planKey", store."planCode" AS "storeCode"
           ${
             sandbox
               ? Prisma.sql`, simulated."planCode" AS "simulatedCode",
@@ -136,6 +137,9 @@ async function readAnnualSnapshot(
           ORDER BY term."startsAt" DESC, term.id DESC
           LIMIT 1
         ) paid ON TRUE
+        LEFT JOIN "StoreMembership" store
+          ON store."providerProfileId" = provider.id AND store.mode = ${annualLedgerMode()}::"MoneyAdapterMode"
+          AND store."startsAt" <= ${at}::timestamp AND store."expiresAt" > ${at}::timestamp
         ${
           sandbox
             ? Prisma.sql`
@@ -162,7 +166,9 @@ async function readAnnualSnapshot(
     const { id, planKey, active, queued, simulatedCode, simulatedUntil } = member;
     // A draft can move to another country before submission. Never carry a
     // simulated Syrian plan across markets, even in a batched map read.
-    if (sandbox && !planKey && simulatedCode && simulatedUntil && isAnnualMarket(member)) {
+    if (!planKey && member.storeCode) {
+      plans.set(id, catalog.find((p) => p.code === member.storeCode) ?? invalidCatalog());
+    } else if (sandbox && !planKey && simulatedCode && simulatedUntil && isAnnualMarket(member)) {
       plans.set(id, catalog.find((p) => p.code === simulatedCode) ?? invalidCatalog());
       // PostgreSQL JSON returns timestamps without a timezone. Prisma stores UTC.
       simulations.set(id, { endsAt: new Date(simulatedUntil + 'Z').toISOString() });

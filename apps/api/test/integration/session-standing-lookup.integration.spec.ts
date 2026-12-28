@@ -73,6 +73,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       id: sessionId,
       userId,
       currentJti: jti,
+      clientKind: 'WEB',
       revokedAt: null,
       expiresAt: expect.any(Date),
       user: { id: userId, status: 'ACTIVE', isActive: true, deletedAt: null },
