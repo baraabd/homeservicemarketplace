@@ -371,6 +371,9 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: 1.1.8
         version: 1.1.8(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@revenuecat/purchases-capacitor':
+        specifier: 15.5.1
+        version: 15.5.1(@capacitor/core@8.7.2)
       '@stripe/stripe-js':
         specifier: 10.1.0
         version: 10.1.0
@@ -2913,6 +2916,14 @@ packages:
       leaflet: ^1.9.0
       react: ^18.0.0
       react-dom: ^18.0.0
+
+  '@revenuecat/purchases-capacitor@15.5.1':
+    resolution: {integrity: sha512-QOlMeF6MKPNZim8U4S3w6E7AJl7a27gftB/JquBh2Bryikw08sIUmUjM2uP4WUC9CP8unJAIi9NoeYXBkrU4lg==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
+
+  '@revenuecat/purchases-typescript-internal-esm@22.2.1':
+    resolution: {integrity: sha512-Oyvq1tkCnqf9mGoFOXlJnJlTfCTLyvoOKWzxf+whEEQXG3P5zIAi69CVT4pQswDgtcZbLips/4U+IY6DDOdcqw==}
 
   '@rolldown/pluginutils@1.0.0-beta.27':
     resolution: {integrity: sha512-+d0F4MKMCbeVUJwG96uQ4SgAznZNSq93I3V+9NHA4OpvqG8mRCpGdKmK8l/dl02h2CCDHwW2FqilnTyDcAnqjA==}
@@ -9436,6 +9447,13 @@ snapshots:
       leaflet: 1.9.4
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
+
+  '@revenuecat/purchases-capacitor@15.5.1(@capacitor/core@8.7.2)':
+    dependencies:
+      '@capacitor/core': 8.7.2
+      '@revenuecat/purchases-typescript-internal-esm': 22.2.1
+
+  '@revenuecat/purchases-typescript-internal-esm@22.2.1': {}
 
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
