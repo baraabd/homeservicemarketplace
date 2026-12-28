@@ -790,7 +790,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     await expect(page.getByText(text).filter({ visible: true })).toHaveCount(2);
   });
 
-  test('offline holds the message as sending; back online it is sent once', async ({
+  test('offline holds the message for connection and sends it once on reconnect', async ({
     page,
     context,
   }) => {
@@ -806,20 +806,24 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     await openBooking(page, bookingId);
     const conversationId = await pressMessage(page, bookingId);
 
-    // Offline, the app holds the message and says it is still sending. It is
-    // not shown as sent, and nothing is stored.
+    const posts: string[] = [];
+    const endpoint = `${CONVERSATIONS}/${conversationId}/messages`;
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url() === endpoint) posts.push(request.url());
+    });
     await context.setOffline(true);
     await page.getByTestId('offline-continue').click();
     await page.getByTestId('chat-input').fill('Written while offline');
     await page.getByTestId('chat-send').click();
-    await expect(page.getByTestId('chat-message-pending')).toHaveText('Sending…');
+    const pending = page.getByTestId('chat-message-pending');
+    await expect(pending).toHaveAttribute('role', 'status');
+    await expect(pending).toHaveText('Waiting for connection…');
+    expect(posts).toEqual([]);
     expect(await messagesIn(conversationId)).toEqual([]);
 
     // Back online, the held message goes out once and is then shown as sent.
     const resumed = page.waitForResponse(
-      (r) =>
-        r.url() === `${CONVERSATIONS}/${conversationId}/messages` &&
-        r.request().method() === 'POST',
+      (r) => r.url() === endpoint && r.request().method() === 'POST',
     );
     await context.setOffline(false);
     expect((await resumed).status()).toBe(201);
@@ -830,6 +834,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     expect((await messagesIn(conversationId)).map((m) => m.body)).toEqual([
       'Written while offline',
     ]);
+    expect(posts).toEqual([endpoint]);
   });
 
   test('Arabic, right-to-left, at 360, 390 and 430, by keyboard', async ({

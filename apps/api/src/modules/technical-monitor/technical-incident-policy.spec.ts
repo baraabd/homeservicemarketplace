@@ -33,6 +33,18 @@ describe('technical incident privacy and deferral policy', () => {
   });
   it.each([
     ['/v1/guest-funnel', '/v1/guest-funnel'],
+    ['/v1/me/account', '/v1/me/account'],
+    ['/v1/me/push', '/v1/me/push'],
+    ['/v1/auth/mobile/logout', '/v1/auth/mobile/logout'],
+    ['/v1/provider/bookings/private-trip/location/stop', '/v1/provider/bookings/:id/location/stop'],
+    [
+      '/v1/me/conversations/private-room/messages/private-message/photo',
+      '/v1/me/conversations/:id/messages/:id/photo',
+    ],
+    [
+      '/v1/provider/conversations/private-room/messages/private-message/photo',
+      '/v1/provider/conversations/:id/messages/:id/photo',
+    ],
     [
       '/v1/admin/catalog/categories/private-category/archive',
       '/v1/admin/catalog/categories/:id/archive',
