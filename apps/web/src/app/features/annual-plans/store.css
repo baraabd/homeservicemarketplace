@@ -6,9 +6,9 @@
   --line: #d6deed;
   background: #f5f7fc;
   color: var(--ink);
-  min-height: 100dvh;
-  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
-    max(2rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  /* The shared root reserves safe areas for standalone routes. */
+  min-height: var(--app-height, 100svh);
+  padding: 1rem 1rem 2rem;
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
