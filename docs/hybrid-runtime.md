@@ -27,7 +27,7 @@ The first browser visit requires network access to install the worker. No routes
 
 Use the repository-pinned Node and pnpm. Run the existing frozen install and Prisma generation, then deploy the new migrations to the intended development database. The API needs Redis and the existing private object store. Append the exact origins https://localhost and capacitor://localhost to CORS_ORIGINS for Android and iOS alongside the existing web origin. Do not use wildcard origins.
 
-Set HSM_WEB_ORIGIN and VITE_API_URL to the exact public HTTPS web and API origins in the build environment. Set the link and delivery settings in the [push guide](hybrid-push.md). Each command runs the isolation gate, static checks and a production web build before generating a fresh unsigned project under the ignored apps/web/.native directory. Run sequentially because all builds share the same web output. If a check fails, the command stops before creating the project.
+Set HSM_WEB_ORIGIN and VITE_API_URL to the exact public HTTPS web and API origins in the build environment. Set the link and delivery settings in the [push guide](hybrid-push.md). Each command runs the isolation gate, static checks and a production web build before generating a fresh unsigned project under the ignored apps/web/.native directory. Install JDK 21 for Android verification. Each project receives a separate web bundle. Run builds sequentially per checkout because compiler and plugin intermediates are shared. Failed preparation removes the temporary project.
 
 ```sh
 pnpm --filter @homeservicemarketplace/web mobile:prepare seeker android
@@ -36,4 +36,4 @@ pnpm --filter @homeservicemarketplace/web mobile:prepare provider android
 pnpm --filter @homeservicemarketplace/web mobile:prepare provider ios
 ```
 
-Open the printed directory with Android Studio or Xcode. Use the organization's signing configuration. Generation and plugin sync do not prove OS permissions, hardware operation, remote push delivery, domain verification or release signing. Before distribution verify both accounts on physical phones, including cold launch, interrupted refresh, denied permissions, OS back navigation, safe insets while typing, camera attachments and signing out after access expiry. Rebuild the ordinary web artifact without VITE_APP_SURFACE before deploying the website.
+Open the printed directory with Android Studio or Xcode. For verified AAB and IPA exports follow the [mobile release guide](mobile-release.md). Generation and plugin sync do not prove OS permissions, hardware operation, remote push delivery, domain verification or release signing. Before distribution verify both accounts on physical phones, including cold launch, interrupted refresh, denied permissions, OS back navigation, safe insets while typing, camera attachments and signing out after access expiry. Rebuild the ordinary web artifact without VITE_APP_SURFACE before deploying the website.

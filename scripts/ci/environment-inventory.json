@@ -20,6 +20,33 @@
     "Five sprint12-* workflows are branch-scoped historical transfers and never run for develop."
   ],
   "workflows": {
+    "mobile-packaging.yml": {
+      "triggers": ["pull_request", "workflow_dispatch"],
+      "jobs": {
+        "android": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Android signed disposable bundles",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "ios": {
+          "owner": "Mobile packaging",
+          "location": "macos-26",
+          "executes": "GitHub-hosted: macos-26",
+          "requiredOnFinalSha": false,
+          "checkName": "iOS simulator Release builds",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
     "auth-lifecycle.yml": {
       "triggers": ["pull_request", "push", "workflow_dispatch"],
       "jobs": {

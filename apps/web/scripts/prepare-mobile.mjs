@@ -1,81 +1,24 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, copyFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { configureIOSPrompts } from './mobile-permissions.mjs';
-import apps from '../mobile-apps.json' with { type: 'json' };
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { verifyAssociations } from './associations.mjs';
+import {
+  assertCleanIndex,
+  checkWebPayload,
+  packagingOptions,
+  web,
+  webEnvironment,
+} from './mobile-policy.mjs';
 
-const web = fileURLToPath(new URL('../', import.meta.url));
-const [surface, platform] = process.argv.slice(2);
-const app = apps.find((a) => a.surface === surface);
-if (!app || !['android', 'ios'].includes(platform))
-  throw new Error('Expected <seeker|provider> <android|ios>');
-const host = new URL(process.env.HSM_WEB_ORIGIN);
-const api = new URL(process.env.VITE_API_URL);
-if (
-  host.protocol !== 'https:' ||
-  host.origin !== process.env.HSM_WEB_ORIGIN ||
-  api.protocol !== 'https:' ||
-  api.origin !== process.env.VITE_API_URL
-)
-  throw new Error('HSM_WEB_ORIGIN and VITE_API_URL must be exact HTTPS origins');
+export function configureAndroidManifest({ androidDir, host, app, firebase }) {
+  function insert(path, pattern, replacement, expected = 1) {
+    const file = join(androidDir, path);
+    const old = readFileSync(file, 'utf8');
+    if (old.match(pattern)?.length !== expected)
+      throw new Error('Unexpected native template in ' + path);
+    writeFileSync(file, old.replace(pattern, replacement));
+  }
 
-const firebaseConfig =
-  platform === 'android' && process.env.GOOGLE_SERVICES_JSON
-    ? resolve(process.env.GOOGLE_SERVICES_JSON)
-    : null;
-if (firebaseConfig) {
-  const config = JSON.parse(readFileSync(firebaseConfig, 'utf8'));
-  if (
-    !config.client?.some(
-      (client) => client.client_info?.android_client_info?.package_name === app.id,
-    )
-  )
-    throw new Error('Missing Firebase Android client for ' + app.id);
-}
-const env = {
-  ...process.env,
-  VITE_APP_SURFACE: surface,
-  VITE_NATIVE_FCM: String(Boolean(firebaseConfig)),
-  DEPLOY_TARGET: 'production',
-};
-function run(cwd, executable, args) {
-  execFileSync(process.execPath, [executable, ...args], { cwd, env, stdio: 'inherit' });
-}
-
-// The web build runs the isolation gate and tsc before bundling. Do not
-// generate, sync or modify native output until every prerequisite succeeds.
-run(web, process.env.npm_execpath, ['run', 'build']);
-run(web, process.env.npm_execpath, ['run', 'typecheck:e2e']);
-const parent = join(web, '.native');
-mkdirSync(parent, { recursive: true });
-const target = mkdtempSync(join(parent, surface + '-' + platform + '-'));
-const manifest = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'));
-// Only professionals can buy digital plans. Keep the billing SDK and its
-// transitive Play Billing permission out of the customer container.
-if (surface === 'seeker') delete manifest.dependencies['@revenuecat/purchases-capacitor'];
-writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
-writeFileSync(
-  join(target, 'capacitor.config.json'),
-  JSON.stringify({
-    appId: app.id,
-    appName: app.name,
-    webDir: '../../dist',
-    server: { hostname: 'localhost', androidScheme: 'https', iosScheme: 'capacitor' },
-    android: { allowMixedContent: false },
-    plugins: { PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] } },
-  }),
-);
-run(target, join(web, 'node_modules/@capacitor/cli/bin/capacitor'), ['add', platform]);
-
-function insert(path, pattern, replacement, expected = 1) {
-  const file = join(target, platform, path);
-  const old = readFileSync(file, 'utf8');
-  if (old.match(pattern)?.length !== expected)
-    throw new Error('Unexpected native template in ' + path);
-  writeFileSync(file, old.replace(pattern, replacement));
-}
-if (platform === 'android') {
   const manifest = 'app/src/main/AndroidManifest.xml';
   insert(
     manifest,
@@ -112,36 +55,105 @@ if (platform === 'android') {
             </intent-filter>
         </activity>`,
   );
-  if (firebaseConfig)
-    copyFileSync(firebaseConfig, join(target, 'android/app/google-services.json'));
-} else {
-  configureIOSPrompts(join(target, 'ios'), surface, insert);
-  writeFileSync(
-    join(target, 'ios/App/App/App.entitlements'),
-    `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-<key>aps-environment</key><string>${process.env.APNS_PRODUCTION === 'true' ? 'production' : 'development'}</string>
-<key>com.apple.developer.associated-domains</key><array><string>applinks:${host.hostname}</string></array>
-</dict></plist>`,
-  );
-  insert(
-    'App/App.xcodeproj/project.pbxproj',
-    /INFOPLIST_FILE = App\/Info.plist;/g,
-    'CODE_SIGN_ENTITLEMENTS = App/App.entitlements;\n\t\t\t\tINFOPLIST_FILE = App/Info.plist;',
-    2,
-  );
-  insert(
-    'App/App/AppDelegate.swift',
-    /\n}\s*$/g,
-    `
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
-    }
-    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
-    }
+
+  if (firebase)
+    writeFileSync(join(androidDir, 'app/google-services.json'), JSON.stringify(firebase), {
+      mode: 0o600,
+    });
 }
-`,
+
+export function bridgeConfiguration(app) {
+  return {
+    appId: app.id,
+    appName: app.name,
+    webDir: 'dist',
+    server: {
+      hostname: 'localhost',
+      androidScheme: 'https',
+      iosScheme: 'capacitor',
+      cleartext: false,
+    },
+    loggingBehavior: 'none',
+    ios: { webContentsDebuggingEnabled: false },
+    android: { allowMixedContent: false, webContentsDebuggingEnabled: false },
+    plugins: { PushNotifications: { presentationOptions: ['badge', 'sound', 'alert'] } },
+  };
+}
+
+function prepareWeb(env, webDir) {
+  const run = (args) => {
+    const cli = env.npm_execpath;
+    execFileSync(cli ? process.execPath : 'pnpm', [...(cli ? [cli] : []), 'run', ...args], {
+      cwd: web,
+      env,
+      stdio: 'inherit',
+    });
+  };
+  // Each project gets its own assets. Never reuse dist from another role.
+  run(['build', '--outDir', webDir]);
+  run(['typecheck:e2e']);
+  checkWebPayload(webDir);
+}
+
+function generateShell({ app, platform, target }, env) {
+  const manifest = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'));
+  // Only professional accounts can purchase digital plans.
+  if (app.surface === 'seeker') delete manifest.dependencies['@revenuecat/purchases-capacitor'];
+  writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
+  writeFileSync(join(target, 'capacitor.config.json'), JSON.stringify(bridgeConfiguration(app)));
+  execFileSync(
+    process.execPath,
+    [join(web, 'node_modules/@capacitor/cli/bin/capacitor'), 'add', platform],
+    { cwd: target, env, stdio: 'inherit' },
   );
 }
-console.log('Prepared unsigned project:', join(target, platform));
+
+export async function prepareProject(args, env = process.env) {
+  const options = packagingOptions(args, env);
+  assertCleanIndex();
+  const { app, platform, host, release } = options;
+  const parent = join(web, '.native');
+  mkdirSync(parent, { recursive: true });
+  const target = mkdtempSync(join(parent, app.surface + '-' + platform + '-'));
+  const webDir = join(target, 'dist');
+  const publicEnv = webEnvironment(options, env);
+  const opts = { ...options, env, target, [platform + 'Dir']: join(target, platform) };
+  try {
+    prepareWeb(publicEnv, webDir);
+    if (options.associations)
+      await verifyAssociations({ webDir, host, env: publicEnv, live: release });
+    generateShell(opts, publicEnv);
+    if (platform === 'android') {
+      const { configureAndroid, verifyAndroid } = await import('./android-release.mjs');
+      configureAndroidManifest(opts);
+      configureAndroid(opts);
+      verifyAndroid(opts);
+    } else {
+      const { configureIOS } = await import('./ios-release.mjs');
+      configureIOS(opts);
+    }
+    return opts;
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function main() {
+  const options = await prepareProject(process.argv.slice(2));
+  if (!options.release) {
+    console.log('Prepared unsigned project:', join(options.target, options.platform));
+    return;
+  }
+  try {
+    const artifact =
+      options.platform === 'android'
+        ? (await import('./android-release.mjs')).buildAndroid(options)
+        : (await import('./ios-release.mjs')).buildIOS(options);
+    console.log('Verified signed distribution artifact:', artifact);
+  } finally {
+    rmSync(options.target, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) await main();
