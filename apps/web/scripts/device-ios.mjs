@@ -50,16 +50,25 @@ async function install({ app, env }, bundle, dir, report) {
   run('xcrun', ['lipo', join(bundle, 'App'), '-verify_arch', arch]);
   const phone = availablePhone(JSON.parse(sim(['list', 'devices', 'available', '--json'])));
   report.stage('simulator', { ...phone, arch });
+  await smokeSimulator({ app, phone, bundle, dir, report }, { run, sim, sleep });
+}
+
+export async function smokeSimulator({ app, phone, bundle, dir, report }, { run, sim, sleep }) {
   const uuid = sim(['create', 'BAmrak-' + app.surface, phone.model, phone.runtime]);
   if (!/^[a-f0-9-]{36}$/iu.test(uuid)) throw new Error('Unexpected temporary simulator ID');
+  let booted = false;
+  let cleanupError;
   try {
-    sim(['bootstatus', uuid, '-b'], 240000);
+    report.stage('simulatorBoot');
+    sim(['bootstatus', uuid, '-b'], 540000);
+    booted = true;
+    report.stage('simulatorInstall');
     sim(['install', uuid, bundle], 90000);
     report.stage('launch');
     const result = sim(['launch', uuid, app.id]);
     const pid = result.match(/:\s*([1-9]\d*)\s*$/u)?.[1];
     if (!pid) throw new Error('iOS app did not return a process ID');
-    const processInfo = () => run('/bin/ps', ['-p', pid, '-o', 'lstart=,comm=']);
+    const processInfo = () => run('/bin/ps', ['-ww', '-p', pid, '-o', 'lstart=,comm=']);
     const initial = processInfo();
     if (!/(?:\s|\/App\.app\/)App$/u.test(initial)) throw new Error('Unexpected iOS executable');
     for (let i = 0; i < 6; i++) {
@@ -68,20 +77,29 @@ async function install({ app, env }, bundle, dir, report) {
     }
     report.log('Installed simulator build remained stable for 12 seconds');
   } finally {
-    try {
-      const screenshot = join(dir, 'screen.png');
-      sim(['io', uuid, 'screenshot', screenshot]);
-      report.keep(screenshot, 'screen.png');
-    } catch {
-      report.log('No simulator screenshot available');
+    if (booted) {
+      try {
+        const screenshot = join(dir, 'screen.png');
+        sim(['io', uuid, 'screenshot', screenshot]);
+        report.keep(screenshot, 'screen.png');
+      } catch {
+        report.log('No simulator screenshot available');
+      }
     }
     try {
       sim(['shutdown', uuid]);
     } catch {
       report.log('Simulator was not running or failed to shut down');
     }
-    sim(['delete', uuid]);
+    try {
+      sim(['delete', uuid], 60000);
+    } catch (error) {
+      cleanupError = error;
+      report.log('Could not delete the temporary simulator');
+    }
   }
+  // An earlier boot, installation or launch failure takes precedence.
+  if (cleanupError) throw cleanupError;
 }
 
 export async function verifySimulator(project, dir, report, launch) {

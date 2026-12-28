@@ -91,6 +91,8 @@ function simulator(project, dir, report) {
       'generic/platform=iOS Simulator',
       '-derivedDataPath',
       dir,
+      // A QA simulator runs locally on the builder's native architecture.
+      'ARCHS=' + (process.arch === 'arm64' ? 'arm64' : 'x86_64'),
       'CODE_SIGN_IDENTITY=-',
       'CODE_SIGNING_ALLOWED=YES',
       '-quiet',
@@ -104,7 +106,10 @@ function simulator(project, dir, report) {
 async function testAndroid(project, dir, report, options) {
   const { app, versionCode, versionName } = project;
   report.stage('bundleRelease');
-  const artifact = buildAndroid({ ...project, release: true, outputDir: dir });
+  const cache = options.env.MOBILE_HOSTED_AVD === 'true' ? mkdtempSync(join(dir, 'gradle-')) : null;
+  const env = cache ? { ...project.env, GRADLE_USER_HOME: cache } : project.env;
+  const artifact = buildAndroid({ ...project, env, release: true, outputDir: dir });
+  if (cache) rmSync(cache, { recursive: true, force: true });
   report.stage('android', { versionCode, versionName, bundle: fingerprintFile(artifact) });
   report.keep(join(dir, app.id + '-' + versionCode + '.mapping.txt'), 'mapping.txt');
   report.log('Verified disposable signed AAB ' + app.id);
@@ -172,6 +177,9 @@ async function smoke(surface, platform) {
       'CI',
       'LANG',
       'USER',
+      'LOGNAME',
+      'ANDROID_EMULATOR_HOME',
+      'MOBILE_HOSTED_AVD',
       'JAVA_HOME',
       'GRADLE_USER_HOME',
       'ANDROID_HOME',

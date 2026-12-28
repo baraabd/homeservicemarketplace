@@ -36,8 +36,8 @@
         },
         "ios": {
           "owner": "Mobile packaging",
-          "location": "${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}",
-          "executes": "GitHub-hosted: macos-26-intel, macos-26 on retry",
+          "location": "${{ github.run_attempt == 1 && 'macos-26' || 'macos-26-intel' }}",
+          "executes": "GitHub-hosted: macos-26, macos-26-intel on retry",
           "requiredOnFinalSha": false,
           "checkName": "iOS simulator (${{ matrix.surface }})",
           "services": [],

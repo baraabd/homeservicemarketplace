@@ -53,6 +53,9 @@ jobs:
         env:
           MOBILE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
           node apps/web/scripts/prepare-avd.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
       - name: Verify the signed package set and smoke test
         id: smoke

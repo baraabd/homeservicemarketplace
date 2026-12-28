@@ -60,6 +60,9 @@ jobs:
         env:
           MOBILE_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_digest }}
         run: |
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
           node apps/web/scripts/verify-farm-input.mjs "$RUNNER_TEMP/input" "$SURFACE" 2>&1 | tee -a "$RUNNER_TEMP/results/verification.log"
           cp "$RUNNER_TEMP/input/manifest.json" "$RUNNER_TEMP/results/build.json"
       - name: Obtain short-lived submission token

@@ -97,3 +97,16 @@ test('selects a matching available iPhone and rejects translated simulator hosts
   assert.throws(() => nativeArchitecture('darwin', true, 'x64'));
   assert.throws(() => nativeArchitecture('linux', false, 'x64'));
 });
+
+test('local simulator outputs are captured without copying symbols or screenshots onto themselves', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bamrak-local-ios-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const report = evidence({}, apps[1], 'ios', dir);
+  for (const name of ['symbols.zip', 'screen.png']) {
+    const source = join(dir, name);
+    writeFileSync(source, 'simulator output');
+    report.keep(source, name);
+    assert.equal(readFileSync(source, 'utf8'), 'simulator output');
+  }
+  report.finish(true);
+});

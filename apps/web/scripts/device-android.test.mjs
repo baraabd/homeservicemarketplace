@@ -240,3 +240,17 @@ test('raw vendor diagnostics and command arguments cannot escape the command bou
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('fresh hosted emulator uses hardware virtualization and bounded headless resources', async () => {
+  const { host, calls, target } = fixture();
+  const device = await getAndroidDevice(
+    { ...target, env: { ...env, MOBILE_HOSTED_AVD: 'true' } },
+    host,
+  );
+  const args = calls.find((args) => args[0] === '-avd');
+  assert.equal(args[args.indexOf('-accel') + 1], 'on');
+  assert.equal(args[args.indexOf('-memory') + 1], '2048');
+  assert.equal(args[args.indexOf('-gpu') + 1], 'swiftshader');
+  assert.ok(!args.includes('-read-only'));
+  await device.close();
+});

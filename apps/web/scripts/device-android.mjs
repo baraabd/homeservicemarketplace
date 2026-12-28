@@ -7,6 +7,7 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  statfsSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,6 +24,8 @@ function toolEnvironment(source) {
     'PATH',
     'Path',
     'HOME',
+    'USER',
+    'LOGNAME',
     'USERPROFILE',
     'SystemRoot',
     'TEMP',
@@ -111,17 +114,38 @@ function command(env, label, tool, args, timeout, binary = false) {
   });
 }
 
-function launchEmulator(env, args) {
+function launchEmulator(env, args, log) {
+  if (env.MOBILE_HOSTED_AVD === 'true') {
+    const disk = statfsSync(env.ANDROID_AVD_HOME);
+    log('Free space before first boot (MiB) ' + Math.floor((disk.bavail * disk.bsize) / 1048576));
+  }
   const child = spawn(sdkTool(env, 'emulator', 'emulator'), args, {
     env: toolEnvironment(env),
-    stdio: 'ignore',
+    stdio: env.MOBILE_HOSTED_AVD === 'true' ? ['ignore', 'pipe', 'pipe'] : 'ignore',
     detached: process.platform !== 'win32',
   });
+  // Capture bounded startup diagnostics on the hosted, fresh AVD only.
+  // Local user emulator output can include private paths and device details.
+  let tail = '';
+  for (const stream of [child.stdout, child.stderr]) {
+    stream?.on('data', (chunk) => {
+      tail = (tail + chunk.toString()).slice(-4096);
+    });
+  }
   let stopped = false;
-  child.once('error', () => {
+  child.once('error', (error) => {
+    if (!stopped) log('Emulator could not start: ' + error.code);
     stopped = true;
   });
-  child.once('exit', () => {
+  child.once('exit', (code, signal) => {
+    if (!stopped) {
+      log('Emulator exited: ' + (signal ?? code));
+      for (const line of tail
+        .split(/[\r\n]+/u)
+        .filter(Boolean)
+        .slice(-12))
+        log('SDK | ' + line.replaceAll('::', ': :').slice(0, 320));
+    }
     stopped = true;
   });
   child.unref();
@@ -200,23 +224,29 @@ async function boot(env, system, log) {
   if (!port) throw new Error('No unused emulator console port');
   const serial = 'emulator-' + port;
   const adb = adbFor(system, env, serial);
-  log('Starting a read-only Android emulator with CPU acceleration required');
-  const emulator = system.launchEmulator(env, [
-    '-avd',
-    name,
-    '-port',
-    String(port),
-    '-accel',
-    'on',
-    '-read-only',
-    '-no-snapshot',
-    '-no-window',
-    '-no-audio',
-    '-no-boot-anim',
-    '-no-metrics',
-    '-gpu',
-    'auto',
-  ]);
+  const hosted = env.MOBILE_HOSTED_AVD === 'true';
+  log('Starting Android emulator with CPU acceleration required');
+  const emulator = system.launchEmulator(
+    env,
+    [
+      '-avd',
+      name,
+      '-port',
+      String(port),
+      '-accel',
+      'on',
+      ...(hosted ? ['-memory', '2048', '-cores', '2', '-feature', '-Vulkan'] : ['-read-only']),
+      '-no-snapshot',
+      '-no-window',
+      '-no-audio',
+      '-no-boot-anim',
+      '-no-metrics',
+      '-gpu',
+      // Headless rendering only. CPU virtualization stays mandatory.
+      hosted ? 'swiftshader' : 'auto',
+    ],
+    log,
+  );
   try {
     // Poll a bounded number of times, including the time spent by adb.
     const deadline = Date.now() + 180000;

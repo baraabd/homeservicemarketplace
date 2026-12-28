@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { appendFileSync, constants, copyFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, constants, copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import apps from '../mobile-apps.json' with { type: 'json' };
 import { externalPath, readAsset } from './mobile-policy.mjs';
@@ -32,7 +32,9 @@ export function fingerprintFile(path) {
 const exportsAllowed = new Set(['mapping.txt', 'symbols.zip', 'universal.apk', 'screen.png']);
 
 export function evidence(env, app, platform, fallback) {
-  const dir = env.MOBILE_EVIDENCE_DIR ? externalPath(env, 'MOBILE_EVIDENCE_DIR', true) : fallback;
+  const dir = env.MOBILE_EVIDENCE_DIR
+    ? externalPath(env, 'MOBILE_EVIDENCE_DIR', true)
+    : mkdtempSync(join(fallback, 'evidence-'));
   const identity =
     env.GITHUB_ACTIONS || env.GITHUB_RUN_ID
       ? ciIdentity(env, app.surface)
