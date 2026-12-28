@@ -1,0 +1,80 @@
+name: Verify Android package
+
+on:
+  workflow_call:
+    inputs:
+      surface:
+        required: true
+        type: string
+      farm_apk:
+        default: false
+        type: boolean
+    outputs:
+      manifest_digest:
+        value: ${{ jobs.verify.outputs.digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Android install and integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    outputs:
+      digest: ${{ steps.smoke.outputs.digest }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      SURFACE: ${{ inputs.surface }}
+    steps:
+      - name: Initialize evidence
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/evidence"
+          echo "Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/evidence/build.log"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: pnpm install --frozen-lockfile
+      - name: Validate templates, device guards and farm failure handling
+        run: node --test apps/web/scripts/*.test.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
+      - name: Prepare a hardware-backed virtual device when available
+        timeout-minutes: 8
+        env:
+          MOBILE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          node apps/web/scripts/prepare-avd.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
+      - name: Verify the signed package set and smoke test
+        id: smoke
+        timeout-minutes: 32
+        env:
+          MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/evidence
+          MOBILE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          MOBILE_FARM_APK: ${{ inputs.farm_apk }}
+        run: |
+          export BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool.jar"
+          curl --retry 3 --max-time 120 -fsSL https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$BUNDLETOOL_JAR"
+          node apps/web/scripts/mobile-smoke.mjs "$SURFACE" android 2>&1 | tee -a "$MOBILE_EVIDENCE_DIR/build.log"
+          digest=$(sha256sum "$MOBILE_EVIDENCE_DIR/manifest.json" | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Preserve Android evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-${{ inputs.surface }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 7
+          if-no-files-found: error
