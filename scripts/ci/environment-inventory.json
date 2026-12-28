@@ -25,10 +25,10 @@
       "jobs": {
         "android": {
           "owner": "Mobile packaging",
-          "location": "ubuntu-latest",
+          "location": "reusable:./.github/workflows/reusable-mobile-android.yml",
           "executes": "GitHub-hosted: ubuntu-latest",
           "requiredOnFinalSha": false,
-          "checkName": "Android signed disposable bundles",
+          "checkName": "Android (${{ matrix.surface }})",
           "services": [],
           "containers": [],
           "composeFiles": [],
@@ -39,7 +39,7 @@
           "location": "${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}",
           "executes": "GitHub-hosted: macos-26-intel, macos-26 on retry",
           "requiredOnFinalSha": false,
-          "checkName": "iOS simulator Release builds",
+          "checkName": "iOS simulator (${{ matrix.surface }})",
           "services": [],
           "containers": [],
           "composeFiles": [],
@@ -850,6 +850,49 @@
           "executes": "GitHub-hosted: ubuntu-latest",
           "requiredOnFinalSha": false,
           "notes": "Signed byte-bundle and publication controls only; no provider, hosted execution or release acceptance."
+        }
+      }
+    },
+    "reusable-mobile-android.yml": {
+      "triggers": ["workflow_call"],
+      "jobs": {
+        "verify": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Android install and integrity",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
+    "mobile-cloud.yml": {
+      "triggers": ["workflow_dispatch"],
+      "jobs": {
+        "build": {
+          "owner": "Mobile packaging",
+          "location": "reusable:./.github/workflows/reusable-mobile-android.yml",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "build",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "farm": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Cloud Android smoke",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
         }
       }
     }

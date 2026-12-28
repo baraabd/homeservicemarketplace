@@ -1,13 +1,16 @@
-// Disposable build on an unprivileged runner. No distribution mode, publishing
-// or artifact upload. Only the real release entry point can export an archive.
+// Test-only signing material and raw builds never leave the scratch directory.
+// Export only verified evidence and, on trusted farm runs, a disposable APK.
 import { execFileSync } from 'node:child_process';
 import { X509Certificate, randomBytes } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { prepareProject } from './prepare-mobile.mjs';
 import { buildAndroid } from './android-release.mjs';
-import { checkNativePayload } from './ios/project.mjs';
+import { verifySimulator } from './device-ios.mjs';
+import { getAndroidDevice, installAndSmoke } from './device-android.mjs';
+import { createDevicePackages } from './device-packages.mjs';
+import { evidence, fingerprintFile } from './mobile-evidence.mjs';
 import { checkBundletool, externalPath } from './mobile-policy.mjs';
 import apps from '../mobile-apps.json' with { type: 'json' };
 
@@ -65,7 +68,9 @@ function androidInputs(dir, app, env) {
   };
 }
 
-function simulator({ iosDir, app, env }, dir) {
+function simulator(project, dir, report) {
+  const { iosDir, env } = project;
+  report.stage('xcodebuild');
   const xcode = execFileSync('xcodebuild', ['-version'], { env, encoding: 'utf8' });
   const sdk = execFileSync('xcrun', ['--sdk', 'iphoneos', '--show-sdk-version'], {
     env,
@@ -91,12 +96,61 @@ function simulator({ iosDir, app, env }, dir) {
       '-quiet',
       'build',
     ],
-    { env, stdio: 'inherit' },
+    { env, stdio: 'inherit', timeout: 1_800_000, killSignal: 'SIGKILL' },
   );
-  const bundle = join(dir, 'Build/Products/Release-iphonesimulator/App.app');
-  execFileSync('codesign', ['--verify', '--deep', '--strict', bundle], { env, stdio: 'inherit' });
-  checkNativePayload(bundle, app);
-  console.log('Verified simulator-only Release build', app.id);
+  return verifySimulator(project, dir, report, process.env.MOBILE_IOS_SIMULATOR === 'true');
+}
+
+async function testAndroid(project, dir, report, options) {
+  const { app, versionCode, versionName } = project;
+  report.stage('bundleRelease');
+  const artifact = buildAndroid({ ...project, release: true, outputDir: dir });
+  report.stage('android', { versionCode, versionName, bundle: fingerprintFile(artifact) });
+  report.keep(join(dir, app.id + '-' + versionCode + '.mapping.txt'), 'mapping.txt');
+  report.log('Verified disposable signed AAB ' + app.id);
+  return testSplits(project, artifact, dir, report, options);
+}
+
+async function testSplits(project, artifact, dir, report, options) {
+  // Never forward the keystore passwords to adb or to the emulator.
+  const { app } = project;
+  const { env, universal } = options;
+  report.stage('deviceDiscovery');
+  const device = await getAndroidDevice({ env, log: report.log });
+  try {
+    // When boot is unavailable, exercise package and signature checks with
+    // a deterministic spec. No emulator is started for this fallback.
+    const spec = device?.spec ?? {
+      supportedAbis: ['arm64-v8a'],
+      supportedLocales: ['ar-SY'],
+      screenDensity: 420,
+      sdkVersion: 35,
+    };
+    report.stage('extract', { spec, source: device ? 'connected' : 'reference' });
+    const result = createDevicePackages({ project, artifact, workDir: dir, spec, universal });
+    const splits = result.apks.map((file) => ({ name: basename(file), ...fingerprintFile(file) }));
+    report.stage('integrity', { certificateChain: result.certificateChain, splits });
+    if (result.universalApk) report.keep(result.universalApk, 'universal.apk');
+    if (!device) {
+      report.stage('installation', {
+        status: 'skipped',
+        reason: 'no designated device or accelerated emulator',
+      });
+      return;
+    }
+    report.stage('installAndLaunch');
+    await installAndSmoke({
+      env,
+      log: report.log,
+      keep: report.keep,
+      device,
+      apks: result.apks,
+      app,
+    });
+    report.stage('installation', { status: 'passed' });
+  } finally {
+    await device?.close();
+  }
 }
 
 async function smoke(surface, platform) {
@@ -106,6 +160,8 @@ async function smoke(surface, platform) {
   const temp = externalPath({ temp: realpathSync(tmpdir()) }, 'temp', true);
   const dir = mkdtempSync(join(temp, 'mobile-smoke-'));
   let project;
+  let passed = false;
+  const report = evidence(process.env, app, platform, dir);
   try {
     const tools = [
       'PATH',
@@ -120,6 +176,10 @@ async function smoke(surface, platform) {
       'GRADLE_USER_HOME',
       'ANDROID_HOME',
       'ANDROID_SDK_ROOT',
+      'ANDROID_USER_HOME',
+      'ANDROID_AVD_HOME',
+      'ANDROID_SERIAL',
+      'MOBILE_AVD_NAME',
       'BUNDLETOOL_JAR',
       'DEVELOPER_DIR',
       'PNPM_HOME',
@@ -134,14 +194,22 @@ async function smoke(surface, platform) {
       CLIENT_ANDROID_SHA256: Array(32).fill('11').join(':'),
       PROFESSIONAL_ANDROID_SHA256: Array(32).fill('22').join(':'),
     };
-    if (platform === 'android') Object.assign(env, androidInputs(dir, app, env));
-    project = await prepareProject([surface, platform], env);
-    if (platform === 'ios') return simulator(project, dir);
-    const artifact = buildAndroid({ ...project, release: true, outputDir: dir });
-    console.log('Verified disposable signed AAB', app.id, statSync(artifact).size, 'bytes');
+    const buildEnv = platform === 'android' ? { ...env, ...androidInputs(dir, app, env) } : env;
+    project = await prepareProject([surface, platform], buildEnv);
+    if (platform === 'ios') await simulator(project, dir, report);
+    else
+      await testAndroid(project, dir, report, {
+        env,
+        universal: process.env.MOBILE_FARM_APK === 'true',
+      });
+    passed = true;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
-    if (project) rmSync(project.target, { recursive: true, force: true });
+    try {
+      report.finish(passed);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      if (project) rmSync(project.target, { recursive: true, force: true });
+    }
   }
 }
-await smoke(...process.argv.slice(2));
+if (import.meta.main) await smoke(...process.argv.slice(2));

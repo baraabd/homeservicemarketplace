@@ -63,7 +63,7 @@ node apps/web/scripts/mobile-smoke.mjs seeker ios
 node apps/web/scripts/mobile-smoke.mjs provider ios
 ```
 
-These builds use reserved test origins, synthetic public configuration, temporary Android keys and simulator-only signing on Apple hosts. The script destroys test artifacts and keys on completion. The simulator never enters the device export path.
+These builds use reserved test origins, synthetic public configuration, temporary Android keys and simulator-only signing on Apple hosts. Private signing material and temporary projects are destroyed on completion. See [device verification](mobile-device-verification.md) for archived evidence, hardware requirements and the trusted cloud workflow.
 
 For each release candidate, record the commit, package, build number, OS, device and outcome per row from a **Play internal track or TestFlight install**. Store evidence privately and remove personal data. Stop rollout on any failure.
 
