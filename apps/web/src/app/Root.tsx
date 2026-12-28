@@ -16,6 +16,7 @@ import {
 import { AsyncBoundary } from './AsyncBoundary';
 import { ASYNC_COPY } from './async-copy';
 import { buttonVariants } from './components/ui/button-variants';
+import { Snackbar } from './components/ds/Snackbar';
 import { Toaster } from './components/ui/sonner';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { EcosystemProvider } from './context/EcosystemContext';
@@ -116,6 +117,8 @@ function RootInner() {
   const { lang, dir, darkMode } = useLang();
 
   const isOffline = useSyncExternalStore(observeConnectivity, offlineSnapshot);
+  const [reconnected, setReconnected] = useState(false);
+  useEffect(() => observeConnectivity(() => setReconnected(!offlineSnapshot())), []);
   const { user, logoutState } = useAuth();
   // Legacy shared accounts may publish without a customer claim. Only an
   // explicit revocation closes the form and prevents draft recovery.
@@ -384,6 +387,13 @@ function RootInner() {
           )}
         </motion.div>
       </AnimatePresence>
+      <Snackbar
+        visible={reconnected && !isOffline}
+        variant="success"
+        message={lang === 'ar' ? 'عاد الاتصال بالإنترنت' : 'You’re back online'}
+        onDismiss={() => setReconnected(false)}
+        duration={5000}
+      />
       {/* Sprint 7.x — toast surface used for graceful error handling
           (e.g. 409 on duplicate bid). Mounted once at the Root so any
           screen can call sonner's `toast.*` helpers without per-screen

@@ -41,7 +41,7 @@ const CONFIG: Record<SnackbarVariant, { bg: string; iconBg: string; icon: React.
     ),
   },
   success: {
-    bg: 'bg-green-600',
+    bg: 'bg-green-800',
     iconBg: 'bg-white/20',
     icon: (
       <svg
@@ -181,7 +181,14 @@ export function Snackbar({
   };
 
   return (
-    <div className="fixed bottom-24 inset-x-4 z-[200] flex justify-center pointer-events-none">
+    <div
+      className="fixed z-[200] flex justify-center pointer-events-none"
+      style={{
+        left: 'calc(1rem + var(--safe-left, 0px))',
+        right: 'calc(1rem + var(--safe-right, 0px))',
+        bottom: 'calc(6rem + var(--safe-bottom, 0px))',
+      }}
+    >
       <div
         className={[
           'pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl w-full max-w-sm',
@@ -199,6 +206,7 @@ export function Snackbar({
 
         {/* Message */}
         <p
+          role="status"
           className="flex-1 text-white"
           style={{ fontSize: '13px', fontWeight: 500, lineHeight: '1.4' }}
         >

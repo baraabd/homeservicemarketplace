@@ -128,6 +128,12 @@ test('connection loss keeps a guest draft, allows retry and never replays a writ
     }
     await context.setOffline(false);
     await expect(offline).toHaveCount(0);
+    const notice = page.getByText('عاد الاتصال بالإنترنت', { exact: true });
+    const close = page.getByRole('button', { name: 'إغلاق الإشعار', exact: true });
+    await expectWithinSafeArea(notice, screen);
+    await expectWithinSafeArea(close, screen);
+    await close.press('Enter');
+    await expect(notice).toHaveCount(0);
     await expect(notes).toHaveValue(draft);
   }
   expect(writes).toEqual([]);
