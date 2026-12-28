@@ -100,6 +100,7 @@ describe('device alerts', () => {
   ])('routes %s tokens and removes registration listeners', async (environment, channel) => {
     mock.environment = environment;
     vi.stubEnv('VITE_APP_SURFACE', 'provider');
+    vi.stubEnv('VITE_NATIVE_FCM', 'true');
     mock.requestPermissions.mockResolvedValue({ receive: 'granted' });
     expect(pushChannel()).toBe(channel);
     await enablePush(status, 'en', signal);
@@ -111,6 +112,15 @@ describe('device alerts', () => {
     expect(mock.remove).toHaveBeenCalledTimes(2);
     await disablePush(signal);
     expect(mock.unregister).toHaveBeenCalledTimes(1);
+  });
+  it('never accesses Firebase when the Android artifact lacks a matching client', async () => {
+    mock.environment = 'mobile-android';
+    vi.stubEnv('VITE_NATIVE_FCM', 'false');
+    expect(await pushStatus(signal)).toBeNull();
+    await expect(enablePush(status, 'ar', signal)).rejects.toThrow('Push unavailable');
+    await disablePush(signal);
+    expect(mock.requestPermissions).not.toHaveBeenCalled();
+    expect(mock.unregister).not.toHaveBeenCalled();
   });
   it('does not silently use web permissions in an unknown container', async () => {
     mock.environment = 'native';

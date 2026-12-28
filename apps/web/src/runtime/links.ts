@@ -26,7 +26,11 @@ export function subscribeToLinks(open: (path: string) => void) {
   };
   const surface = import.meta.env.VITE_APP_SURFACE;
   const follow = (path: string | null) => {
-    if (active && path) open(path);
+    if (!active || !path) return;
+    // A buffered tap or appUrlOpen may arrive before getLaunchUrl resolves.
+    // Never replay the startup URL over a route already chosen by the user.
+    coldStartConsumed = true;
+    open(path);
   };
   const followLink = (url: string) =>
     follow(appLink(url, import.meta.env.VITE_CANONICAL_WEB_ORIGIN, surface));
@@ -38,7 +42,7 @@ export function subscribeToLinks(open: (path: string) => void) {
       track(await App.addListener('appUrlOpen', ({ url }) => followLink(url)));
       if (!active || coldStartConsumed) return;
       const launch = await App.getLaunchUrl();
-      if (!active) return;
+      if (!active || coldStartConsumed) return;
       coldStartConsumed = true;
       if (launch?.url) followLink(launch.url);
     })

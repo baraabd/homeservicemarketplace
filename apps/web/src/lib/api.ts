@@ -4,6 +4,7 @@ import {
   currentAccessToken,
   acceptSession,
   refreshCredential,
+  logoutCredential,
   sessionRevision,
   mobileLogout,
   prepareSession,
@@ -183,7 +184,8 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
     config.headers.delete('Authorization');
     config.headers.delete('X-Refresh-Token');
     if (config.url === '/v1/auth/refresh' || config.url === mobileLogout) {
-      const credential = await refreshCredential();
+      const credential =
+        config.url === mobileLogout ? await logoutCredential() : await refreshCredential();
       requireCurrentScope(config);
       if (!credential) throw new axios.CanceledError('No device session');
       config.headers.set('X-Refresh-Token', credential);

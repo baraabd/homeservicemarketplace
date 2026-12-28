@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { nativeRuntime } from './environment';
 
 const listeners = new Set<() => void>();
@@ -7,8 +8,11 @@ export const isOffline = () => offline;
 
 function update(connected: boolean) {
   version++;
-  if (offline === !connected) return;
+  const changed = offline !== !connected;
   offline = !connected;
+  // Native network transitions need not emit a WebView online/offline event.
+  onlineManager.setOnline(connected);
+  if (!changed) return;
   for (const listener of listeners) listener();
 }
 
@@ -38,6 +42,7 @@ export function observeConnectivity(listener: () => void) {
 }
 
 export function startConnectivity() {
+  onlineManager.setOnline(!offline);
   let stopped = false;
   let detach: (() => void) | undefined;
   window.addEventListener('online', online);

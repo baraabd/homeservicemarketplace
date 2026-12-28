@@ -19,7 +19,25 @@ if (
 )
   throw new Error('HSM_WEB_ORIGIN and VITE_API_URL must be exact HTTPS origins');
 
-const env = { ...process.env, VITE_APP_SURFACE: surface, DEPLOY_TARGET: 'production' };
+const firebaseConfig =
+  platform === 'android' && process.env.GOOGLE_SERVICES_JSON
+    ? resolve(process.env.GOOGLE_SERVICES_JSON)
+    : null;
+if (firebaseConfig) {
+  const config = JSON.parse(readFileSync(firebaseConfig, 'utf8'));
+  if (
+    !config.client?.some(
+      (client) => client.client_info?.android_client_info?.package_name === app.id,
+    )
+  )
+    throw new Error('Missing Firebase Android client for ' + app.id);
+}
+const env = {
+  ...process.env,
+  VITE_APP_SURFACE: surface,
+  VITE_NATIVE_FCM: String(Boolean(firebaseConfig)),
+  DEPLOY_TARGET: 'production',
+};
 function run(cwd, executable, args) {
   execFileSync(process.execPath, [executable, ...args], { cwd, env, stdio: 'inherit' });
 }
@@ -85,11 +103,8 @@ if (platform === 'android') {
             </intent-filter>
         </activity>`,
   );
-  if (process.env.GOOGLE_SERVICES_JSON)
-    copyFileSync(
-      resolve(process.env.GOOGLE_SERVICES_JSON),
-      join(target, 'android/app/google-services.json'),
-    );
+  if (firebaseConfig)
+    copyFileSync(firebaseConfig, join(target, 'android/app/google-services.json'));
 } else {
   const purpose =
     surface === 'provider'

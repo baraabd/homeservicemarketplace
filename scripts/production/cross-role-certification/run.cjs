@@ -849,6 +849,9 @@ async function verifyRuntime(apiOrigin, webOrigin, files, source, request = fetc
           )
         : [
             ...text.matchAll(/["']((?:\/?assets\/|\.\.?\/)[A-Za-z0-9_./-]+\.(?:js|css))["']/gu),
+            // Follow only literal root worker dependencies from the served
+            // application and its service worker. Both require approved hashes.
+            ...text.matchAll(/["'](\/(?:sw|push-worker)\.js)["']/gu),
             // Vite ?url imports emit module workers under assets/. Relative
             // .mjs strings can instead be dormant defaults for a Node runtime.
             ...text.matchAll(/["'](\/?assets\/[A-Za-z0-9_./-]+\.mjs)["']/gu),

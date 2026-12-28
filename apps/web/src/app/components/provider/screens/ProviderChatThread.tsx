@@ -29,7 +29,7 @@ export function ProviderChatThread({
 }) {
   const { lang, dir } = useLang();
   const messagesQuery = useProviderMessages(conversationId);
-  const sendMessage = useSendProviderMessage(conversationId);
+  const sendMessage = useSendProviderMessage();
   const markRead = useMarkProviderConversationRead();
   const messages = messagesQuery.data?.items ?? [];
   const newestShownId = messages.at(-1)?.id;
@@ -141,6 +141,14 @@ export function ProviderChatThread({
           })
         )}
       </div>
+      {composer.delivery && (
+        <p
+          role="status"
+          className="shrink-0 px-4 py-1 text-start text-xs text-slate-600 dark:text-slate-300"
+        >
+          {composer.delivery}
+        </p>
+      )}
       {canReply && <PhotoPicker key={conversationId} {...composer.picker} />}
       {canReply && (
         <form

@@ -10,7 +10,8 @@ export function pushChannel(): PushChannel | null {
     case 'mobile-ios':
       return 'apns';
     case 'mobile-android':
-      return 'fcm';
+      // A server can support FCM while an unsigned local build lacks Firebase.
+      return import.meta.env.VITE_NATIVE_FCM === 'true' ? 'fcm' : null;
     case 'web':
       return 'Notification' in window && 'PushManager' in window && 'serviceWorker' in navigator
         ? 'web'
@@ -96,7 +97,9 @@ export async function disablePush(signal: AbortSignal) {
   // Server-side revocation is authoritative even when OS permission has
   // already been withdrawn or the local token is no longer available.
   await api.delete(RESOURCE, { signal });
-  if (pushChannel() === 'web') {
+  const channel = pushChannel();
+  if (!channel) return;
+  if (channel === 'web') {
     await navigator.serviceWorker
       .getRegistration('/')
       .then(async (registration) =>

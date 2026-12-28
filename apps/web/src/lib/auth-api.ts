@@ -1,5 +1,5 @@
 import { nativeRuntime } from '../runtime/environment';
-import { mobileLogout, forgetSession } from '../runtime/session';
+import { beginDeviceLogout, mobileLogout, forgetSession } from '../runtime/session';
 import type {
   LegalAcceptanceInput,
   LegalDocumentsResponse,
@@ -119,6 +119,9 @@ export async function getSession(signal?: AbortSignal): Promise<SessionStatusRes
 
 export async function logout(mode: 'normal' | 'recovery' = 'normal'): Promise<void> {
   const scope = authRequestScope();
+  // Disable restoration before the cookie lock, network or remote sign-out
+  // can fail. The same operation also handles an explicit retry after restart.
+  if (nativeRuntime) await beginDeviceLogout();
   await withAuthCookieLock(scope, async () => {
     // Keep both requests under one cookie lock. A rejected access token says
     // nothing about the refresh cookie, which is scoped to /v1/auth/refresh.

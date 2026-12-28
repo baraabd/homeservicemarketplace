@@ -2,10 +2,9 @@ import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capa
 import { IN_APP_ONLY } from './chat-guidance';
 import { useId, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import {
-  containsExternalContact,
-  type SendMessageRequest,
-} from '@homeservicemarketplace/contracts';
+import { containsExternalContact } from '@homeservicemarketplace/contracts';
+import { authRequestScope } from '../../../lib/auth-session-boundary';
+import { prepareChatSend, type ChatSend } from '../../../lib/chat/payload';
 import { keyForSend, type SendAttempt } from '../../../lib/chat/send-attempt';
 import { useLang } from '../../i18n/LanguageContext';
 
@@ -15,6 +14,7 @@ const errors = {
   en: {
     capacity: writeCapacityCopy.en,
     contact: IN_APP_ONLY.en,
+    photo: 'Could not read this photo. Choose a JPEG or PNG up to 5 MB.',
     invalid: 'Enter a message with visible text.',
     missing: 'Conversation not found.',
     failed: 'Could not send the message. Please try again.',
@@ -22,19 +22,42 @@ const errors = {
   ar: {
     capacity: writeCapacityCopy.ar,
     contact: IN_APP_ONLY.ar,
+    photo: 'تعذّرت قراءة الصورة. اختر صورة JPEG أو PNG حتى ٥ ميغابايت.',
     invalid: 'اكتب رسالة تحتوي على نص ظاهر.',
     missing: 'لم يتم العثور على المحادثة.',
     failed: 'تعذّر إرسال الرسالة. حاول مرة أخرى.',
   },
 };
 
-function failureReason(error: unknown) {
+const deliveryCopy = {
+  en: { queued: 'Waiting for connection…', uploading: 'Uploading photo', sending: 'Sending…' },
+  ar: { queued: 'بانتظار عودة الاتصال…', uploading: 'جارٍ رفع الصورة', sending: 'جارٍ الإرسال…' },
+};
+
+function deliveryStatus(
+  lang: keyof typeof deliveryCopy,
+  mutation: ComposerOptions['mutation'],
+  photo: File | undefined,
+  progress: number | undefined,
+) {
+  if (!mutation.isPending) return;
+  const copy = deliveryCopy[lang];
+  if (mutation.isPaused) return copy.queued;
+  if (!photo || progress === 100) return copy.sending;
+  if (progress === undefined) return copy.uploading + '…';
+  return copy.uploading + ' ' + (progress / 100).toLocaleString(lang, { style: 'percent' });
+}
+
+function failureReason(error: unknown, photo?: File) {
   if (isWriteCapacityError(error)) return 'capacity';
   const response = isAxiosError<{ error?: { details?: { reason?: unknown } } }>(error)
     ? error.response
     : undefined;
-  if (response?.status === 400)
-    return response.data?.error?.details?.reason === 'EXTERNAL_CONTACT' ? 'contact' : 'invalid';
+  if (response?.status === 400 && response.data?.error?.details?.reason === 'EXTERNAL_CONTACT') {
+    return 'contact';
+  }
+  if (photo && response && [400, 413, 415, 422].includes(response.status)) return 'photo';
+  if (response?.status === 400) return 'invalid';
   return response?.status === 404 ? 'missing' : 'failed';
 }
 
@@ -43,8 +66,9 @@ interface ComposerOptions {
   canReply?: boolean;
   mutation: {
     isPending: boolean;
+    isPaused: boolean;
     mutate: (
-      input: Required<SendMessageRequest> & { photo?: File },
+      input: ChatSend,
       callbacks: { onSuccess: () => void; onError: (error: unknown) => void },
     ) => void;
   };
@@ -63,6 +87,7 @@ export function useMessageComposer({
 }: ComposerOptions) {
   const { lang } = useLang();
   const [draft, setDraft] = useState('');
+  const [progress, setProgress] = useState<number>();
   const [selection, setSelection] = useState<{ room: typeof conversationId; file: File }>();
   const photo = selection?.room === conversationId ? selection?.file : undefined;
   const [failure, setFailure] = useState<keyof typeof errors.en | null>(null);
@@ -84,22 +109,31 @@ export function useMessageComposer({
     const idempotencyKey = keyForSend(unacknowledged.current, conversationId, body);
     unacknowledged.current = { conversationId, body, idempotencyKey };
     if (optimistic) setDraft('');
-    mutation.mutate(
-      { body, idempotencyKey, ...(photo && { photo }) },
-      {
-        onSuccess: () => {
-          if (unacknowledged.current?.idempotencyKey !== idempotencyKey) return;
-          unacknowledged.current = null;
-          setSelection((current) => (current?.file === photo ? undefined : current));
-          if (!optimistic) setDraft((current) => (current === draft ? '' : current));
-        },
-        onError: (error) => {
-          if (isAxiosError(error) && error.response?.status === 403) refreshAccess();
-          if (optimistic) setDraft((current) => current || draft);
-          setFailure(failureReason(error));
-        },
-      },
+    setProgress(undefined);
+    const submission = prepareChatSend(
+      conversationId,
+      { body, idempotencyKey, photo },
+      setProgress,
     );
+    mutation.mutate(submission, {
+      onSuccess: () => {
+        if (unacknowledged.current?.idempotencyKey !== idempotencyKey) return;
+        unacknowledged.current = null;
+        setSelection((current) => (current?.file === photo ? undefined : current));
+        if (!optimistic) setDraft((current) => (current === draft ? '' : current));
+      },
+      onError: (error) => {
+        if (submission.options._authScope !== authRequestScope()) {
+          unacknowledged.current = null;
+          setDraft('');
+          setSelection(undefined);
+          return;
+        }
+        if (isAxiosError(error) && error.response?.status === 403) refreshAccess();
+        if (optimistic) setDraft((current) => current || draft);
+        setFailure(failureReason(error, photo));
+      },
+    });
   };
 
   return {
@@ -120,6 +154,7 @@ export function useMessageComposer({
     },
     send,
     canSend,
+    delivery: deliveryStatus(lang, mutation, photo, progress),
     error: failure && errors[lang][failure],
     errorId: failure ? errorId : undefined,
     invalid: failure === 'contact' || failure === 'invalid',

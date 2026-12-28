@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
 import { detectRuntime } from './environment';
 import { watchTechnicianPosition } from './location';
@@ -34,8 +35,10 @@ it('observes an offline startup and removes handlers on shutdown', () => {
   const unsubscribe = observeConnectivity(callback);
   const stop = startConnectivity();
   expect(isOffline()).toBe(true);
+  expect(onlineManager.isOnline()).toBe(false);
   window.dispatchEvent(new Event('online'));
   expect(isOffline()).toBe(false);
+  expect(onlineManager.isOnline()).toBe(true);
   stop();
   window.dispatchEvent(new Event('offline'));
   expect(isOffline()).toBe(false);

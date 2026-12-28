@@ -45,3 +45,26 @@ it('routes native taps through guards, ignores dismissals and detaches both list
   expect(stub.remove).toHaveBeenCalledTimes(2);
   vi.unstubAllEnvs();
 });
+
+it('consumes a buffered link once when the launch URL repeats it', async () => {
+  vi.resetModules();
+  vi.stubEnv('VITE_APP_SURFACE', 'seeker');
+  vi.stubEnv('VITE_CANONICAL_WEB_ORIGIN', 'https://bamrak.example');
+  const { App } = await import('@capacitor/app');
+  const buffered = vi.spyOn(App, 'addListener').mockImplementationOnce(async (_name, listener) => {
+    (listener as (event: { url: string }) => void)({
+      url: 'https://bamrak.example/home/bookings/initial',
+    });
+    return { remove: stub.remove };
+  });
+  const open = vi.fn();
+  const dispose = (await import('./links')).subscribeToLinks(open);
+  try {
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('/home/bookings/initial'));
+    expect(open).toHaveBeenCalledTimes(1);
+  } finally {
+    dispose();
+    buffered.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});

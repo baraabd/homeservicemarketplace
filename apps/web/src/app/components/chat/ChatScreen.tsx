@@ -65,7 +65,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
 
   const messagesQuery = useMessages(conversationId, { live: isVisible });
-  const sendMut = useSendMessage(conversationId);
+  const sendMut = useSendMessage();
   const markReadMut = useMarkConversationRead(conversationId);
 
   const { inquiry, accessUnknown, canReply, canCall } = chatAccess(messagesQuery);
@@ -79,7 +79,10 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
 
   // One send can be pending. Use its actual request, never text matching:
   // two sends with identical text must remain distinct.
-  const pending = sendMut.isPending ? sendMut.variables : undefined;
+  const pending =
+    sendMut.isPending && sendMut.variables.conversationId === conversationId
+      ? sendMut.variables.draft
+      : undefined;
   const messages = useMemo(() => {
     const rows = (messagesQuery.data?.items ?? []).map((m) => apiToRender(m, langKey));
     if (pending) {
@@ -246,7 +249,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
 
                     {/* Time + read receipt */}
                     <div
-                      className={`flex items-center gap-1 px-1 ${isUser ? 'flex-row-reverse' : ''}`}
+                      className={`flex flex-wrap items-center gap-1 px-1 ${isUser ? 'flex-row-reverse' : ''}`}
                     >
                       <span className="text-xs text-slate-600 dark:text-slate-300">{msg.time}</span>
                       {/* R12: a message the server has not acknowledged says
@@ -255,10 +258,11 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
                         (msg.pending ? (
                           <span
                             className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300"
+                            role="status"
                             data-testid="chat-message-pending"
                           >
                             <Clock size={11} aria-hidden="true" />
-                            {langKey === 'ar' ? 'جارٍ الإرسال…' : 'Sending…'}
+                            {composer.delivery}
                           </span>
                         ) : msg.read ? (
                           <CheckCheck size={12} className="text-amber-500" />

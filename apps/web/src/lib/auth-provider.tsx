@@ -1,4 +1,4 @@
-import { forgetSession } from '../runtime/session';
+import { deviceLogoutPending, forgetSession } from '../runtime/session';
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
 import { attachCredentialFreeMonitoring } from './technical/technical-guest';
 import { isTechnicalOnlySession } from './technical-access';
@@ -136,7 +136,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
           throw new CanceledError('Authentication changed before session restoration finished');
         }
         const previousId = qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id;
-        if (session === null && previousId) {
+        if (session === null && deviceLogoutPending()) {
+          // A denied localStorage write can lose the non-sensitive notice
+          // across restarts. The native vault still requires sign-out retry.
+          recordLocalLogout();
+          setLogoutState('unconfirmed');
+        } else if (session === null && previousId) {
           // A verified transition from a known user to anonymous must purge
           // private caches just like a refused protected request. A fresh
           // guest has no cached identity and never emits an expiry event.
@@ -273,10 +278,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setLogoutState('pending');
     const operation = (async () => {
       // Hide private state first, even if the server never responds.
-      await clearAuthSession(qc);
+      const clearing = clearAuthSession(qc);
       try {
         if (intent !== authIntent.current) return;
-        await authApi.logout(recovery ? 'recovery' : 'normal');
+        await Promise.all([clearing, authApi.logout(recovery ? 'recovery' : 'normal')]);
         if (intent === authIntent.current) {
           recordSessionEnded();
           setLogoutState('confirmed');
