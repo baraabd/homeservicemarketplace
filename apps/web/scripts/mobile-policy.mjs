@@ -243,6 +243,8 @@ export function webEnvironment(options, source) {
     'HSM_WEB_ORIGIN',
     ...associationKeys,
     'VITE_AUTH_COOKIE_PREFIX',
+    'VITE_CSP_MEDIA_ORIGINS',
+    'VITE_CSP_UPLOAD_ORIGINS',
     'VITE_DISPUTE_INTAKE_V1',
     'VITE_PROVIDER_ANDROID_URL',
     'VITE_PROVIDER_IOS_URL',

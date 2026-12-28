@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { buildWebCsp } from '../../../scripts/production/security-app/web-csp.cjs';
 import apps from '../mobile-apps.json' with { type: 'json' };
 import {
   assertCleanIndex,
@@ -90,6 +91,25 @@ test('web tooling sees only explicitly public inputs, without inherited signing 
   assert.equal(child.VITE_APP_SURFACE, 'provider');
   assert.equal(child.VITE_NATIVE_FCM, 'false');
   assert.ok(!Object.values(child).includes('excluded'));
+});
+
+test('mobile builds preserve the web policy for direct uploads and private media', () => {
+  const configured = {
+    ...env,
+    VITE_CSP_UPLOAD_ORIGINS: 'https://upload.example.test',
+    VITE_CSP_MEDIA_ORIGINS: 'https://cdn.example.test,https://media.example.test',
+  };
+  const expected = buildWebCsp(configured);
+  for (const { surface } of apps) {
+    for (const platform of ['android', 'ios']) {
+      const options = packagingOptions([surface, platform], configured);
+      const child = webEnvironment(options, configured);
+      assert.equal(buildWebCsp(child), expected);
+      assert.throws(() =>
+        buildWebCsp(webEnvironment(options, { ...configured, VITE_CSP_UPLOAD_ORIGINS: '*' })),
+      );
+    }
+  }
 });
 
 test('signing inputs must be external paths with no symlinks, and the verifier must be pinned', (t) => {
