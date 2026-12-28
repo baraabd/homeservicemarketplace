@@ -1,3 +1,4 @@
+import { forgetSession } from '../runtime/session';
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
 import { attachCredentialFreeMonitoring } from './technical/technical-guest';
 import { isTechnicalOnlySession } from './technical-access';
@@ -66,6 +67,9 @@ export function createAuthQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
       },
       mutations: {
+        // Do not defer writes (especially bookings, payments or deletion)
+        // for automatic replay on reconnect. The API client fails offline.
+        networkMode: 'always',
         retry: false,
       },
     },
@@ -183,11 +187,13 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       // A genuine pending/failed logout remains conservative until its reply.
       if (!hasUnconfirmedLogout()) {
         recordSessionEnded();
+        void forgetSession().catch(() => undefined);
         setLogoutState('idle');
       }
       void clearAuthSession(qc).catch(() => undefined);
     };
     const resetHandler = () => {
+      void forgetSession().catch(() => undefined);
       setSessionExpired(false);
       authIntent.current += 1;
       setLogoutState('confirmed');

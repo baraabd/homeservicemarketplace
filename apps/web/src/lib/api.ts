@@ -1,3 +1,13 @@
+import { isOffline } from '../runtime/connectivity';
+import { nativeRuntime } from '../runtime/environment';
+import {
+  currentAccessToken,
+  acceptSession,
+  refreshCredential,
+  sessionRevision,
+  mobileLogout,
+  prepareSession,
+} from '../runtime/session';
 import axios from 'axios';
 import type {
   TechnicalIncidentReportRequest,
@@ -22,6 +32,7 @@ const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX)
 
 interface RetryableConfig extends InternalAxiosRequestConfig {
   _retry?: boolean;
+  _nativeSession?: boolean;
   _passiveIncident?: boolean;
   _authScope?: string;
   _refreshGeneration?: number;
@@ -66,7 +77,7 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
-    'X-Client-Kind': 'web',
+    'X-Client-Kind': nativeRuntime ? 'mobile' : 'web',
   },
 });
 
@@ -96,7 +107,7 @@ export function postTechnicalReport(
 // gateway needs in the handshake to bind the connection to the
 // authenticated session in the same way mutations bind it.
 export function getCsrfToken(): string | undefined {
-  return readCsrfCookie(document.cookie, CSRF_COOKIE_NAME);
+  return nativeRuntime ? sessionRevision() : readCsrfCookie(document.cookie, CSRF_COOKIE_NAME);
 }
 
 let refreshGeneration = 0;
@@ -119,6 +130,8 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   if (config.baseURL === API_BASE_URL && config.url?.startsWith('/v1/'))
     config.headers.set(TECHNICAL_PAGE_HEADER, config._technicalPage);
   const method = (config.method ?? 'get').toUpperCase();
+  if (isOffline() && !['GET', 'HEAD', 'OPTIONS'].includes(method))
+    throw new axios.CanceledError('Offline. Review and retry when connected.');
   if (method === 'GET') {
     let ready = documentReads.wait(config.signal);
     while (ready) {
@@ -129,12 +142,17 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
       ready = documentReads.wait(config.signal);
     }
   }
+  if (nativeRuntime && config.withCredentials !== false && config.url === '/v1/auth/session') {
+    await prepareSession();
+    requireCurrentScope(config);
+  }
   config._refreshGeneration = refreshGeneration;
   config._csrfAtDispatch = getCsrfToken();
   // A suspended document may resume after expiry. Protect the first
   // action even when the proactive timer was paused or disabled.
   if (
     !config._retry &&
+    config.url !== DELETE_ACCOUNT_PATH &&
     config.baseURL === API_BASE_URL &&
     (config.url?.startsWith('/v1/me/') || config.url === '/v1/media/presigned-url') &&
     Date.now() >= (accessWindow(config._csrfAtDispatch)?.protectAt ?? Infinity)
@@ -153,7 +171,30 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   ) {
     throw new axios.CanceledError('Local logout requires an explicit sign-in');
   }
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  if (nativeRuntime && (config.withCredentials !== false || config._nativeSession)) {
+    if (
+      config.baseURL !== API_BASE_URL ||
+      !config.url?.startsWith('/v1/') ||
+      new URL(config.url, API_BASE_URL).origin !== new URL(API_BASE_URL).origin
+    )
+      throw new axios.CanceledError('Untrusted credential destination');
+    config._nativeSession = true;
+    config.withCredentials = false;
+    config.headers.delete('Authorization');
+    config.headers.delete('X-Refresh-Token');
+    if (config.url === '/v1/auth/refresh' || config.url === mobileLogout) {
+      const credential = await refreshCredential();
+      requireCurrentScope(config);
+      if (!credential) throw new axios.CanceledError('No device session');
+      config.headers.set('X-Refresh-Token', credential);
+    } else if (
+      currentAccessToken() &&
+      !isLocallySignedOut() &&
+      config.url !== '/v1/auth/verify-otp'
+    ) {
+      config.headers.set('Authorization', 'Bearer ' + currentAccessToken());
+    }
+  } else if (!nativeRuntime && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     const csrf = getCsrfToken();
     if (csrf) {
       config.headers.set('X-CSRF-Token', csrf);
@@ -169,7 +210,10 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
 // refresh is logically wrong (login with wrong password should not trigger a
 // refresh attempt).
 export const BROWSER_LOGOUT_PATH = '/v1/auth/refresh/logout';
+export const DELETE_ACCOUNT_PATH = '/v1/me/account';
 const NO_RETRY_PATHS = new Set([
+  DELETE_ACCOUNT_PATH,
+  mobileLogout,
   '/v1/technical/auth/login',
   '/v1/auth/config',
   '/v1/auth/forgot-password-otp',
@@ -264,16 +308,26 @@ function gatewayStatus(response: AxiosError['response']): number | undefined {
   return response.status;
 }
 
+function stripDeviceHeaders(config?: RetryableConfig) {
+  if (!config?._nativeSession) return;
+  config.headers.delete('Authorization');
+  config.headers.delete('X-Refresh-Token');
+}
+
 api.interceptors.response.use(
   async (response) => {
     const config = response.config as RetryableConfig;
+    stripDeviceHeaders(config);
     requireCurrentScope(config);
     if (
       config.baseURL === API_BASE_URL &&
       sessionResponses.has(config.url ?? '') &&
       response.data
     ) {
-      const ttl = Number(response.headers['x-access-ttl-seconds']);
+      const ttl =
+        nativeRuntime && config.url !== '/v1/auth/session'
+          ? await acceptSession(response.data, () => config._authScope === authRequestScope())
+          : Number(response.headers['x-access-ttl-seconds']);
       const csrf = getCsrfToken();
       // Discard a delayed bootstrap response after another tab rotated cookies.
       if (config.url !== '/v1/auth/session' || config._csrfAtDispatch === csrf) {
@@ -306,6 +360,7 @@ api.interceptors.response.use(
   },
   async (error: AxiosError) => {
     const config = error.config as RetryableConfig | undefined;
+    stripDeviceHeaders(config);
     requireCurrentScope(config);
     const url = config?.url ?? '';
 
@@ -334,7 +389,7 @@ api.interceptors.response.use(
     if (
       error.response?.status !== 401 ||
       !config ||
-      config.withCredentials === false ||
+      (config.withCredentials === false && !config._nativeSession) ||
       config._passiveIncident ||
       NO_RETRY_PATHS.has(url)
     ) {

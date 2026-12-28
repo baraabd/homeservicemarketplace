@@ -1,3 +1,4 @@
+import { appAssociations } from './app-associations';
 import {
   TECHNICAL_ROUTE_OPERATIONS,
   TECHNICAL_ROUTE_SEGMENTS,
@@ -59,6 +60,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
         : {}),
     },
     plugins: [
+      appAssociations(env),
       // The React and Tailwind plugins are both required for Make, even if
       // Tailwind is not being actively used – do not remove them
       react(),

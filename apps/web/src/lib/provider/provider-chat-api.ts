@@ -1,10 +1,10 @@
+import { messagePayload, type ChatDraft } from '../chat/payload';
 import type {
   ConversationListResponse,
   CreateConversationRequest,
   CreateConversationResponse,
   MarkConversationReadResponse,
   MessageListResponse,
-  SendMessageRequest,
   SendMessageResponse,
 } from '@homeservicemarketplace/contracts';
 
@@ -70,11 +70,11 @@ export async function listProviderMessages(
 
 export async function sendProviderMessage(
   conversationId: string,
-  input: SendMessageRequest,
+  input: ChatDraft,
 ): Promise<SendMessageResponse> {
   const { data } = await api.post<SendMessageResponse>(
     `/v1/provider/conversations/${encodeURIComponent(conversationId)}/messages`,
-    input,
+    messagePayload(input),
   );
   return data;
 }

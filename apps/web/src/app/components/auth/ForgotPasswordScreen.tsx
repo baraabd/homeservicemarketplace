@@ -62,7 +62,7 @@ export function ForgotPasswordScreen({
 
   return (
     <SwipeableScreen onBack={onBack}>
-      <div className="flex flex-col bg-white" style={{ minHeight: '100svh' }}>
+      <div className="flex flex-col bg-white" style={{ minHeight: 'var(--app-height, 100svh)' }}>
         <AuthTopBar title={t('resetPassword')} onBack={onBack} />
 
         <div className="flex-1 px-6 py-8">

@@ -1,3 +1,4 @@
+import { locate, supportsLocation } from '@/runtime/location';
 import { observeDirectTransport } from './direct-transport';
 import { parseGeocodeAddress } from './reverse-geocode-payload';
 
@@ -235,12 +236,12 @@ export interface GetCurrentLocationOptions {
 export async function getCurrentLocationAddress(
   opts: GetCurrentLocationOptions = {},
 ): Promise<LocationOutcome> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+  if (!supportsLocation()) {
     return { status: 'error', reason: 'unsupported' };
   }
   const coords = await new Promise<{ lat: number; lng: number } | { reason: GeoErrorReason }>(
     (resolve) => {
-      navigator.geolocation.getCurrentPosition(
+      locate(
         (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         (err) => {
           // 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT.

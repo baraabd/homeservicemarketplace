@@ -90,6 +90,8 @@ export function useGetOrCreateConversation() {
 export function useSendMessage(conversationId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation<SendMessageResponse, Error, { body: string; idempotencyKey: string }>({
+    // Explicit sends wait in this session's mutation cache with their original key.
+    networkMode: 'online',
     mutationFn: (input) => {
       if (!conversationId)
         throw new Error('useSendMessage: conversationId is required to send a message.');

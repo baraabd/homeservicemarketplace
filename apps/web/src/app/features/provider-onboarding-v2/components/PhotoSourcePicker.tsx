@@ -1,3 +1,4 @@
+import { usePhotoCapture } from '@/runtime/media';
 import { useRef, type ChangeEvent } from 'react';
 import { Camera, Images } from 'lucide-react';
 import { ProviderButton } from '../../provider-ui';
@@ -25,6 +26,7 @@ export function PhotoSourcePicker({
 }: PhotoSourcePickerProps) {
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
+  const capture = usePhotoCapture(lang, onPick, purpose === 'avatar');
   const copy = AVATAR_COPY[lang];
   const accept = purpose === 'identity' ? EVIDENCE_PHOTOS.join(',') : 'image/*';
 
@@ -36,6 +38,7 @@ export function PhotoSourcePicker({
 
   return (
     <div role="group" aria-label={label} className="grid min-w-0 grid-cols-2 gap-2">
+      {capture.notice && <p role="alert" className="col-span-2">{capture.notice}</p>}
       <input
         ref={gallery}
         hidden
@@ -47,6 +50,7 @@ export function PhotoSourcePicker({
       />
       <input
         ref={camera}
+        onClick={capture.onClick}
         hidden
         type="file"
         accept={accept}

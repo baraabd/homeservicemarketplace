@@ -397,7 +397,7 @@ export function SignUpScreen({
 
   return (
     <SwipeableScreen onBack={handleBack}>
-      <div className="flex flex-col bg-white" style={{ height: '100svh' }}>
+      <div className="flex flex-col bg-white" style={{ height: 'var(--app-height, 100svh)' }}>
         <AuthTopBar title={t('createAccount')} onBack={handleBack} />
 
         <div

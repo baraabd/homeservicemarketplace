@@ -1,3 +1,4 @@
+import { ChatPhoto, PhotoPicker } from '../../chat/ChatPhoto';
 import { useEffect } from 'react';
 import { Send } from 'lucide-react';
 import type { ConversationSummary } from '@homeservicemarketplace/contracts';
@@ -120,6 +121,7 @@ export function ProviderChatThread({
                       : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-100 dark:border-slate-700'
                   }`}
                 >
+                  {m.hasPhoto && <ChatPhoto room={conversationId} side="provider" id={m.id} />}
                   {/* `body` is server-emitted text — React renders as text,
                       never HTML, so no XSS surface. */}
                   <p
@@ -139,6 +141,7 @@ export function ProviderChatThread({
           })
         )}
       </div>
+      {canReply && <PhotoPicker key={conversationId} {...composer.picker} />}
       {canReply && (
         <form
           onSubmit={handleSend}

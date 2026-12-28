@@ -303,7 +303,7 @@ export function LoginScreen({
   };
 
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : '100svh' }}>
+    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : 'var(--app-height, 100svh)' }}>
       {/* ── Gradient Hero — driven by the resolved experience theme ── */}
       {!embedded && (
         <div

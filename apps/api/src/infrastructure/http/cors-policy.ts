@@ -8,6 +8,7 @@ export function configuredCorsOrigins(
   return [
     ...new Set(
       [...(frontend ? [frontend] : []), ...extras].map((raw) => {
+        if (raw === 'capacitor://localhost' && extras.includes(raw)) return raw;
         let url: URL;
         try {
           url = new URL(raw);

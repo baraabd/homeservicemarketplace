@@ -332,3 +332,12 @@ it.each([
   });
   expect(await screen.findByRole('heading', { name: 'Seeker workspace ' + path })).toBeVisible();
 });
+
+it('runs auth guards on a web push landing and refuses untrusted destinations', async () => {
+  const router = renderRoute('/open?path=%2Fhome%2Fmessages%2Fconv1');
+  expect(await screen.findByRole('heading', { name: 'Login /home/messages/conv1' })).toBeVisible();
+  await act(async () => {
+    await router.navigate('/open?path=https%3A%2F%2Fbad.example');
+  });
+  expect(await screen.findByRole('heading', { name: 'App selector' })).toBeVisible();
+});

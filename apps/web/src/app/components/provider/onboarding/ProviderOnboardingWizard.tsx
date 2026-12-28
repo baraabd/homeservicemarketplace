@@ -1,3 +1,4 @@
+import { locate as requestLocation, supportsLocation } from '@/runtime/location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -729,12 +730,12 @@ function LocationStep({ view, save, errorFor }: StepProps) {
   // fields as the complete path — the completeness policy never asks for
   // coordinates.
   const locate = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (!supportsLocation()) {
       setGeo('denied');
       return;
     }
     setGeo('locating');
-    navigator.geolocation.getCurrentPosition(
+    requestLocation(
       (position) => {
         setGeo('set');
         save({

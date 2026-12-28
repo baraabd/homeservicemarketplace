@@ -55,6 +55,8 @@ export function useProviderMessages(conversationId: string | null | undefined) {
 export function useSendProviderMessage(conversationId: string | null | undefined) {
   const qc = useQueryClient();
   return useMutation({
+    // Explicit sends wait in this session's mutation cache with their original key.
+    networkMode: 'online',
     mutationFn: (input: SendMessageRequest) => sendProviderMessage(conversationId!, input),
     onSuccess: (data) => {
       if (!conversationId) return;

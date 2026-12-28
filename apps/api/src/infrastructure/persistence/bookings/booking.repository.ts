@@ -117,6 +117,30 @@ export class BookingRepository {
     return tx ?? this.prisma.client;
   }
 
+  // Check ownership and en-route eligibility together on every location read
+  // and write. An accepted booking can still be queued for a free job slot.
+  findEnRouteBooking(
+    bookingId: string,
+    participant: { providerUserId: string } | { seekerUserId: string },
+  ) {
+    return this.db().booking.findFirst({
+      where: {
+        id: bookingId,
+        deletedAt: null,
+        status: 'SCHEDULED',
+        OR: [{ execution: null }, { execution: { queued: false } }],
+        provider: {
+          deletedAt: null,
+          ...('providerUserId' in participant ? { userId: participant.providerUserId } : {}),
+          user: { deletedAt: null, isActive: true, providerRoleRevokedAt: null },
+        },
+        ...('seekerUserId' in participant ? { seekerUserId: participant.seekerUserId } : {}),
+        seeker: { deletedAt: null, isActive: true },
+      },
+      select: { id: true, providerId: true, seekerUserId: true },
+    });
+  }
+
   create(input: CreateBookingInput, tx?: PrismaTx): Promise<Booking> {
     return this.db(tx).booking.create({
       data: {

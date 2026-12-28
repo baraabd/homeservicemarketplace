@@ -368,6 +368,7 @@ describe('ConversationsController (e2e)', () => {
         'hi',
         'SEEKER',
         undefined,
+        undefined, // no photo on an ordinary JSON message
       );
     });
   });

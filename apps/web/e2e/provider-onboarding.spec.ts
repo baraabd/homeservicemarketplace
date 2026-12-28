@@ -559,6 +559,7 @@ test.describe('Provider onboarding wizard — offline and errors', () => {
     await expect(page.getByRole('heading', { name: /account type/i })).toBeVisible();
 
     await context.setOffline(true);
+    await page.getByTestId('offline-continue').click();
     await page.getByRole('radio', { name: /individual/i }).click();
 
     // The app already shows a GLOBAL offline banner. This asserts the wizard's

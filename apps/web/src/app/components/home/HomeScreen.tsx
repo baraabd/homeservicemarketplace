@@ -937,7 +937,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   return (
     <div
       className="flex flex-col bg-slate-50 dark:bg-slate-900"
-      style={{ height: activeTab === 'messages' ? '100dvh' : '100svh' }}
+      style={{ height: activeTab === 'messages' ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)' }}
     >
       {/* ══ TOP BAR ══════════════════════════════════════════════════════════ */}
       <div className="flex-shrink-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-700 shadow-sm z-30 relative">

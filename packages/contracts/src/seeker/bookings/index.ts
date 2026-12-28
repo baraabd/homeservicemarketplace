@@ -13,3 +13,4 @@ export * from './response/booking-list-item';
 export * from './response/booking-list.response';
 export * from './response/booking-summary';
 export * from './response/booking-timeline.response';
+export * from './technician-location';

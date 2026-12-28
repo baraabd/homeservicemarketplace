@@ -240,3 +240,28 @@ test.describe('Provider status surfaces', () => {
     expect(text, 'no Arabic script in the Arabic status surface').toMatch(/[؀-ۿ]/);
   });
 });
+
+test('Arabic account deletion stays reachable on a short screen and cancels safely', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await openProvider(page, 'PENDING_REVIEW', 'ar');
+  const removed: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'DELETE') removed.push(request.url());
+  });
+  const trigger = page.getByRole('button', { name: 'حذف الحساب' });
+  await trigger.click();
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog).toHaveAttribute('dir', 'rtl');
+  await expect(dialog).toBeInViewport({ ratio: 0.99 });
+  await expectNoHorizontalPageOverflow(page);
+  const confirm = dialog.getByRole('button', { name: 'حذف نهائي' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('textbox').fill('حذف');
+  await expect(confirm).toBeEnabled();
+  await dialog.getByRole('button', { name: 'إلغاء' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(removed).toEqual([]);
+});

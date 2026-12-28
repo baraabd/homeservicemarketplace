@@ -1,3 +1,4 @@
+import { locate, supportsLocation } from '@/runtime/location';
 import { ServiceArtwork } from '../home/ServiceArtwork';
 import type { CreateServiceRequestRequest } from '@homeservicemarketplace/contracts';
 import type { GuestWizard } from '../../features/guest-request/draft';
@@ -426,7 +427,7 @@ export function JobWizardModal({
   const handleRequestLocation = () => {
     if (publicationInFlightRef.current) return;
     const generation = ++locationGenerationRef.current;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    if (!supportsLocation()) {
       setGeo({ status: 'error', reason: 'unsupported' });
       toast.error(
         lang === 'ar'
@@ -445,7 +446,7 @@ export function JobWizardModal({
     // the UA's permission gate that could hypothetically synchronously
     // reject (e.g. Permissions Policy iframe blocks).
     try {
-      navigator.geolocation.getCurrentPosition(
+      locate(
         async (pos) => {
           if (publicationInFlightRef.current || generation !== locationGenerationRef.current)
             return;

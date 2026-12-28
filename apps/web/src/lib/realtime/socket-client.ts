@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../runtime/environment';
 import { io, type Socket } from 'socket.io-client';
 import { currentTechnicalApplication } from '../technical/technical-events';
 import type {
@@ -87,7 +88,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
       import.meta.env.VITE_REALTIME_TRANSPORTS === 'polling,websocket'
         ? ['polling', 'websocket']
         : ['websocket'],
-    withCredentials: true,
+    withCredentials: !nativeRuntime,
     // Socket.IO invokes an auth *callback*. Returning an object here leaves
     // the namespace handshake waiting forever (including cookie sessions).
     auth: (callback) => {

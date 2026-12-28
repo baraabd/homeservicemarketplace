@@ -1,3 +1,4 @@
+import { MessageUpload, type PhotoUpload } from './message-photos';
 import { RequireCapability } from '../provider/guards/require-capability.decorator';
 import { ConversationParticipantRole } from '@homeservicemarketplace/database';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
@@ -5,12 +6,15 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
   Post,
   Query,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type {
   ConversationListResponse,
@@ -107,12 +111,14 @@ export class ProviderConversationsController {
   }
 
   @UseGuards(CsrfGuard)
+  @UseInterceptors(MessageUpload)
   @Post(':conversationId/messages')
   @HttpCode(HttpStatus.CREATED)
   sendMessage(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId') conversationId: string,
     @Body() body: SendMessageDto,
+    @UploadedFile() photo?: PhotoUpload,
   ): Promise<SendMessageResponse> {
     return this.conversations.sendMessage(
       user.id,
@@ -120,7 +126,20 @@ export class ProviderConversationsController {
       body.body,
       SIDE,
       body.idempotencyKey,
+      photo,
     );
+  }
+
+  @Get(':conversationId/messages/:messageId/photo')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @Header('Content-Security-Policy', "default-src 'none'; sandbox")
+  readPhoto(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId') conversationId: string,
+    @Param('messageId') messageId: string,
+  ) {
+    return this.conversations.readPhoto(user.id, conversationId, messageId, SIDE);
   }
 
   @UseGuards(CsrfGuard)

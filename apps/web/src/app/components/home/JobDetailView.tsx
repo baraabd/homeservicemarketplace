@@ -42,6 +42,7 @@ import {
 import { mapLeadStatus } from '../../../lib/seeker/request-status-map';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { RequestMediaGallery } from '../ds/RequestMediaGallery';
+import { TechnicianTracking } from '../ds/TechnicianTracking';
 import { RequestNotes } from '../ds/RequestNotes';
 import { BidNote } from '../ds/BidNote';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
@@ -1182,6 +1183,10 @@ export function JobDetailView({
                     </div>
                   ))}
                 </div>
+              )}
+
+              {isVisible && source.kind === 'booking' && bookingDetail.data && (
+                <TechnicianTracking booking={bookingDetail.data} viewer="seeker" lang={langKey} />
               )}
 
               {source.kind === 'booking' && bookingDetail.data?.execution && (

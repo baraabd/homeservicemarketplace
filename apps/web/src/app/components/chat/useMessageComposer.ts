@@ -44,7 +44,7 @@ interface ComposerOptions {
   mutation: {
     isPending: boolean;
     mutate: (
-      input: Required<SendMessageRequest>,
+      input: Required<SendMessageRequest> & { photo?: File },
       callbacks: { onSuccess: () => void; onError: (error: unknown) => void },
     ) => void;
   };
@@ -63,10 +63,12 @@ export function useMessageComposer({
 }: ComposerOptions) {
   const { lang } = useLang();
   const [draft, setDraft] = useState('');
+  const [selection, setSelection] = useState<{ room: typeof conversationId; file: File }>();
+  const photo = selection?.room === conversationId ? selection?.file : undefined;
   const [failure, setFailure] = useState<keyof typeof errors.en | null>(null);
   const unacknowledged = useRef<SendAttempt | null>(null);
   const errorId = useId();
-  const body = draft.trim();
+  const body = draft.trim() || (photo ? (lang === 'ar' ? 'صورة' : 'Photo') : '');
   const canSend = Boolean(
     conversationId && canReply && body && body.length <= MAX_LENGTH && !mutation.isPending,
   );
@@ -83,11 +85,12 @@ export function useMessageComposer({
     unacknowledged.current = { conversationId, body, idempotencyKey };
     if (optimistic) setDraft('');
     mutation.mutate(
-      { body, idempotencyKey },
+      { body, idempotencyKey, ...(photo && { photo }) },
       {
         onSuccess: () => {
           if (unacknowledged.current?.idempotencyKey !== idempotencyKey) return;
           unacknowledged.current = null;
+          setSelection((current) => (current?.file === photo ? undefined : current));
           if (!optimistic) setDraft((current) => (current === draft ? '' : current));
         },
         onError: (error) => {
@@ -100,6 +103,15 @@ export function useMessageComposer({
   };
 
   return {
+    picker: {
+      photo,
+      disabled: mutation.isPending,
+      change: (file?: File) => {
+        unacknowledged.current = null;
+        setSelection(file ? { room: conversationId, file } : undefined);
+        setFailure(null);
+      },
+    },
     draft,
     maxLength: MAX_LENGTH,
     edit: (value: string) => {

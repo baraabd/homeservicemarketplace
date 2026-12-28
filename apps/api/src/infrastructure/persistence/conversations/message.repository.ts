@@ -8,7 +8,10 @@ import type {
 
 import { PrismaService } from '../../prisma/prisma.service';
 
+type Photo = { objectKey: string; sizeBytes: number; digest: string };
+export type StoredMessage = Message & { photo?: Photo | null };
 export interface CreateMessageInput {
+  photo?: Photo;
   conversationId: string;
   senderUserId: string | null;
   senderRole: ConversationParticipantRole;
@@ -24,9 +27,11 @@ export class MessageRepository {
     return tx ?? this.prisma.client;
   }
 
-  create(input: CreateMessageInput, tx?: PrismaTx): Promise<Message> {
+  create(input: CreateMessageInput, tx?: PrismaTx): Promise<StoredMessage> {
     return this.db(tx).message.create({
+      include: { photo: true },
       data: {
+        ...(input.photo && { photo: { create: input.photo } }),
         conversationId: input.conversationId,
         senderUserId: input.senderUserId,
         senderRole: input.senderRole,
@@ -46,8 +51,9 @@ export class MessageRepository {
     senderUserId: string,
     idempotencyKey: string,
     tx?: PrismaTx,
-  ): Promise<Message | null> {
+  ): Promise<StoredMessage | null> {
     return this.db(tx).message.findFirst({
+      include: { photo: true },
       where: { conversationId, senderUserId, idempotencyKey },
     });
   }
@@ -57,8 +63,9 @@ export class MessageRepository {
     conversationId: string,
     messageId: string,
     tx?: PrismaTx,
-  ): Promise<Message | null> {
+  ): Promise<StoredMessage | null> {
     return this.db(tx).message.findFirst({
+      include: { photo: true },
       where: { id: messageId, conversationId, deletedAt: null },
     });
   }
@@ -70,12 +77,13 @@ export class MessageRepository {
   listForConversation(
     args: { conversationId: string; take: number; cursor?: string },
     tx?: PrismaTx,
-  ): Promise<Message[]> {
+  ): Promise<StoredMessage[]> {
     const where: Prisma.MessageWhereInput = {
       conversationId: args.conversationId,
       deletedAt: null,
     };
     return this.db(tx).message.findMany({
+      include: { photo: true },
       where,
       take: args.take,
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),

@@ -1,3 +1,5 @@
+import { nativeRuntime } from '../runtime/environment';
+import { mobileLogout, forgetSession } from '../runtime/session';
 import type {
   LegalAcceptanceInput,
   LegalDocumentsResponse,
@@ -12,7 +14,7 @@ import { withAuthCookieLock } from './auth-cookie-lock';
 
 // ─── Auth API functions ──────────────────────────────────────────────────────
 // Every function is a thin typed wrapper around the Axios client.
-// Auth state is cookie-managed; we never read tokens from response bodies.
+// The transport owns session material. Login and account UI receive no tokens.
 //
 // OTP flow (email-otp phase): both register() and login() return an OTP
 // challenge envelope instead of a session. The session cookies are only
@@ -121,6 +123,11 @@ export async function logout(mode: 'normal' | 'recovery' = 'normal'): Promise<vo
     // Keep both requests under one cookie lock. A rejected access token says
     // nothing about the refresh cookie, which is scoped to /v1/auth/refresh.
     const options = { timeout: 10_000, validateStatus: (status: number) => status === 204 };
+    if (nativeRuntime) {
+      await api.post(mobileLogout, undefined, options);
+      await forgetSession();
+      return;
+    }
     if (mode === 'normal') {
       try {
         await api.post('/v1/auth/logout', undefined, options);

@@ -1,3 +1,4 @@
+import { PushPreference } from '../notifications/PushPreference';
 import { lazy, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../../../lib/auth-provider';
@@ -6,6 +7,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ChevronLeft, ChevronRight, LogOut, AlertTriangle } from 'lucide-react';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { AsyncBoundary } from '../../AsyncBoundary';
+import { DeleteAccount } from './DeleteAccount';
 import {
   LEGAL_PAGES,
   legalPath,
@@ -213,13 +215,6 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
           </Section>
 
           {/* ── Notifications ── */}
-          {/* R17-B (B-8): these used to be four switches that changed only
-              this screen's memory — push and SMS even started "on" — while
-              no push, email or SMS channel exists and no preference is
-              stored. A switch that saves nothing is a promise the app does
-              not keep, so the section now says what is true. Choosing
-              channels needs a product decision first (r17/
-              R17_B_NOTIFICATION_POLICY.md). */}
           <Section title={L.notifications}>
             <div className="py-3.5 px-4" data-testid="settings-notifications-info">
               <p
@@ -231,9 +226,16 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
               <p className="text-slate-500 dark:text-slate-400 mt-0.5" style={{ fontSize: '12px' }}>
                 {L.inAppSub}
               </p>
-              <p className="text-slate-500 dark:text-slate-400 mt-2" style={{ fontSize: '12px' }}>
-                {L.channelsUnavailable}
-              </p>
+              <PushPreference
+                fallback={
+                  <p
+                    className="text-slate-500 dark:text-slate-400 mt-2"
+                    style={{ fontSize: '12px' }}
+                  >
+                    {L.channelsUnavailable}
+                  </p>
+                }
+              />
             </div>
           </Section>
 
@@ -258,6 +260,8 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
               </Link>
             ))}
           </Section>
+
+          <DeleteAccount />
 
           {/* ── Sign Out ── */}
           <button

@@ -25,7 +25,7 @@ function mediaNamespace(key: string) {
 
 function restrictedKey(key: string) {
   validateKey(key);
-  if (!/^(?:verification|financial-receipts)\//u.test(key)) throw new Error('invalid-key');
+  if (!/^(?:verification|financial-receipts|chat-photos)\//u.test(key)) throw new Error('invalid-key');
   return key;
 }
 

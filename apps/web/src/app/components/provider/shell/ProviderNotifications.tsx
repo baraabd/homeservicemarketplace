@@ -1,3 +1,4 @@
+import { PushPreference } from '../../notifications/PushPreference';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // The notifications bell and its drawer. Shell furniture, not a route.
@@ -148,6 +149,7 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
           </div>
         </div>
         <div className="flex-1 overflow-y-auto" style={{ scrollbarWidth: 'none' }}>
+          <PushPreference />
           {markRead.isError || markAllRead.isError ? (
             <p role="alert" className="px-5 py-3 text-sm text-rose-700 dark:text-rose-300">
               {L.readFailed}

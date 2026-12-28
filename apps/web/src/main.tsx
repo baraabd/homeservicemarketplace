@@ -1,3 +1,4 @@
+import { nativeRuntime } from './runtime/environment';
 import { canonicalProductionDestination } from './lib/canonical-web-origin';
 import { currentTechnicalApplication } from './lib/technical/technical-application';
 import { sendStartupSignal } from './lib/technical/technical-startup';
@@ -11,6 +12,9 @@ if (canonicalDestination) {
   // Redirect before the application module graph or authentication requests load.
   window.location.replace(canonicalDestination);
 } else {
+  if (!nativeRuntime && import.meta.env.PROD && 'serviceWorker' in navigator) {
+    void navigator.serviceWorker.register('/sw.js', {updateViaCache:'none'}).catch(() => undefined);
+  }
   // A rejected application import keeps the existing HTML recovery screen.
   void import('./bootstrap')
     .then(({ mountApp }) => mountApp())

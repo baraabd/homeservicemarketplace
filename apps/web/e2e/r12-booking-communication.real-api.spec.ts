@@ -809,6 +809,7 @@ test.describe('R12 booking communication — two browsers, real API and PostgreS
     // Offline, the app holds the message and says it is still sending. It is
     // not shown as sent, and nothing is stored.
     await context.setOffline(true);
+    await page.getByTestId('offline-continue').click();
     await page.getByTestId('chat-input').fill('Written while offline');
     await page.getByTestId('chat-send').click();
     await expect(page.getByTestId('chat-message-pending')).toHaveText('Sending…');

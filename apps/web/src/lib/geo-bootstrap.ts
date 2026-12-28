@@ -1,3 +1,4 @@
+import { locate, supportsLocation } from '@/runtime/location';
 import { useEffect, useState } from 'react';
 
 // Best-effort, non-blocking geolocation bootstrap for onboarding.
@@ -123,11 +124,11 @@ export function useGeoBootstrap(opts: UseGeoBootstrapOptions = {}): GeoBootstrap
 
   useEffect(() => {
     if (!opts.requestPreciseOnMount) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    if (!supportsLocation()) return;
 
     let cancelled = false;
     setState((s) => ({ ...s, isResolving: true }));
-    navigator.geolocation.getCurrentPosition(
+    locate(
       (pos) => {
         if (cancelled) return;
         setState((s) => ({

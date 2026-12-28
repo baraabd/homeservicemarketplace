@@ -1,3 +1,4 @@
+import { locate } from '@/runtime/location';
 /** A native geolocation timeout may exclude time spent waiting for permission.
  * Bound the entire user action, and let manual edits release the exit barrier. */
 export function requestServiceAreaPosition(signal: AbortSignal): Promise<GeolocationPosition> {
@@ -19,7 +20,7 @@ export function requestServiceAreaPosition(signal: AbortSignal): Promise<Geoloca
     const timer = setTimeout(() => finish(undefined, { code: 3 }), 15000);
     signal.addEventListener('abort', abort, { once: true });
     try {
-      navigator.geolocation.getCurrentPosition(
+      locate(
         (position) => {
           // Do not hand non-finite or impossible coordinates to Leaflet or
           // autosave. A malformed device result must preserve manual entry.

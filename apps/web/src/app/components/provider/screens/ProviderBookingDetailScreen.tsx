@@ -24,6 +24,7 @@ import {
 import { bookingPath, useBookingScope } from '../bookings/booking-scope';
 import { BookingActions } from '../bookings/BookingActions';
 import { ProviderMessageButton } from '../bookings/ProviderMessageButton';
+import { TechnicianTracking } from '../../ds/TechnicianTracking';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { BidNote } from '../../ds/BidNote';
 import {
@@ -41,9 +42,7 @@ import {
 // returns — service, the customer's first name and city, the agreed offer,
 // the schedule and the address the booking was made for — and the history is
 // GET …/timeline, the BookingEvent rows written in each transition's
-// transaction. Nothing here is derived: no ETA, no live location, no contact
-// details the projection does not carry. Coordinates are in the projection
-// but are not shown; there is no map on this surface.
+// transaction. Live location is a separate, opt-in, short-lived share.
 
 const COPY = {
   en: {
@@ -230,6 +229,8 @@ export function ProviderBookingDetailScreen() {
 
         <RequestNotes description={b.description} lang={language} />
         <BidNote note={b.bidNote} lang={language} viewer="provider" />
+
+        <TechnicianTracking booking={b} viewer="provider" lang={language} />
 
         <ProviderSection title={c.actions}>
           <BookingActions bookingId={b.id} status={b.status} execution={b.execution} />

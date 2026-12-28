@@ -1,3 +1,4 @@
+import { pushFields } from './push.config';
 import { voiceFields } from './voice.config';
 import { b2Fields, validateB2 } from './backblaze.config';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ const optionalProviderSetting = (schema: z.ZodString) =>
   );
 
 const baseEnvSchema = z.object({
+  ...pushFields,
   // AI intake is optional. Missing credentials use the persisted guided flow.
   // Secrets remain server-only; neither key nor model is exposed in API views.
   SPECIALTY_AI_ENABLED: trueish.default(true),

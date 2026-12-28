@@ -181,7 +181,7 @@ function ShellSpinner({ testId }: { testId: string }) {
   return (
     <div
       className={`flex items-center justify-center ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
-      style={{ minHeight: '100svh', fontFamily, direction: dir }}
+      style={{ minHeight: 'var(--app-height, 100svh)', fontFamily, direction: dir }}
       dir={dir}
       data-testid={testId}
       role="status"
@@ -320,7 +320,7 @@ function WorkspaceChrome({
   return (
     <div
       className={`relative overflow-hidden flex flex-col ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
-      style={{ height: inMessages ? '100dvh' : '100svh', fontFamily, direction: dir }}
+      style={{ height: inMessages ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)', fontFamily, direction: dir }}
       dir={dir}
     >
       {!hideTopBar && (

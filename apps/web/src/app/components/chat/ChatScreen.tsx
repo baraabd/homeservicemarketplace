@@ -1,3 +1,4 @@
+import { ChatPhoto, PhotoPicker } from './ChatPhoto';
 import { useEffect, useMemo } from 'react';
 import { Send, Check, CheckCheck, Clock, Loader2 } from 'lucide-react';
 import type { ConversationSummary, MessageSummary } from '@homeservicemarketplace/contracts';
@@ -13,6 +14,7 @@ import { useChatScroll } from './useChatScroll';
 interface RenderMessage {
   id: string;
   text: string;
+  hasPhoto?: boolean;
   sender: 'user' | 'pro';
   time: string;
   read: boolean;
@@ -34,6 +36,7 @@ function apiToRender(row: MessageSummary, lang: 'en' | 'ar'): RenderMessage {
   return {
     id: row.id,
     text: row.body,
+    hasPhoto: row.hasPhoto,
     sender: row.sentByMe ? 'user' : 'pro',
     time: messageTime(new Date(row.createdAt), lang),
     // The contract doesn't expose a per-message read flag yet — it
@@ -235,6 +238,9 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
                       style={{ fontSize: '14px', lineHeight: '1.5' }}
                       dir="auto"
                     >
+                      {msg.hasPhoto && conversationId && (
+                        <ChatPhoto room={conversationId} side="me" id={msg.id} />
+                      )}
                       {msg.text}
                     </div>
 
@@ -271,6 +277,7 @@ export function ChatScreen({ conversationId, participant, onBack, isVisible }: C
       {/* ── Input Bar ── */}
       {canReply && (
         <div className="flex-shrink-0 bg-white dark:bg-slate-800 border-t border-slate-100 dark:border-slate-700 px-4 py-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          <PhotoPicker key={conversationId} {...composer.picker} />
           {composer.error && (
             <div
               className="mb-2 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"

@@ -676,6 +676,7 @@ test.describe('R10 working hours — stale tab, lost reply, offline, lost sessio
       const before = await draftOf(account);
 
       await context.setOffline(true);
+      await page.getByTestId('offline-continue').click();
       await selectDays(page, [1, 2]);
       await page.getByTestId('bulk-start').fill('09:00');
       await page.getByTestId('bulk-end').fill('17:00');

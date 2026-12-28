@@ -241,7 +241,7 @@ export function LocationMap({
         <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
         <Marker
           position={center}
-          draggable
+          draggable={Boolean(onCoordsChange)}
           eventHandlers={{ dragend: handleDragEnd }}
           ref={markerRef}
           {...(icon ? { icon } : {})}

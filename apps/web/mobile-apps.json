@@ -1,0 +1,16 @@
+[
+  {
+    "surface": "seeker",
+    "name": "BAmrak",
+    "id": "com.bamrak.client",
+    "paths": ["/home/bookings/*", "/home/messages/*", "/home/requests/*"],
+    "sha": "CLIENT_ANDROID_SHA256"
+  },
+  {
+    "surface": "provider",
+    "name": "BAmrak Pro",
+    "id": "com.bamrak.professional",
+    "paths": ["/provider/bookings/*", "/provider/messages/*", "/provider/bids/*"],
+    "sha": "PROFESSIONAL_ANDROID_SHA256"
+  }
+]
