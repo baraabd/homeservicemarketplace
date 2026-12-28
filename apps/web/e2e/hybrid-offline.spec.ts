@@ -131,6 +131,14 @@ test('connection loss keeps a guest draft, allows retry and never replays a writ
     const notice = page.getByText('عاد الاتصال بالإنترنت', { exact: true });
     const close = page.getByRole('button', { name: 'إغلاق الإشعار', exact: true });
     await expectWithinSafeArea(notice, screen);
+    // A partially transparent panel loses contrast against light form controls
+    // even if its final colors are accessible. Include the transition itself.
+    const panel = await notice.evaluate((label) => {
+      const style = getComputedStyle(label.parentElement!);
+      return { opacity: style.opacity, transition: style.transitionProperty };
+    });
+    expect(panel.opacity).toBe('1');
+    expect(panel.transition).not.toMatch(/\b(?:all|opacity)\b/);
     await expectWithinSafeArea(close, screen);
     await close.press('Enter');
     await expect(notice).toHaveCount(0);

@@ -193,8 +193,9 @@ export function Snackbar({
         className={[
           'pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl w-full max-w-sm',
           cfg.bg,
-          'transition-all duration-300',
-          show ? 'translate-y-0 opacity-100 scale-100' : 'translate-y-4 opacity-0 scale-95',
+          // Keep the text and its backing opaque even during entrance and exit.
+          'motion-safe:transition-transform motion-safe:duration-300',
+          show ? 'translate-y-0' : 'motion-safe:translate-y-4',
         ].join(' ')}
       >
         {/* Icon */}

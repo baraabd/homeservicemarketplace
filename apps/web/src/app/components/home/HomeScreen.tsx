@@ -21,8 +21,6 @@ import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
 import { flattenNotificationPages } from '../../../lib/notification-pages';
-import { ConversationInbox } from '../chat/ConversationInbox';
-import { ChatScreen } from '../chat/ChatScreen';
 import { Snackbar } from '../ds/Snackbar';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { TabSkeleton } from '../ui/SkeletonLoader';
@@ -57,6 +55,15 @@ import { setNotificationTargetHandler } from '../../../lib/realtime/notification
 // home path. Tab navigation and notification state stay in the mounted shell.
 const ProfileTab = lazy(() =>
   import('../profile/ProfileTab').then((module) => ({ default: module.ProfileTab })),
+);
+
+// Keep unread counts live on every tab. Load the inbox and the chat
+// composer only when their respective routes are opened.
+const ConversationInbox = lazy(() =>
+  import('../chat/ConversationInbox').then((module) => ({ default: module.ConversationInbox })),
+);
+const ChatScreen = lazy(() =>
+  import('../chat/ChatScreen').then((module) => ({ default: module.ChatScreen })),
 );
 
 // Fetch the offer and request journeys only when the customer opens one.
@@ -891,12 +898,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       case 'messages':
         return (
           <div key="messages" className="absolute inset-0" hidden={Boolean(conversationId)}>
-            <ConversationInbox
-              query={conversationsQuery}
-              viewer="seeker"
-              activeId={conversationId}
-              onOpen={openConversation}
-            />
+            <AsyncBoundary loading={<TabSkeleton tab="messages" />}>
+              <ConversationInbox
+                query={conversationsQuery}
+                viewer="seeker"
+                activeId={conversationId}
+                onOpen={openConversation}
+              />
+            </AsyncBoundary>
           </div>
         );
 
@@ -1124,13 +1133,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
 
         {/* Chat Screen */}
         {conversationId && (
-          <ChatScreen
-            key={conversationId}
-            conversationId={conversationId}
-            participant={activeConversation?.otherParticipant}
-            onBack={() => navigate(TAB_PATHS.messages, { replace: true })}
-            isVisible
-          />
+          <AsyncBoundary key={conversationId} loading={<TabSkeleton tab="messages" />}>
+            <ChatScreen
+              conversationId={conversationId}
+              participant={activeConversation?.otherParticipant}
+              onBack={() => navigate(TAB_PATHS.messages, { replace: true })}
+              isVisible
+            />
+          </AsyncBoundary>
         )}
 
         {/* Notification Drawer */}

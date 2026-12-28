@@ -26,8 +26,6 @@ import { useProviderAuthorityRefresh } from '../../hooks/provider/useProviderAut
 import { ProviderAccessUnavailable } from './ProviderAccessUnavailable';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
 import { useAuth } from '../../../lib/auth-provider';
-import { ProviderStatusState } from './ProviderStatusState';
-import { ProviderActivationScreen } from '../../features/provider-onboarding-v2/components/ProviderActivationScreen';
 import {
   ProviderNotificationsBellButton,
   ProviderNotificationsDrawer,
@@ -74,6 +72,11 @@ import {
 // neither belongs in the chunk a provider downloads to look at their profile.
 // The V1 rollback remains available, but its forms and country/city catalog
 // should load only when an applying provider opens that onboarding surface.
+const ProviderActivationScreen = lazy(() =>
+  import('../../features/provider-onboarding-v2/components/ProviderActivationScreen').then((m) => ({
+    default: m.ProviderActivationScreen,
+  })),
+);
 const ProviderOnboardingWizard = lazy(() =>
   import('./onboarding/ProviderOnboardingWizard').then((m) => ({
     default: m.ProviderOnboardingWizard,
@@ -106,6 +109,11 @@ const ProviderBookingDetailScreen = lazy(() =>
   import('./screens/ProviderBookingDetailScreen').then((m) => ({
     default: m.ProviderBookingDetailScreen,
   })),
+);
+// The legacy status view includes the account deletion dialog. A provider
+// entering a working marketplace never needs this route's controls.
+const ProviderStatusState = lazy(() =>
+  import('./ProviderStatusState').then((m) => ({ default: m.ProviderStatusState })),
 );
 // The status centre reads identity-review state; its verification copy and
 // helpers should load only when this route is opened, like workspace tabs.
@@ -320,7 +328,11 @@ function WorkspaceChrome({
   return (
     <div
       className={`relative overflow-hidden flex flex-col ${darkMode ? 'dark bg-slate-900' : 'bg-white'}`}
-      style={{ height: inMessages ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)', fontFamily, direction: dir }}
+      style={{
+        height: inMessages ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)',
+        fontFamily,
+        direction: dir,
+      }}
       dir={dir}
     >
       {!hideTopBar && (
@@ -528,16 +540,18 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
           ) : hasMarketplace ? (
             <Navigate to={home} replace />
           ) : (
-            <ProviderStatusState
-              workAccessDenied={!hasMarketplace}
-              canManageVerification={allowed.includes('MANAGE_VERIFICATION')}
-              status={incomplete && isActive ? 'DRAFT' : (profile?.status ?? 'DRAFT')}
-              onContinueOnboarding={
-                mayOnboard
-                  ? () => navigate(onboardingV2 ? '/provider/onboarding' : '/provider/profile')
-                  : undefined
-              }
-            />
+            <Suspense fallback={<ShellSpinner testId="provider-status-loading" />}>
+              <ProviderStatusState
+                workAccessDenied={!hasMarketplace}
+                canManageVerification={allowed.includes('MANAGE_VERIFICATION')}
+                status={incomplete && isActive ? 'DRAFT' : (profile?.status ?? 'DRAFT')}
+                onContinueOnboarding={
+                  mayOnboard
+                    ? () => navigate(onboardingV2 ? '/provider/onboarding' : '/provider/profile')
+                    : undefined
+                }
+              />
+            </Suspense>
           )
         }
       />
@@ -554,10 +568,12 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
           !onboardingV2 ? (
             <Navigate to={home} replace />
           ) : (
-            <ProviderActivationScreen
-              hasProfile={Boolean(profile)}
-              alreadyActivatedDestination={home}
-            />
+            <Suspense fallback={<ShellSpinner testId="provider-activation-loading" />}>
+              <ProviderActivationScreen
+                hasProfile={Boolean(profile)}
+                alreadyActivatedDestination={home}
+              />
+            </Suspense>
           )
         }
       />

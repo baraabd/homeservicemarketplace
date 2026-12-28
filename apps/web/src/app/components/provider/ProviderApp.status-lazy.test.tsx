@@ -13,7 +13,22 @@ import { EcosystemProvider } from '../../context/EcosystemContext';
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
 import { ProviderApp } from './ProviderApp';
 
-const statusModule = vi.hoisted(() => ({ loaded: vi.fn() }));
+const statusModule = vi.hoisted(() => ({
+  loaded: vi.fn(),
+  legacy: vi.fn(),
+  activation: vi.fn(),
+}));
+vi.mock('./ProviderStatusState', async (importOriginal) => {
+  statusModule.legacy();
+  return importOriginal();
+});
+vi.mock(
+  '../../features/provider-onboarding-v2/components/ProviderActivationScreen',
+  async (importOriginal) => {
+    statusModule.activation();
+    return importOriginal();
+  },
+);
 vi.mock('./screens/LiveJobsScreen', () => ({
   LiveJobsScreen: () => <div>Working marketplace</div>,
 }));
@@ -87,10 +102,12 @@ function setup(path = '/provider/jobs') {
   );
 }
 
-it('does not load identity status code merely to open the working marketplace', async () => {
+it('keeps activation and both account status screens out of the working marketplace', async () => {
   setup();
   expect(await screen.findByText('Working marketplace')).toBeInTheDocument();
   expect(statusModule.loaded).not.toHaveBeenCalled();
+  expect(statusModule.legacy).not.toHaveBeenCalled();
+  expect(statusModule.activation).not.toHaveBeenCalled();
   expect(screen.queryByText('Status for Ada')).not.toBeInTheDocument();
 });
 
