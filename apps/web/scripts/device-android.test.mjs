@@ -254,3 +254,19 @@ test('fresh hosted emulator uses hardware virtualization and bounded headless re
   assert.ok(!args.includes('-read-only'));
   await device.close();
 });
+
+test('the owned AVD reports the observed PID before uninstall even when launch later fails', async () => {
+  const { host, target, calls, logs } = fixture({
+    'Collect app diagnostics': 'private raw data',
+    'Read crash events': '1600000002.1 am_crash: [0,4321,' + app.id + ',2,details]',
+  });
+  const capture = [];
+  target.captureLog = (text, pid) => capture.push({ text, pid });
+  await assert.rejects(installAndSmoke(target, host), /crash/);
+  assert.deepEqual(capture, []);
+  target.device = await getAndroidDevice(target, host);
+  await assert.rejects(installAndSmoke(target, host), /crash/);
+  assert.deepEqual(capture, [{ text: 'private raw data', pid: '4321' }]);
+  assert.ok(logs.every((line) => !line.includes('private raw data')));
+  assert.ok(calls.at(-1).includes('uninstall'));
+});

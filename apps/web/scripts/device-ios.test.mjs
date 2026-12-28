@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { smokeSimulator } from './device-ios.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { recentIncident, smokeSimulator } from './device-ios.mjs';
 
 function fixture({ bootError, deleteError, restart } = {}) {
   const uuid = '11111111-2222-3333-4444-555555555555';
@@ -72,4 +75,16 @@ test('a stable iOS process must survive the entire observation period and cleanu
     fixture({ deleteError: new Error('delete timeout') }).smoke,
     /delete timeout/,
   );
+});
+
+test('simulator incidents must be new and match both the bundle and launched process', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ios-diagnostic-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = 'com.bamrak.client';
+  const text = '{}\n' + JSON.stringify({ pid: 42, bundleInfo: { CFBundleIdentifier: id } });
+  writeFileSync(join(dir, 'App-2026.ips'), text);
+  assert.equal(recentIncident(dir, id, '42', 0), text);
+  assert.equal(recentIncident(dir, id, '42', Date.now() + 10000), undefined);
+  assert.equal(recentIncident(dir, id, '39', 0), undefined);
+  assert.equal(recentIncident(dir, 'com.bamrak.professional', '42', 0), undefined);
 });

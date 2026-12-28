@@ -11,6 +11,7 @@ import { verifySimulator } from './device-ios.mjs';
 import { getAndroidDevice, installAndSmoke } from './device-android.mjs';
 import { createDevicePackages } from './device-packages.mjs';
 import { evidence, fingerprintFile } from './mobile-evidence.mjs';
+import { publishDiagnostics } from './mobile-diagnostics.mjs';
 import { checkBundletool, externalPath } from './mobile-policy.mjs';
 import apps from '../mobile-apps.json' with { type: 'json' };
 
@@ -148,6 +149,7 @@ async function testSplits(project, artifact, dir, report, options) {
       env,
       log: report.log,
       keep: report.keep,
+      captureLog: report.captureLog,
       device,
       apks: result.apks,
       app,
@@ -167,6 +169,9 @@ async function smoke(surface, platform) {
   let project;
   let passed = false;
   const report = evidence(process.env, app, platform, dir);
+  const logs = [];
+  if (process.env.GITHUB_RUN_ID)
+    report.captureLog = (text, pid, ips = false) => logs.push({ text, pid, ips });
   try {
     const tools = [
       'PATH',
@@ -203,7 +208,7 @@ async function smoke(surface, platform) {
       PROFESSIONAL_ANDROID_SHA256: Array(32).fill('22').join(':'),
     };
     const buildEnv = platform === 'android' ? { ...env, ...androidInputs(dir, app, env) } : env;
-    project = await prepareProject([surface, platform], buildEnv);
+    project = await prepareProject([surface, platform], buildEnv, report);
     if (platform === 'ios') await simulator(project, dir, report);
     else
       await testAndroid(project, dir, report, {
@@ -213,7 +218,26 @@ async function smoke(surface, platform) {
     passed = true;
   } finally {
     try {
-      report.finish(passed);
+      let diagnosticsFailed = false;
+      try {
+        if (report.captureLog && (logs.length || passed)) {
+          await publishDiagnostics(
+            {
+              surface,
+              platform,
+              evidenceDir: report.dir,
+              outputDir: report.dir,
+              env: process.env,
+            },
+            logs,
+          );
+        }
+      } catch {
+        diagnosticsFailed = true;
+        report.log('Could not verify or process diagnostic evidence');
+      }
+      report.finish(passed && !diagnosticsFailed);
+      if (passed && diagnosticsFailed) process.exitCode = 1;
     } finally {
       rmSync(dir, { recursive: true, force: true });
       if (project) rmSync(project.target, { recursive: true, force: true });

@@ -23,6 +23,17 @@
     "mobile-packaging.yml": {
       "triggers": ["pull_request", "workflow_dispatch"],
       "jobs": {
+        "web": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Web diagnostics and regional checks",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
         "android": {
           "owner": "Mobile packaging",
           "location": "reusable:./.github/workflows/reusable-mobile-android.yml",

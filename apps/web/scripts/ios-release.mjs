@@ -83,14 +83,19 @@ function verifyBundle(bundle, expected, opts, dir) {
 
 export function verifyIOSArtifact(opts) {
   const expected = environment(opts);
-  scratch((dir) => {
+  return scratch((dir) => {
     run('IPA extraction', 'ditto', ['-x', '-k', opts.ipaPath, dir]);
     const app = single(join(dir, 'Payload'), '.app');
     verifyBundle(app, expected, opts, dir);
     if (opts.symbols) {
       const uuids = (path) =>
         run('symbol verification', 'xcrun', ['dwarfdump', '--uuid', path]).toString();
-      checkSymbolIdentifiers(uuids(join(app, 'App')), uuids(join(opts.symbols, 'App.app.dSYM')));
+      const executable = uuids(join(app, 'App'));
+      checkSymbolIdentifiers(executable, uuids(join(opts.symbols, 'App.app.dSYM')));
+      return executable
+        .trim()
+        .split('\n')
+        .map((line) => line.split(' ')[1]);
     }
   });
 }
@@ -149,6 +154,10 @@ function buildArguments(opts, expected, dir) {
 }
 
 export function buildIOS(opts) {
+  return exportIOS(opts).artifact;
+}
+
+export function exportIOS(opts) {
   if (opts.release === false) throw new Error('Cannot sign an unsigned preview project');
   verifyIOS({ ...opts, release: true });
   const expected = environment(opts);
@@ -172,7 +181,7 @@ export function buildIOS(opts) {
     ]);
     const ipaPath = single(folder, '.ipa');
     const symbols = join(archive, 'dSYMs');
-    verifyIOSArtifact({ ...opts, ipaPath, symbols });
+    const uuids = verifyIOSArtifact({ ...opts, ipaPath, symbols });
     const zip = join(dir, 'dSYMs.zip');
     run('symbol packaging', 'ditto', ['-c', '-k', '--keepParent', symbols, zip]);
     const base = join(output, [opts.app.id, opts.versionName, opts.versionCode].join('-'));
@@ -183,6 +192,6 @@ export function buildIOS(opts) {
       rmSync(base + '.dSYMs.zip');
       throw error;
     }
-    return base + '.ipa';
+    return { artifact: base + '.ipa', uuids };
   });
 }

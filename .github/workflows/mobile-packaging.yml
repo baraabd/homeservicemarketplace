@@ -22,6 +22,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  web:
+    name: Web diagnostics and regional checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/ci/install-browser.cjs
+      - name: Build private web symbols and check both Arabic entry points
+        env:
+          MOBILE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          VITE_API_URL: https://api.example.test
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/evidence"
+          pnpm --filter @homeservicemarketplace/web build --outDir "$RUNNER_TEMP/web" --sourcemap hidden 2>&1 | tee "$RUNNER_TEMP/evidence/build.log"
+          node apps/web/scripts/web-smoke.mjs "$RUNNER_TEMP/web" "$RUNNER_TEMP/evidence"
+      - name: Test regional payment routing and hybrid capabilities
+        run: |
+          pnpm --filter @homeservicemarketplace/web exec vitest run src/runtime src/app/features/annual-plans src/app/features/subscriptions --maxWorkers=2 2>&1 | tee "$RUNNER_TEMP/evidence/markets.log"
+      - name: Preserve web diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/
+          retention-days: 7
+          if-no-files-found: warn
+
   android:
     name: Android (${{ matrix.surface }})
     strategy:
@@ -59,6 +97,10 @@ jobs:
           node-version: '24.21.0'
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Check dSYM symbolication with a local native fixture
+        env:
+          MOBILE_TEST_ATOS: 'true'
+        run: node --test apps/web/scripts/diagnostic-symbols.test.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
       - name: Compile, install and launch on a native simulator
         timeout-minutes: 36
         env:
@@ -66,6 +108,7 @@ jobs:
           MOBILE_EVIDENCE_DIR: ${{ runner.temp }}/evidence
           MOBILE_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           MOBILE_IOS_SIMULATOR: 'true'
+          MOBILE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: node apps/web/scripts/mobile-smoke.mjs "$SURFACE" ios 2>&1 | tee -a "$MOBILE_EVIDENCE_DIR/build.log"
       - name: Preserve simulator evidence
         if: always()

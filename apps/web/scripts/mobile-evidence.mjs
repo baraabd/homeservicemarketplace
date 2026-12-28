@@ -3,12 +3,14 @@ import { appendFileSync, constants, copyFileSync, mkdtempSync, writeFileSync } f
 import { join } from 'node:path';
 import apps from '../mobile-apps.json' with { type: 'json' };
 import { externalPath, readAsset } from './mobile-policy.mjs';
+import { webSymbols } from './web-symbols.mjs';
 
 export function ciIdentity(env, surface) {
   const app = apps.find((a) => a.surface === surface);
   const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt, GITHUB_SHA: sha } = env;
   if (
     !app ||
+    (env.MOBILE_SOURCE_SHA !== undefined && !/^[0-9a-f]{40}$/u.test(env.MOBILE_SOURCE_SHA)) ||
     ![runId, attempt].every((n) => /^[1-9]\d{0,19}$/u.test(n)) ||
     !/^[0-9a-f]{40}$/u.test(sha ?? '')
   )
@@ -29,7 +31,14 @@ export function fingerprintFile(path) {
 }
 
 // Only allow deliberately selected outputs across the private workspace boundary.
-const exportsAllowed = new Set(['mapping.txt', 'symbols.zip', 'universal.apk', 'screen.png']);
+const exportsAllowed = new Set([
+  'mapping.txt',
+  'symbols.zip',
+  'dSYMs.zip',
+  'universal.apk',
+  'screen.png',
+  webSymbols,
+]);
 
 export function evidence(env, app, platform, fallback) {
   const dir = env.MOBILE_EVIDENCE_DIR
@@ -72,13 +81,16 @@ export function evidence(env, app, platform, fallback) {
     save();
   }
   return {
+    dir,
     stage,
     log,
     keep,
     finish(success) {
       report.status = success ? 'passed' : 'failed';
       save();
-      const installation = report.installation?.status ?? 'not completed';
+      const manifestDigest = fingerprintFile(path).sha256;
+      console.log('Manifest SHA-256', manifestDigest);
+      const installation = report.installation?.status ?? report.browser?.status ?? 'not completed';
       log(
         platform +
           ' ' +
@@ -92,14 +104,20 @@ export function evidence(env, app, platform, fallback) {
         const packageCount = report.integrity?.splits.length;
         const packageLabel = packageCount
           ? packageCount + ' signed APKs'
-          : report.ios
-            ? 'Signed simulator build'
-            : 'Not verified';
+          : report.distribution
+            ? 'Signed distribution build'
+            : platform === 'web'
+              ? 'Web bundle'
+              : report.ios
+                ? 'Signed simulator build'
+                : 'Not verified';
         const symbols = report.files['mapping.txt']
           ? 'R8 mapping'
-          : report.files['symbols.zip']
+          : report.files['symbols.zip'] || report.files['dSYMs.zip']
             ? 'dSYM archive'
-            : 'Not available';
+            : report.files[webSymbols]
+              ? 'JS source maps'
+              : 'Not available';
         appendFileSync(
           env.GITHUB_STEP_SUMMARY,
           [
@@ -117,6 +135,7 @@ export function evidence(env, app, platform, fallback) {
               ' |',
             '',
             'Run ' + identity.runId + ' · attempt ' + identity.attempt + ' · ' + report.status,
+            'Manifest SHA-256 · ' + manifestDigest,
             report.installation?.reason ?? '',
             '',
           ].join('\n'),

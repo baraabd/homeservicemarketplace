@@ -89,6 +89,7 @@ jobs:
           access_token_lifetime: 1200s
           access_token_scopes: https://www.googleapis.com/auth/devstorage.read_only
       - name: Run test and collect results even on failure
+        id: devices
         timeout-minutes: 16
         env:
           DEVICE_FARM_PROVIDER: firebase
@@ -101,6 +102,13 @@ jobs:
           FTL_RESULTS_TOKEN: ${{ steps.reader.outputs.access_token }}
         run: |
           node apps/web/scripts/device-farm.mjs "$RUNNER_TEMP/input/universal.apk" "$RUNNER_TEMP/results/farm" "$SURFACE" 2>&1 | tee -a "$RUNNER_TEMP/results/verification.log"
+      - name: Decode matching app failures without cloud credentials
+        if: always() && (steps.devices.outcome == 'success' || steps.devices.outcome == 'failure')
+        timeout-minutes: 3
+        env:
+          MOBILE_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_digest }}
+        run: |
+          node apps/web/scripts/mobile-diagnostics.mjs android "$SURFACE" "$RUNNER_TEMP/input" "$RUNNER_TEMP/results" --farm "$RUNNER_TEMP/results/farm"
       - name: Preserve farm outputs and partial logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -2,6 +2,8 @@
 
 Both roles use one web build and the same release policy. The customer app is `com.bamrak.client` (seeker). Only `com.bamrak.professional` (provider) includes native subscription billing. The admin surface stays on the web.
 
+See the [Arabic phone setup guide](mobile-testing-ar.md), [crash diagnostics](mobile-diagnostics.md) and [private release checklist](store-review/sprint-5.md).
+
 ## Build boundaries
 
 1. On a clean runner use the pinned Node and pnpm versions and run `pnpm install --frozen-lockfile`. Use a separate checkout per concurrent build. Keep install and pull request jobs free of distribution credentials.
