@@ -1,3 +1,4 @@
+import { nativeRuntime } from '@/runtime/environment';
 import { usePhotoCapture } from '@/runtime/media';
 import { useId, useRef, type ChangeEvent } from 'react';
 import { Camera, Images } from 'lucide-react';
@@ -25,6 +26,14 @@ export function PhotoSourcePicker({
   onPick,
 }: PhotoSourcePickerProps) {
   const purposeId = useId();
+  const purposeText =
+    purpose === 'identity'
+      ? lang === 'ar'
+        ? 'صوّر وثيقة هويتك للمراجعة الخاصة أو اختر صورة محفوظة.'
+        : 'Photograph your ID for private review or choose a saved image.'
+      : lang === 'ar'
+        ? 'التقط صورة لملفك العام أو اختر صورة محفوظة.'
+        : 'Take a photo for your public profile or choose a saved image.';
   const camera = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const capture = usePhotoCapture(lang, onPick, purpose === 'avatar');
@@ -39,14 +48,11 @@ export function PhotoSourcePicker({
 
   return (
     <div role="group" aria-label={label} className="grid min-w-0 grid-cols-2 gap-2">
-      <p className="col-span-2 text-pv-help text-pv-muted" id={purposeId}>
-        {purpose === 'identity'
-          ? lang === 'ar'
-            ? 'صوّر وثيقة هويتك للمراجعة الخاصة أو اختر صورة محفوظة.'
-            : 'Photograph your ID for private review or choose a saved image.'
-          : lang === 'ar'
-            ? 'التقط صورة لملفك العام أو اختر صورة محفوظة.'
-            : 'Take a photo for your public profile or choose a saved image.'}
+      <p
+        className={nativeRuntime ? 'col-span-2 text-pv-help text-pv-muted' : 'sr-only'}
+        id={purposeId}
+      >
+        {purposeText}
       </p>
       {capture.notice && (
         <p role="alert" className="col-span-2">
@@ -93,6 +99,7 @@ export function PhotoSourcePicker({
         tone="secondary"
         disabled={disabled}
         className="min-w-0 px-1"
+        title={nativeRuntime ? undefined : purposeText}
         aria-describedby={purposeId}
         data-testid={`${purpose}-take-photo`}
         onClick={() => camera.current?.click()}

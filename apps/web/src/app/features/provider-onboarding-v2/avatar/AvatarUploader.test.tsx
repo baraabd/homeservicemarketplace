@@ -206,6 +206,13 @@ describe('AvatarUploader — replace and remove', () => {
     expect(screen.queryByTestId('avatar-remove')).toBeNull();
   });
 
+  it('explains the public photo destination before the browser opens its capture picker', () => {
+    renderUploader({ imageUrl: null });
+    expect(screen.getByTestId('avatar-take-photo')).toHaveAccessibleDescription(
+      'Take a photo for your public profile or choose a saved image.',
+    );
+  });
+
   it('disables every control while the application is locked', () => {
     renderUploader({ imageUrl: 'https://cdn.test/avatars/ref/old.jpg', disabled: true });
     expect(screen.getByTestId('avatar-take-photo')).toBeDisabled();
