@@ -22,6 +22,8 @@ function summary(manifest, traces, sources) {
     ' · ' +
     sources +
     ' input(s)\n\n';
+  if (/^[a-zA-Z]{1,48}$/u.test(manifest.stage ?? ''))
+    result += 'Build evidence stage · ' + manifest.stage + '\n\n';
   const lines = new Set();
   for (const trace of traces) {
     for (const raw of trace.split(/\r?\n/u)) {
@@ -81,7 +83,7 @@ export async function publishDiagnostics(options, logs) {
       traces.push(mapBrowserFrames(mapped, evidenceDir, manifest));
     }
   }
-  if (platform === 'android') {
+  if (platform === 'android' && (android || manifest.files?.['mapping.txt'])) {
     const mapped = await deobfuscate(android, options);
     traces.push(mapBrowserFrames(mapped, evidenceDir, manifest));
   }

@@ -87,10 +87,12 @@ export async function smokeSimulator(
     sim(['bootstatus', uuid, '-b'], 540000);
     booted = true;
     report.stage('simulatorInstall');
-    sim(['install', uuid, bundle], 90000);
+    // A cold CoreSimulator can report boot readiness before its installation
+    // service is responsive. Bound each step independently of the job timeout.
+    sim(['install', uuid, bundle], 300000);
     report.stage('launch');
     started = Date.now();
-    const result = sim(['launch', uuid, app.id]);
+    const result = sim(['launch', uuid, app.id], 120000);
     pid = result.match(/:\s*([1-9]\d*)\s*$/u)?.[1];
     if (!pid) throw new Error('iOS app did not return a process ID');
     const processInfo = () => run('/bin/ps', ['-ww', '-p', pid, '-o', 'lstart=,comm=']);
@@ -134,7 +136,7 @@ export async function smokeSimulator(
       }
       try {
         const screenshot = join(dir, 'screen.png');
-        sim(['io', uuid, 'screenshot', screenshot]);
+        sim(['io', uuid, 'screenshot', screenshot], 60000);
         report.keep(screenshot, 'screen.png');
       } catch {
         report.log('No simulator screenshot available');

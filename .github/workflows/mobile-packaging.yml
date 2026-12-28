@@ -78,7 +78,7 @@ jobs:
         surface: [seeker, provider]
     # Simulator builds can use either CPU. Use Apple silicon first and
     # switch pools on a re-run if hosted capacity is unavailable.
-    runs-on: ${{ github.run_attempt == 1 && 'macos-26' || 'macos-26-intel' }}
+    runs-on: ${{ github.run_attempt == 2 && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     defaults:
       run:

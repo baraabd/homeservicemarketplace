@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { recentIncident, smokeSimulator } from './device-ios.mjs';
 
-function fixture({ bootError, deleteError, restart } = {}) {
+function fixture({ bootError, installError, deleteError, restart } = {}) {
   const uuid = '11111111-2222-3333-4444-555555555555';
   const calls = [];
   const pauses = [];
@@ -22,7 +22,14 @@ function fixture({ bootError, deleteError, restart } = {}) {
         assert.ok(timeout > 0 && timeout <= 600000);
         if (bootError) throw bootError;
       }
-      if (command === 'launch') return app.id + ': 1234';
+      if (command === 'install') {
+        assert.ok(timeout > 90000 && timeout <= 300000);
+        if (installError) throw installError;
+      }
+      if (command === 'launch') {
+        assert.ok(timeout > 0 && timeout <= 120000);
+        return app.id + ': 1234';
+      }
       if (command === 'delete' && deleteError) throw deleteError;
       return '';
     },
@@ -87,4 +94,11 @@ test('simulator incidents must be new and match both the bundle and launched pro
   assert.equal(recentIncident(dir, id, '42', Date.now() + 10000), undefined);
   assert.equal(recentIncident(dir, id, '39', 0), undefined);
   assert.equal(recentIncident(dir, 'com.bamrak.professional', '42', 0), undefined);
+});
+
+test('a timed-out simulator install still fails, captures evidence and deletes the private device', async () => {
+  const installError = new Error('install timeout');
+  const { calls, smoke } = fixture({ installError });
+  await assert.rejects(smoke, (error) => error === installError);
+  assert.deepEqual(calls, ['create', 'bootstatus', 'install', 'io', 'shutdown', 'delete']);
 });

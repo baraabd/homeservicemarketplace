@@ -220,7 +220,7 @@ async function smoke(surface, platform) {
     try {
       let diagnosticsFailed = false;
       try {
-        if (report.captureLog && (logs.length || passed)) {
+        if (report.captureLog) {
           await publishDiagnostics(
             {
               surface,

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { appleIncident, farmLogs, legacyIncident, readLogs } from './diagnostic-logs.mjs';
-import { replay } from './mobile-diagnostics.mjs';
-import { fingerprintFile } from './mobile-evidence.mjs';
+import { publishDiagnostics, replay } from './mobile-diagnostics.mjs';
+import { evidence, fingerprintFile } from './mobile-evidence.mjs';
 import { recordWebBuild } from './web-diagnostics.mjs';
 import { webSymbols } from './web-symbols.mjs';
 
@@ -174,4 +174,24 @@ test('Apple incidents use the crashing thread, exact bundle and executable offse
     image.uuid +
     '> /apps/App.app/App\n';
   assert.equal(legacyIncident(legacy, id).text, 'Crash\n0 App 0x1001\n1 App 0x1002');
+});
+
+test('early native failure records the build stage even before symbols or an app process exist', async (t) => {
+  for (const [platform, stage] of [
+    ['android', 'bundleRelease'],
+    ['ios', 'simulatorInstall'],
+  ]) {
+    const dir = scratch(t);
+    const env = { GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '44', GITHUB_RUN_ATTEMPT: '2' };
+    const report = evidence(env, { surface: 'seeker', id: 'com.bamrak.client' }, platform, dir);
+    report.stage(stage);
+    const summary = await publishDiagnostics(
+      { surface: 'seeker', platform, env, evidenceDir: report.dir, outputDir: report.dir },
+      [],
+    );
+    report.finish(false);
+    assert.ok(summary.includes(stage));
+    assert.match(summary, /No device logs available/u);
+    assert.equal(JSON.parse(readFileSync(join(report.dir, 'manifest.json'))).status, 'failed');
+  }
 });
