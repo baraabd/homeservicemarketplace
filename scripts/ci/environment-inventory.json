@@ -23,6 +23,17 @@
     "mobile-packaging.yml": {
       "triggers": ["pull_request", "workflow_dispatch"],
       "jobs": {
+        "web": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Web diagnostics and regional checks",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
         "android": {
           "owner": "Mobile packaging",
           "location": "reusable:./.github/workflows/reusable-mobile-android.yml",
@@ -36,8 +47,8 @@
         },
         "ios": {
           "owner": "Mobile packaging",
-          "location": "${{ github.run_attempt == 1 && 'macos-26' || 'macos-26-intel' }}",
-          "executes": "GitHub-hosted: macos-26, macos-26-intel on retry",
+          "location": "${{ github.run_attempt == 2 && 'macos-26-intel' || 'macos-26' }}",
+          "executes": "GitHub-hosted: macos-26, macos-26-intel on first retry",
           "requiredOnFinalSha": false,
           "checkName": "iOS simulator (${{ matrix.surface }})",
           "services": [],

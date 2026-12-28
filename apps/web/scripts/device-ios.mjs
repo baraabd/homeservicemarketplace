@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { readdirSync, statSync } from 'node:fs';
+import { readAsset } from './mobile-policy.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { checkNativePayload } from './ios/project.mjs';
 import { checkSymbolIdentifiers } from './ios/signing.mjs';
@@ -50,23 +52,48 @@ async function install({ app, env }, bundle, dir, report) {
   run('xcrun', ['lipo', join(bundle, 'App'), '-verify_arch', arch]);
   const phone = availablePhone(JSON.parse(sim(['list', 'devices', 'available', '--json'])));
   report.stage('simulator', { ...phone, arch });
-  await smokeSimulator({ app, phone, bundle, dir, report }, { run, sim, sleep });
+  const reports =
+    process.env.MOBILE_RUNNER_ENVIRONMENT === 'github-hosted'
+      ? join(env.HOME, 'Library/Logs/DiagnosticReports')
+      : null;
+  await smokeSimulator({ app, phone, bundle, dir, report, reports }, { run, sim, sleep });
 }
 
-export async function smokeSimulator({ app, phone, bundle, dir, report }, { run, sim, sleep }) {
+// The generic simulator executable is named App for both roles. Match both
+// the observed PID and the bundle ID before accepting a new host crash.
+export function recentIncident(reports, appId, pid, since) {
+  const files = readdirSync(reports).filter((file) => /^App-[\w.-]+\.ips$/u.test(file));
+  for (const name of files.sort().slice(-8).reverse()) {
+    const file = join(reports, name);
+    if (statSync(file).mtimeMs < since) continue;
+    const text = readAsset(file, 4 * 1024 * 1024).toString('utf8');
+    const crash = JSON.parse(text.slice(text.indexOf('\n') + 1));
+    if (String(crash.pid) === pid && crash.bundleInfo?.CFBundleIdentifier === appId) return text;
+  }
+}
+
+export async function smokeSimulator(
+  { app, phone, bundle, dir, report, reports },
+  { run, sim, sleep },
+) {
   const uuid = sim(['create', 'BAmrak-' + app.surface, phone.model, phone.runtime]);
   if (!/^[a-f0-9-]{36}$/iu.test(uuid)) throw new Error('Unexpected temporary simulator ID');
   let booted = false;
+  let pid;
+  let started;
   let cleanupError;
   try {
     report.stage('simulatorBoot');
     sim(['bootstatus', uuid, '-b'], 540000);
     booted = true;
     report.stage('simulatorInstall');
-    sim(['install', uuid, bundle], 90000);
+    // A cold CoreSimulator can report boot readiness before its installation
+    // service is responsive. Bound each step independently of the job timeout.
+    sim(['install', uuid, bundle], 300000);
     report.stage('launch');
-    const result = sim(['launch', uuid, app.id]);
-    const pid = result.match(/:\s*([1-9]\d*)\s*$/u)?.[1];
+    started = Date.now();
+    const result = sim(['launch', uuid, app.id], 120000);
+    pid = result.match(/:\s*([1-9]\d*)\s*$/u)?.[1];
     if (!pid) throw new Error('iOS app did not return a process ID');
     const processInfo = () => run('/bin/ps', ['-ww', '-p', pid, '-o', 'lstart=,comm=']);
     const initial = processInfo();
@@ -78,9 +105,38 @@ export async function smokeSimulator({ app, phone, bundle, dir, report }, { run,
     report.log('Installed simulator build remained stable for 12 seconds');
   } finally {
     if (booted) {
+      if (pid && report.captureLog) {
+        try {
+          const text = sim([
+            'spawn',
+            uuid,
+            'log',
+            'show',
+            '--style',
+            'syslog',
+            '--last',
+            '90s',
+            '--predicate',
+            'processID == ' +
+              pid +
+              ' AND (messageType == error OR messageType == fault OR eventMessage CONTAINS[c] "Capacitor")',
+          ]);
+          report.captureLog(text, pid);
+        } catch {
+          report.log('Simulator log window unavailable');
+        }
+        if (reports) {
+          try {
+            const incident = recentIncident(reports, app.id, pid, started);
+            if (incident) report.captureLog(incident, pid, true);
+          } catch {
+            report.log('Simulator incident file unavailable');
+          }
+        }
+      }
       try {
         const screenshot = join(dir, 'screen.png');
-        sim(['io', uuid, 'screenshot', screenshot]);
+        sim(['io', uuid, 'screenshot', screenshot], 60000);
         report.keep(screenshot, 'screen.png');
       } catch {
         report.log('No simulator screenshot available');

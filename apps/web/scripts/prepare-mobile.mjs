@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyAssociations } from './associations.mjs';
+import { collectWebSymbols, webSymbols } from './web-symbols.mjs';
+import { evidence, fingerprintFile } from './mobile-evidence.mjs';
 import {
   assertCleanIndex,
   checkWebPayload,
@@ -80,7 +82,7 @@ export function bridgeConfiguration(app) {
   };
 }
 
-function prepareWeb(env, webDir) {
+function prepareWeb(env, webDir, symbols) {
   const run = (args) => {
     const cli = env.npm_execpath;
     execFileSync(cli ? process.execPath : 'pnpm', [...(cli ? [cli] : []), 'run', ...args], {
@@ -90,8 +92,9 @@ function prepareWeb(env, webDir) {
     });
   };
   // Each project gets its own assets. Never reuse dist from another role.
-  run(['build', '--outDir', webDir]);
+  run(['build', '--outDir', webDir, ...(symbols ? ['--sourcemap', 'hidden'] : [])]);
   run(['typecheck:e2e']);
+  if (symbols) collectWebSymbols(webDir, symbols);
   checkWebPayload(webDir);
 }
 
@@ -108,10 +111,19 @@ function generateShell({ app, platform, target }, env) {
   );
 }
 
-export async function prepareProject(args, env = process.env) {
+export async function prepareProject(args, env = process.env, report) {
   const options = packagingOptions(args, env);
   assertCleanIndex();
   const { app, platform, host, release } = options;
+  if (release && env.GITHUB_RUN_ID) {
+    const git = (...args) => execFileSync('git', args, { cwd: web, encoding: 'utf8' }).trim();
+    if (
+      git('rev-parse', 'HEAD') !== env.GITHUB_SHA ||
+      (env.MOBILE_SOURCE_SHA && env.MOBILE_SOURCE_SHA !== env.GITHUB_SHA) ||
+      git('status', '--porcelain', '--untracked-files=normal')
+    )
+      throw new Error('Distribution evidence requires a clean checkout of the exact source SHA');
+  }
   const parent = join(web, '.native');
   mkdirSync(parent, { recursive: true });
   const target = mkdtempSync(join(parent, app.surface + '-' + platform + '-'));
@@ -119,7 +131,9 @@ export async function prepareProject(args, env = process.env) {
   const publicEnv = webEnvironment(options, env);
   const opts = { ...options, env, target, [platform + 'Dir']: join(target, platform) };
   try {
-    prepareWeb(publicEnv, webDir);
+    const symbols = report || (release && env.GITHUB_RUN_ID) ? join(target, webSymbols) : null;
+    prepareWeb(publicEnv, webDir, symbols);
+    if (report) report.keep(symbols, webSymbols);
     if (options.associations)
       await verifyAssociations({ webDir, host, env: publicEnv, live: release });
     generateShell(opts, publicEnv);
@@ -146,10 +160,23 @@ async function main() {
     return;
   }
   try {
-    const artifact =
-      options.platform === 'android'
-        ? (await import('./android-release.mjs')).buildAndroid(options)
-        : (await import('./ios-release.mjs')).buildIOS(options);
+    const android = options.platform === 'android';
+    const result = android
+      ? { artifact: (await import('./android-release.mjs')).buildAndroid(options) }
+      : (await import('./ios-release.mjs')).exportIOS(options);
+    const { artifact } = result;
+    if (options.env.GITHUB_RUN_ID) {
+      const { env, app, platform, versionCode, versionName } = options;
+      const dir = artifact + '.diagnostics';
+      mkdirSync(dir, { mode: 0o700 });
+      const report = evidence({ ...env, MOBILE_EVIDENCE_DIR: dir }, app, platform, dir);
+      report.keep(join(options.target, webSymbols), webSymbols);
+      if (android) report.keep(artifact.slice(0, -4) + '.mapping.txt', 'mapping.txt');
+      else report.keep(artifact.slice(0, -4) + '.dSYMs.zip', 'dSYMs.zip');
+      report.stage(platform, { versionCode, versionName, uuids: result.uuids });
+      report.stage('distribution', fingerprintFile(artifact));
+      report.finish(true);
+    }
     console.log('Verified signed distribution artifact:', artifact);
   } finally {
     rmSync(options.target, { recursive: true, force: true });

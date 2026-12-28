@@ -46,16 +46,20 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: pnpm install --frozen-lockfile
-      - name: Validate templates, device guards and farm failure handling
+      - name: Ensure the pinned Android retrace tool is available
+        run: |
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+      - name: Validate templates, diagnostics, device guards and farm failure handling
+        env:
+          MOBILE_TEST_RETRACE: 'true'
         run: node --test apps/web/scripts/*.test.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
       - name: Prepare a hardware-backed virtual device when available
         timeout-minutes: 8
         env:
           MOBILE_RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: |
-          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
-          fi
           node apps/web/scripts/prepare-avd.mjs 2>&1 | tee -a "$RUNNER_TEMP/evidence/build.log"
       - name: Verify the signed package set and smoke test
         id: smoke

@@ -302,7 +302,7 @@ export async function getAndroidDevice({ env, log }, system = host) {
   }
 }
 
-async function verifyLaunch(adb, system, id, log) {
+async function verifyLaunch(adb, system, id, log, observed) {
   const start = Number(await adb('Read device clock', ['shell', 'date', '+%s']));
   if (!Number.isSafeInteger(start) || start <= 0) throw new Error('Invalid Android device clock');
   const result = await adb(
@@ -315,6 +315,7 @@ async function verifyLaunch(adb, system, id, log) {
   const pid = () => adb('Read application PID', ['shell', 'pidof', '-s', id]);
   const initial = await pid();
   if (!/^[1-9]\d*$/u.test(initial)) throw new Error('No running application process after launch');
+  observed.pid = initial;
   log('Activity launched. Checking for process exit, restart, crashes and ANRs');
   for (let i = 0; i < 4; i++) {
     await system.sleep(3000);
@@ -346,7 +347,10 @@ async function verifyLaunch(adb, system, id, log) {
   log('Android process remained stable for 12 seconds');
 }
 
-export async function installAndSmoke({ env, log, device, apks, app, keep }, system = host) {
+export async function installAndSmoke(
+  { env, log, device, apks, app, keep, captureLog },
+  system = host,
+) {
   if (
     !apps.some((item) => item.id === app.id) ||
     !apks.length ||
@@ -361,10 +365,43 @@ export async function installAndSmoke({ env, log, device, apks, app, keep }, sys
   const result = await adb('Install APK set', ['install-multiple', '-R', ...apks], 90000);
   if (!/^Success\s*$/mu.test(result))
     throw new Error('Package manager rejected the Android installation');
-  const failure = await verifyLaunch(adb, system, app.id, log).then(
+  const observed = {};
+  const failure = await verifyLaunch(adb, system, app.id, log, observed).then(
     () => null,
     (error) => error,
   );
+  // Only collect from our disposable emulator. On early process death,
+  // AndroidRuntime's Process header is the remaining proof of ownership.
+  if (captureLog && device.capture) {
+    try {
+      const logcat = await adb('Collect app diagnostics', [
+        'logcat',
+        '-b',
+        'main',
+        '-b',
+        'crash',
+        '-b',
+        'system',
+        '-d',
+        '-v',
+        'threadtime',
+        '-t',
+        '1500',
+        'AndroidRuntime:E',
+        'ActivityManager:I',
+        'Capacitor:W',
+        'Capacitor/Console:W',
+        'chromium:W',
+        'WebView:W',
+        'System.err:W',
+        'libc:F',
+        '*:S',
+      ]);
+      captureLog(logcat, observed.pid);
+    } catch {
+      log('Android log window unavailable');
+    }
+  }
   if (keep && device.capture) {
     try {
       await device.capture(keep);

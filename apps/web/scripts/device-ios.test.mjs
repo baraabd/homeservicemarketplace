@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { smokeSimulator } from './device-ios.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { recentIncident, smokeSimulator } from './device-ios.mjs';
 
-function fixture({ bootError, deleteError, restart } = {}) {
+function fixture({ bootError, installError, deleteError, restart } = {}) {
   const uuid = '11111111-2222-3333-4444-555555555555';
   const calls = [];
   const pauses = [];
@@ -19,7 +22,14 @@ function fixture({ bootError, deleteError, restart } = {}) {
         assert.ok(timeout > 0 && timeout <= 600000);
         if (bootError) throw bootError;
       }
-      if (command === 'launch') return app.id + ': 1234';
+      if (command === 'install') {
+        assert.ok(timeout > 90000 && timeout <= 300000);
+        if (installError) throw installError;
+      }
+      if (command === 'launch') {
+        assert.ok(timeout > 0 && timeout <= 120000);
+        return app.id + ': 1234';
+      }
       if (command === 'delete' && deleteError) throw deleteError;
       return '';
     },
@@ -72,4 +82,23 @@ test('a stable iOS process must survive the entire observation period and cleanu
     fixture({ deleteError: new Error('delete timeout') }).smoke,
     /delete timeout/,
   );
+});
+
+test('simulator incidents must be new and match both the bundle and launched process', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ios-diagnostic-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const id = 'com.bamrak.client';
+  const text = '{}\n' + JSON.stringify({ pid: 42, bundleInfo: { CFBundleIdentifier: id } });
+  writeFileSync(join(dir, 'App-2026.ips'), text);
+  assert.equal(recentIncident(dir, id, '42', 0), text);
+  assert.equal(recentIncident(dir, id, '42', Date.now() + 10000), undefined);
+  assert.equal(recentIncident(dir, id, '39', 0), undefined);
+  assert.equal(recentIncident(dir, 'com.bamrak.professional', '42', 0), undefined);
+});
+
+test('a timed-out simulator install still fails, captures evidence and deletes the private device', async () => {
+  const installError = new Error('install timeout');
+  const { calls, smoke } = fixture({ installError });
+  await assert.rejects(smoke, (error) => error === installError);
+  assert.deepEqual(calls, ['create', 'bootstatus', 'install', 'io', 'shutdown', 'delete']);
 });
