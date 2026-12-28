@@ -178,3 +178,16 @@ test('attributes native crash dumps by the victim process, not the shared DEBUG 
     'signal 11 (SIGSEGV), code 1\n    #00 pc 000012ab /lib/target.so',
   );
 });
+
+test('ignores simulator housekeeping inside the app PID without losing WebKit or bridge failures', () => {
+  const lines = [
+    'App[706:1] (WebKit) [com.apple.WebKit:ResourceLoadStatistics] Failed to request known fingerprinting scripts from WebPrivacy: Error Domain=WebPrivacyErrorDomain Code=1001 "List data not found"',
+    'App[706:1] (TextInputUI) [com.apple.TextInputUI:CandidateGeneration] Attempted to update accumulator from source type: 0, after completion has already been called for error',
+    'App[706:1] (WebKit) [com.apple.WebKit:Navigation] Error loading index.html',
+    'App[706:1] Capacitor camera request failed',
+  ];
+  assert.equal(
+    diagnosticLines(lines.join('\n'), { ...ios, pid: 706 }),
+    '(WebKit) [com.apple.WebKit:Navigation] Error loading index.html\nCapacitor camera request failed',
+  );
+});

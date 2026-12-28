@@ -37,6 +37,18 @@ const failure =
   /\b(?:[\w$]*(?:error|exception)|fatal|crash(?:ed)?|anr|uncaught|unhandled(?:rejection)?|sig(?:segv|abrt|bus|ill|trap)|exc_\w+|termination reason|last exception backtrace)\b/iu;
 const bridge = /^(?:Capacitor(?:\b|\/)|chromium\b|WebView\b|WebKit\b|JS\b|Console\b)/iu;
 
+// These Apple framework messages share the app PID. Match the precise
+// events observed on the simulator so real navigation and plugin errors stay.
+function isSimulatorNoise(message) {
+  return (
+    (message.startsWith('(WebKit) [com.apple.WebKit:ResourceLoadStatistics] Failed to request ') &&
+      message.includes('WebPrivacyErrorDomain Code=1001 "List data not found"')) ||
+    message.startsWith(
+      '(TextInputUI) [com.apple.TextInputUI:CandidateGeneration] Attempted to update accumulator from source type:',
+    )
+  );
+}
+
 // Keep only the file coordinates needed for source maps. Never pass a URL,
 // query, fragment, credentials or arbitrary path to the resolver.
 const localAsset =
@@ -152,6 +164,7 @@ export function diagnosticLines(text, { appId, pid, platform, trustedApp = false
       (frame || /^(?:[\w$]+\.)+[\w$]*(?:Exception|Error)\b/u.test(message));
     continuation = false;
     if (!scoped && !attach) continue;
+    if (platform === 'ios' && isSimulatorNoise(message)) continue;
     const hybrid = bridge.test(tag ?? '') || bridge.test(message);
     if (
       platform === 'android' &&
