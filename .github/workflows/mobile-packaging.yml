@@ -1,0 +1,69 @@
+name: Mobile packaging
+
+# These hosts never receive distribution credentials, even on manual runs.
+on:
+  pull_request:
+    branches: ['main', 'develop']
+    paths:
+      - '.github/workflows/mobile-packaging.yml'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'scripts/deploy/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android signed disposable bundles
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: pnpm install --frozen-lockfile
+      - name: Validate release guardrails and native templates
+        run: node --test apps/web/scripts/*.test.mjs
+      - name: Build, shrink, sign and verify each role
+        run: |
+          export BUNDLETOOL_JAR="$RUNNER_TEMP/bundletool.jar"
+          curl --retry 3 -fsSL https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar -o "$BUNDLETOOL_JAR"
+          node apps/web/scripts/mobile-smoke.mjs seeker android
+          node apps/web/scripts/mobile-smoke.mjs provider android
+
+  ios:
+    name: iOS simulator Release builds
+    # Simulator builds can use either CPU. Use the Intel queue first and
+    # switch pools on a re-run if hosted capacity is unavailable.
+    runs-on: ${{ github.run_attempt == 1 && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Compile and verify both Release builds for the simulator
+        run: |
+          node apps/web/scripts/mobile-smoke.mjs seeker ios
+          node apps/web/scripts/mobile-smoke.mjs provider ios

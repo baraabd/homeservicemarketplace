@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { appLink, installedRoute } from './links';
 import { associationFiles } from '../../app-associations';
+import apps from '../../mobile-apps.json';
 
 const origin = 'https://bamrak.example';
 
@@ -35,6 +36,17 @@ describe('external destinations', () => {
       expect(appLink(host + '/home/bookings/b', origin, 'seeker')).toBeNull();
     }
     expect(appLink('/home/messages/m', '', 'seeker')).toBeNull();
+  });
+  it('routes each published link scope exclusively to the matching installed app', () => {
+    for (const { surface, paths } of apps) {
+      for (const pattern of paths) {
+        const path = pattern.replaceAll('*', 'sample-1');
+        expect(appLink(origin + path, origin, surface)).toBe(path);
+        expect(
+          appLink(origin + path, origin, surface === 'seeker' ? 'provider' : 'seeker'),
+        ).toBeNull();
+      }
+    }
   });
   it('emits only configured platform associations and rejects malformed certificate digests', () => {
     expect(associationFiles({})).toEqual({});
