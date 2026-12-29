@@ -1,0 +1,163 @@
+# Coolify trial only. Do not use for live accounts or identity documents.
+# No host ports, no external mail, no payment or phone providers.
+# Keep Coolify-generated credentials runtime-only. Preserve them with the data volumes.
+services:
+  pg:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bamrak
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_ADMIN}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bamrak"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  roles:
+    image: postgres:16-alpine
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      pg:
+        condition: service_healthy
+    environment:
+      PGHOST: pg
+      PGUSER: postgres
+      PGDATABASE: bamrak
+      PGPASSWORD: ${SERVICE_PASSWORD_64_ADMIN}
+      MIGPW: ${SERVICE_PASSWORD_64_MIG}
+      APIPW: ${SERVICE_PASSWORD_64_APIROLE}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv mp MIGPW
+        \getenv ap APIPW
+        BEGIN;
+        SELECT format('CREATE ROLE hsm_migrator LOGIN PASSWORD %L', :'mp')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='hsm_migrator') \gexec
+        SELECT format('CREATE ROLE hsm_api LOGIN PASSWORD %L', :'ap')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='hsm_api') \gexec
+        REVOKE ALL ON DATABASE bamrak FROM PUBLIC;
+        GRANT CONNECT ON DATABASE bamrak TO hsm_migrator, hsm_api;
+        REVOKE ALL ON SCHEMA public FROM PUBLIC;
+        GRANT USAGE, CREATE ON SCHEMA public TO hsm_migrator;
+        GRANT USAGE ON SCHEMA public TO hsm_api;
+        ALTER DEFAULT PRIVILEGES FOR ROLE hsm_migrator IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hsm_api;
+        ALTER DEFAULT PRIVILEGES FOR ROLE hsm_migrator IN SCHEMA public
+          GRANT USAGE, SELECT ON SEQUENCES TO hsm_api;
+        COMMIT;
+        SQL
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrator
+      args:
+        SOURCE_SHA: "729c558b5e0db620657f224ee3180f96eb158644"
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      roles:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public
+
+  grants:
+    image: postgres:16-alpine
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: pg
+      PGUSER: hsm_migrator
+      PGDATABASE: bamrak
+      PGPASSWORD: ${SERVICE_PASSWORD_64_MIG}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 <<'SQL'
+        REVOKE ALL ON TABLE public._prisma_migrations FROM hsm_api;
+        REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM hsm_api, PUBLIC;
+        SQL
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${SERVICE_PASSWORD_64_REDIS}
+    command: ["sh", "-ec", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction']
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: "100"
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runner
+      args:
+        SOURCE_SHA: "729c558b5e0db620657f224ee3180f96eb158644"
+    restart: unless-stopped
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      PORT: "4000"
+      NODE_ENV: production
+      APP_ENV: staging
+      FRONTEND_URL: https://bamrak.com
+      PUBLIC_API_URL: https://api.bamrak.com
+      CORS_ORIGINS: https://bamrak.com,https://localhost,capacitor://localhost
+      COOKIE_DOMAIN: .bamrak.com
+      COOKIE_SECURE: "true"
+      COOKIE_SAMESITE: lax
+      DATABASE_URL: postgresql://hsm_api:${SERVICE_PASSWORD_64_APIROLE}@pg:5432/bamrak?schema=public&connection_limit=5
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_64_REDIS}
+      JWT_ACCESS_SECRET: ${SERVICE_PASSWORD_64_JWT}
+      MEDIA_SIGNING_SECRET: ${SERVICE_PASSWORD_64_MEDIA}
+      MAIL_INTENT_ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_MAIL}
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "true"
+      REALTIME_SOCKET_IO: "true"
+      STORAGE_DRIVER: local
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_DISPATCHER_ENABLED: "true"
+      OUTBOX_WORKER_ENABLED: "true"
+    volumes:
+      - media:/var/lib/hsm/media
+      - restricted:/var/lib/hsm/restricted
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+volumes:
+  pgdata: {}
+  redisdata: {}
+  media: {}
+  restricted: {}
