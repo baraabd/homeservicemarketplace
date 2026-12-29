@@ -131,6 +131,8 @@ services:
       PUBLIC_API_URL: https://api.bamrak.com
       CORS_ORIGINS: https://bamrak.com,https://localhost,capacitor://localhost
       COOKIE_DOMAIN: .bamrak.com
+      # Exactly one trusted proxy (Coolify). The API has no published host port.
+      TRUST_PROXY_HOPS: "1"
       COOKIE_SECURE: "true"
       COOKIE_SAMESITE: lax
       DATABASE_URL: postgresql://hsm_api:${SERVICE_PASSWORD_64_APIROLE}@pg:5432/bamrak?schema=public&connection_limit=5
