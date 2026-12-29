@@ -163,6 +163,7 @@ services:
       dockerfile: apps/api/Dockerfile
       target: runner
       args:
+        BAMRAK_MEDIA_UID: "100"
         SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
     restart: unless-stopped
     depends_on:
@@ -194,6 +195,12 @@ services:
       MEDIA_SIGNING_SECRET: ${SERVICE_PASSWORD_64_MEDIA}
       MAIL_INTENT_ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_MAIL}
       AUTH_REQUIRE_EMAIL_VERIFICATION: "true"
+      WHATSAPP_PROVIDER: "${WHATSAPP_PROVIDER:-greenapi}"
+      GREEN_API_URL: "${GREEN_API_URL:-}"
+      GREEN_API_ID_INSTANCE: "${GREEN_API_ID_INSTANCE:-}"
+      GREEN_API_TOKEN: "${GREEN_API_TOKEN:-}"
+      GREEN_API_AUTH_TEMPLATE_ID: "${GREEN_API_AUTH_TEMPLATE_ID:-}"
+      WHATSAPP_REQUEST_TIMEOUT_MS: "${WHATSAPP_REQUEST_TIMEOUT_MS:-10000}"
       REALTIME_SOCKET_IO: "true"
       STORAGE_DRIVER: ${BAMRAK_STORAGE:-local}
       S3_ENDPOINT: "${BAMRAK_S3_ENDPOINT:-}"
@@ -327,6 +334,8 @@ services:
     build:
       context: .
       dockerfile: infra/bamrak/backup/Dockerfile
+      args:
+        BAMRAK_MEDIA_UID: "100"
     restart: unless-stopped
     depends_on:
       grants:

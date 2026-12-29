@@ -155,16 +155,25 @@ CMD ["node", "dist/deploy.js"]
 # ---------------------------------------------------------------------------
 FROM node:${NODE_VERSION} AS runner
 ARG SOURCE_SHA=unknown
+ARG BAMRAK_MEDIA_UID
 LABEL org.opencontainers.image.revision=${SOURCE_SHA}
 # R18-O3 — /health/live reports this revision (null unless a full Git SHA).
 ENV HSM_SOURCE_SHA=${SOURCE_SHA}     NODE_ENV=production \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
     NODE_OPTIONS="--enable-source-maps"
 WORKDIR /app
+# Reserve the existing Hetzner volume owner before apk allocates system IDs.
+# Other deployments keep the original allocation order.
+RUN if [ -n "$BAMRAK_MEDIA_UID" ]; then \
+      test "$BAMRAK_MEDIA_UID" = 100 && addgroup -S app && adduser -S -u "$BAMRAK_MEDIA_UID" -G app app; \
+    fi
 # openssl is a RUNTIME requirement of the Prisma query engine on Alpine.
 RUN apk add --no-cache 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'zlib>=1.3.2-r1' tini openssl \
-  && addgroup -S app \
-  && adduser -S -G app app
+  && if [ -z "$BAMRAK_MEDIA_UID" ]; then \
+       addgroup -S app && adduser -S -G app app; \
+     else \
+       test "$(id -u app)" = "$BAMRAK_MEDIA_UID"; \
+     fi
 
 # Remove the npm / corepack toolchain the base image bundles.
 #
