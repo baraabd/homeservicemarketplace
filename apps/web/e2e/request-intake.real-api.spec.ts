@@ -14,7 +14,7 @@ import { seedLanguage, expectNoHorizontalPageOverflow } from './fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import { api, newJar, otpFor, REAL_API, type Jar } from './real-api';
 import { serveVendoredAssets } from './prototype-assets';
-import { completeMediaStep } from './request-intake-helpers';
+import { chooseWorkType, completeMediaStep, openIntakeSection } from './request-intake-helpers';
 
 type Lang = 'en' | 'ar';
 const ROOT = '/v1/me/request-intakes';
@@ -22,7 +22,6 @@ const copy = {
   en: {
     service: 'Plumbing and sanitary installations',
     dialog: 'Post Job',
-    title: 'Describe your request',
     start: 'Start guided questions',
     resume: 'Resume draft',
     workType: 'What would you like done?',
@@ -41,7 +40,6 @@ const copy = {
   ar: {
     service: 'التمديدات الصحية',
     dialog: 'نشر طلب',
-    title: 'وصف طلبك',
     start: 'ابدأ الأسئلة الموجهة',
     resume: 'استكمال المسودة',
     workType: 'ما العمل المطلوب؟',
@@ -146,7 +144,8 @@ async function start(
   lang: Lang,
   workType: 'repair' | 'inspect' = 'repair',
 ): Promise<IntakeSessionView> {
-  await page.getByLabel(copy[lang].workType, { exact: true }).selectOption(workType);
+  await chooseWorkType(page, workType);
+  await openIntakeSection(page, 'intake-notes');
   await page
     .locator('#intake-description')
     .fill(
@@ -235,7 +234,8 @@ async function responsiveEvidence(page: Page, lang: Lang, info: TestInfo) {
   const panel = page.getByTestId('request-intake');
   await expect(panel).toHaveAttribute('lang', lang);
   await expect(panel).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
-  await expect(panel.getByRole('heading', { name: copy[lang].title, exact: true })).toBeVisible();
+  await openIntakeSection(page, 'intake-options');
+  await expect(panel.getByText(copy[lang].workType, { exact: true })).toBeVisible();
   const questions = panel.getByTestId('intake-questions');
   for (const width of [320, 390, 430, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -264,7 +264,7 @@ async function responsiveEvidence(page: Page, lang: Lang, info: TestInfo) {
   await page.locator('#intake-description').scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath(`intake-${lang}-zoom200-equivalent.png`) });
   await page.setViewportSize({ width: 390, height: 844 });
-  const workType = page.getByLabel(copy[lang].workType, { exact: true });
+  const workType = page.locator('#intake-work-type').getByRole('radio', { checked: true });
   const description = page.locator('#intake-description');
   await workType.focus();
   await page.keyboard.press('Tab');
@@ -292,9 +292,13 @@ async function publish(
   draft: IntakeSessionView,
 ) {
   await page.getByRole('button', { name: copy[lang].review, exact: true }).click();
-  await expect(page.getByTestId('intake-review').getByRole('heading').first()).toBeInViewport();
-  await expect(page.getByTestId('intake-review')).toContainText(draft.review.summary[lang]);
+  const review = page.getByTestId('intake-review');
+  await expect(review.getByRole('heading').first()).toBeInViewport();
   await page.screenshot({ path: info.outputPath(`intake-${lang}-review.png`) });
+  await review.locator('summary').click();
+  const summary = review.locator('details p');
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveText(draft.review.summary[lang]);
   const reviewing = reply(page, `${ROOT}/${draft.id}/review`, 'POST');
   await page.getByRole('button', { name: copy[lang].confirm, exact: true }).click();
   const reviewResponse = await reviewing;
@@ -372,6 +376,7 @@ test('English intake resumes persisted answers, reports honest guided AI fallbac
   // Automatic assistance does not call an unconfigured provider, but the
   // explicit manual action remains available and returns the honest fallback.
   expect(draft.ai.reason).toBe('not_configured');
+  await openIntakeSection(page, 'intake-options');
   const manualAssistance = page.getByRole('button', { name: copy.en.assist, exact: true });
   await expect(manualAssistance).toBeEnabled();
   const assisting = reply(page, `${ROOT}/${draft.id}/assist`, 'POST');
@@ -445,6 +450,8 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
   const restoring = reply(other, `${ROOT}/${draft.id}`, 'GET');
   await other.getByRole('button', { name: copy.en.resume, exact: true }).click();
   expect((await restoring).status()).toBe(200);
+  await openIntakeSection(page, 'intake-options');
+  await openIntakeSection(other, 'intake-options');
   const editing = reply(page, `${ROOT}/${draft.id}`, 'PATCH');
   await page.locator('#intake-description').fill('Updated observation from the first browser tab.');
   const updated = await editing;
@@ -467,6 +474,7 @@ test('a stale tab preserves unsaved text and a real danger answer blocks publica
     .getByRole('button', { name: 'Load latest version (replaces unsaved edits)', exact: true })
     .click();
   expect((await reloading).status()).toBe(200);
+  await openIntakeSection(other, 'intake-options');
   await expect(other.locator('#intake-description')).toHaveValue(draft.description);
   let requestCreations = 0;
   other.on('request', (pending) => {
@@ -554,7 +562,8 @@ test('all services are available and a mixed electrical request keeps its detail
     expect(seen.has(specialty.labelAr), specialty.slug).toBe(true);
   await pages.getByRole('button', { name: 'صفحة ' + electricalPage, exact: true }).click();
   await grid.getByRole('button', { name: 'الكهرباء', exact: true }).click();
-  await page.getByLabel(copy.ar.workType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
+  await openIntakeSection(page, 'intake-notes');
   await expect(
     page.getByLabel('ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟', { exact: true }),
   ).toBeVisible();
@@ -620,7 +629,7 @@ test('all services are available and a mixed electrical request keeps its detail
   current = (await (await adding).json()) as IntakeSessionView;
   const secondId = current.workItems![1]!.id;
   const changing = reply(page, `${ROOT}/${current.id}`, 'PATCH');
-  await page.getByLabel(copy.ar.workType, { exact: true }).selectOption('install');
+  await chooseWorkType(page, 'install');
   current = (await (await changing).json()) as IntakeSessionView;
   await expect(page.locator('fieldset[data-question-id="asset"]')).toContainText(
     'ما الذي تريد تركيبه؟',
@@ -666,6 +675,7 @@ test('all services are available and a mixed electrical request keeps its detail
   await page.getByRole('button', { name: copy.ar.resume, exact: true }).click();
   const restored = (await (await restoring).json()) as IntakeSessionView;
   expect(restored.workItems).toEqual(current.workItems);
+  await openIntakeSection(page, 'intake-options');
   await expect(page.getByTestId('intake-item-1')).toContainText('إصلاح');
   await expect(page.getByTestId('intake-item-2')).toContainText('تركيب');
   const imageFixture = (red: number) => {
