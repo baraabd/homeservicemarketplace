@@ -12,6 +12,8 @@ import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
 import { changedFields } from './audit';
+import * as walletImages from './shamcash-wallet';
+import { bamrakWallet } from './shamcash-preset';
 import { PlanCheckoutShamCashScreen } from './PlanCheckoutShamCashScreen';
 import type { Payments, Proof } from './annual-plans.api';
 
@@ -198,6 +200,75 @@ describe('Annual plan management', () => {
     await screen.findByText(/Details changed/);
     expect(screen.getByLabelText('Radius in km')).toHaveValue(5);
   });
+  it('offers the current admin wallet only after its QR loads and handles clipboard denial', async () => {
+    const code = 'a1'.repeat(16);
+    mock.onGet(admin).reply(200, {
+      plans,
+      shamCash: { ...shamCash, recipientLabel: code },
+      history: [],
+    });
+    vi.spyOn(walletImages, 'readWalletCode').mockResolvedValue(code);
+    mount(true);
+    await screen.findByRole('button', { name: 'Edit Gold' });
+    fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    expect(await screen.findByText(code)).toHaveAttribute('dir', 'ltr');
+    const copy = screen.getByRole('button', { name: 'Copy code' });
+    expect(copy).toHaveAttribute('type', 'button');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
+    fireEvent.click(copy);
+    await screen.findByText(/Select the code above/);
+    expect(write).toHaveBeenCalledWith(code);
+    expect(screen.queryByText('Code copied')).toBeNull();
+    fireEvent.error(screen.getByAltText('ShamCash transfer QR code'));
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Recipient name or account number'), {
+      target: { value: 'Other merchant' },
+    });
+    expect(screen.getByLabelText('Or HTTPS URL for the QR image')).toHaveValue('');
+    expect(mock.history.put).toHaveLength(0);
+  });
+
+  it('stages the preset without publishing or enabling transfers until the admin approves', async () => {
+    const currentGateway = { ...shamCash, enabled: false };
+    mock.onGet(admin).reply(200, { plans, shamCash: currentGateway, history: [] });
+    mock.onPut(admin + '/shamcash').reply(200, { ...currentGateway, ...bamrakWallet, version: 6 });
+    vi.spyOn(walletImages, 'readWalletCode').mockResolvedValue(bamrakWallet.recipientLabel);
+    mount(true);
+    await screen.findByRole('button', { name: 'Edit Gold' });
+    fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
+    const preview = screen.getByRole('button', { name: 'Preview BAmrak QR' });
+    const recipient = screen.getByLabelText('Recipient name or account number');
+    expect(recipient).toHaveValue(shamCash.recipientLabel);
+    fireEvent.click(preview);
+    expect(recipient).toHaveValue(bamrakWallet.recipientLabel);
+    const qr = screen.getByAltText('ShamCash transfer QR code');
+    expect(qr).toHaveAttribute('src', bamrakWallet.qrImageUrl);
+    const confirm = screen.getByRole('checkbox', { name: /I verified the recipient/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.load(qr);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Reason for change'), {
+      target: { value: 'Reviewed receiver' },
+    });
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(mock.history.put).toHaveLength(0);
+    fireEvent.click(confirm);
+    expect(mock.history.put).toHaveLength(0);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await screen.findByText('Changes saved and new version recorded.');
+    expect(mock.history.put).toHaveLength(1);
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      config: { ...currentGateway, ...bamrakWallet },
+      reason: 'Reviewed receiver',
+    });
+  });
+
   it('validates QR rendering before publishing a versioned gateway', async () => {
     mock.onPut(admin + '/shamcash').reply(200, { ...shamCash, version: 6 });
     mount(true);
@@ -698,6 +769,43 @@ describe('Provider country payments', () => {
     fireEvent.click(check);
     expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
     expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('copies and shares only the ShamCash code and clears the actions on method change', async () => {
+    const code = '0123456789abcdef'.repeat(2);
+    vi.spyOn(walletImages, 'readWalletCode').mockResolvedValue(code);
+    offer('SY', [
+      { ...mobile, recipientLabel: code },
+      { ...shamCashMethod, recipientLabel: code },
+    ]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    const link = await screen.findByRole('link', { name: 'Share code via WhatsApp' });
+    expect(link).toHaveAttribute('href', 'https://wa.me/?text=' + code);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await screen.findByText('Code copied');
+    expect(write).toHaveBeenCalledWith(code);
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(screen.getByRole('radio', { name: /Syriatel Cash/ }));
+    fireEvent.load(screen.getByAltText('Syriatel Cash transfer QR code'));
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByText('Code copied')).toBeNull();
+  });
+
+  it('withholds the QR and actions if the image points to a different wallet', async () => {
+    offer('SY', [{ ...shamCashMethod, recipientLabel: 'ab'.repeat(16) }]);
+    vi.spyOn(walletImages, 'readWalletCode').mockResolvedValue('cd'.repeat(16));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    await screen.findByText(/Unable to verify that the QR matches/);
+    expect(screen.queryByAltText('ShamCash transfer QR code')).toBeNull();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
   });
 
   it('preselects the official ShamCash QR even when the catalog lists another method first', async () => {

@@ -6,11 +6,14 @@ import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } 
 // concurrent review invariants belong to the separate API integration suite.
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0c0AAAAASUVORK5CYII=';
+// Synthetic 25-module QR for the wallet fixture, distinct from the receipt image.
+const walletImage =
+  'iVBORw0KGgoAAAANSUhEUgAAAQgAAAEIAQMAAACZOPi8AAAABlBMVEX///83SXFyX5WNAAAE7klEQVR4AWNgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGAYWSoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYRpYKBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGhpGlgoGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFkqWBgYGBg+P////////8zMPxn+M/A8J+BgeH/////////z8DAwDCyVDAwMDAw/GdgYGBg+M/w//9/BgYGhv8MDP8ZGBgYGP4zMDAwjCwVDAwMDAz/Gf7//8/wn4HhP8P//wz//zMw/Gf4//8/w38GBgaGkaWCgYGBgeE/w////xn+M/xn+M/w/z/D//8M/xn+///P8J+BgYFhZKlgYGBgYPjP8P//f4b/DAz/Gf4zMPxnYGD4z/D//3+G/wwMDAwjSwUDAwMDw38GBgYGhv8M////Z/j/n+E/A8N/BgYGBob/DAwMDCNLBQMDAwPD/////////5/hP8N/hv8M/xn+M/z/////////GRgYGEaWCgYGBgYGBgYGBgYGBgaG/////2dgYPjPwMDAwMDAwMDAwMAwslQwMDAwMPz/////f4b///8z/Gf4/5/hP8N/hv8M/xn+MzAwMDCMLBUMDAwMDP///2dgYGD4z/Cf4T8Dw3+G//8ZGBj+M/xnYGBgYBhZKhgYGBgYGP4z/Gf4/5/hP8N/Bob/DP//MzAwMPz/z/CfgYGBYWSpYGBgYGD4//8/w///DP8Z/jMw/Gf4//////8M//8z/P/PwMDAMLJUMDAwMDD8/8/w/////////2dg+P+f4T/D/////zP8Z/jPwMDAMLJUMDAwMDD8/8/w/z8Dw38GBob/DAz/Gf4zMDAw/Gf4z8DAwMAwslQwMDAwMPxnYGBg+P///38GBgYGhv//GRj+///P8J/hPwMDA8PIUsHAwMDA8J/h////DAwM////Z/jPwPD//////xn+MzD8Z2BgYBhZKhgYGBgY/jP8Z/jP8P//f4b//xn+M/z///////8M/xn+MzAwMIwsFQwMDAwMDAwMDAwMDAz//zP8/8/w//9/BgaG/wwM/xkYGBgYRpYKBgYGBob/////////P8P//wwM/xn+M/xn+M/w/z8Dw38GBgaGkaWCgYGBgeE/AwMDA8N/Bob/DAz/Gf4z/GdgYPj/n4HhPwMDA8PIUsHAwMDA8J/h////DP8Z/v///5/hP8P////////P8J/hPwMDA8PIUsHAwMDA8J/h////DP8Z/jP8//+f4T/D//////9nYGBgYGBgYBhZKhgYGBgY/jP8//+f4T/DfwYGBob///8zMDAwMDAwMPxnYGBgGFkqGBgYGBj+MzAwMDD8Z/jPwPCfgYHh/3+G/wz//zMw/GdgYGAYWSoYGBgYGP7/////////DP8Z/jMw/GdgYGBg+M/A8P//fwYGBoaRpYKBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFhZKlgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgGFkqGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGEaWCgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBoaRpQIAKrdWNwd5MeEAAAAASUVORK5CYII=';
 const shamCash: ShamCashConfig = {
   enabled: true,
   version: 3,
-  recipientLabel: 'Test account',
-  qrImageUrl: 'data:image/png;base64,' + image,
+  recipientLabel: '0123456789abcdef'.repeat(2),
+  qrImageUrl: 'data:image/png;base64,' + walletImage,
   instructionsAr: 'تحقق من المستلم',
   instructionsEn: 'Verify recipient',
   sypPerUsd: 100,
@@ -160,6 +163,67 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   expect(update).toEqual({ plan: { ...silver, annualPriceUsd: 12.5 }, reason: 'تحديث السعر' });
 });
 
+test('Arabic Finance replaces the QR and shares only the new wallet code', async ({ page }) => {
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': financialsSummary,
+      '/admin/annual-plans/payments/count': { count: 0 },
+      '/admin/annual-plans/payments': { proofs: [] },
+      '/admin/annual-plans': { paymentMode: 'SANDBOX', plans, shamCash, methods: [], history: [] },
+    },
+  });
+  await page.goto('/admin/financials');
+  await page.getByRole('button', { name: 'وسائل الدفع', exact: true }).click();
+  await page.getByRole('button', { name: 'تعديل شام كاش' }).click();
+  const wallet = page.getByLabel('اسم أو رقم حساب المستلم');
+  const code = 'abcdef01'.repeat(4);
+  await wallet.fill(code);
+  const generate = page.getByRole('button', { name: 'إنشاء الرمز من كود المحفظة' });
+  const share = page.getByRole('link', { name: 'مشاركة الكود عبر واتساب' });
+  await expect(share).toHaveCount(0);
+  await generate.click();
+  await expect(share).toHaveAttribute('href', 'https://wa.me/?text=' + code);
+  const qr = page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' });
+  await expect(qr).toHaveAttribute('src', /^data:image\/png;base64,/);
+  expect(await qr.getAttribute('src')).not.toBe(shamCash.qrImageUrl);
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByLabel('استيراد كود المحفظة من صورة').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(walletImage, 'base64'),
+  });
+  await expect(wallet).toHaveValue(shamCash.recipientLabel);
+  await expect(qr).toHaveCount(0);
+  await expect(share).toHaveCount(0);
+  await expect(generate).toBeVisible();
+
+  // Exercise the shipped pixels with the real in-browser QR reader, without a live transfer.
+  const updates: ShamCashConfig[] = [];
+  await page.route('**/v1/admin/annual-plans/shamcash', async (route) => {
+    const { config } = route.request().postDataJSON() as { config: ShamCashConfig };
+    updates.push(config);
+    await route.fulfill({ json: { ...config, version: config.version + 1 } });
+  });
+  const receiver = '8c1998911c6f88f31bfc619dc26f246a';
+  await page.getByRole('button', { name: 'معاينة رمز بأمرك' }).click();
+  await expect(wallet).toHaveValue(receiver);
+  await expect(share).toHaveAttribute('href', 'https://wa.me/?text=' + receiver);
+  await expect(qr).toBeVisible();
+  const picture = await qr.getAttribute('src');
+  await page.getByLabel('سبب التعديل').fill('اختبار اعتماد المحفظة');
+  const save = page.getByRole('button', { name: 'حفظ التغييرات' });
+  await expect(save).toBeDisabled();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('checkbox', { name: /تحقّقت من حساب المستلم/ }).check();
+  await expect(save).toBeEnabled();
+  expect(updates).toHaveLength(0);
+  await save.click();
+  await expect(page.getByText('تم حفظ التغييرات وتسجيل الإصدار الجديد.')).toBeVisible();
+  expect(updates).toEqual([{ ...shamCash, recipientLabel: receiver, qrImageUrl: picture }]);
+});
+
 test('Arabic comparison distinguishes the current Silver plan in both themes', async ({ page }) => {
   await seedLanguage(page, 'ar');
   await stubApi(page, {
@@ -256,6 +320,12 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   await expect(page.getByText(/استخدم إيصالًا تجريبيًا/)).toBeVisible();
   await expect(page.getByText('مراجعة يدوية للإيصال')).toBeVisible();
   await expect(page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'نسخ الكود' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'مشاركة الكود عبر واتساب' })).toHaveAttribute(
+    'href',
+    'https://wa.me/?text=' + shamCash.recipientLabel,
+  );
+  await expectNoHorizontalPageOverflow(page);
   await page.getByLabel('مرجع التحويل').fill(pendingShamCash.transactionRef);
   await page.getByLabel(/صورة الإيصال/).setInputFiles({
     name: 'proof.png',
