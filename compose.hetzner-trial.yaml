@@ -95,6 +95,7 @@ services:
       dockerfile: apps/api/Dockerfile
       target: migrator
       args:
+        BAMRAK_COMPACT_BUILD: "true"
         SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
     restart: "no"
     exclude_from_hc: true
@@ -161,6 +162,7 @@ services:
       dockerfile: apps/api/Dockerfile
       target: runner
       args:
+        BAMRAK_COMPACT_BUILD: "true"
         BAMRAK_MEDIA_UID: "100"
         SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
     restart: unless-stopped
@@ -190,6 +192,8 @@ services:
       JWT_ACCESS_SECRET: ${SERVICE_PASSWORD_64_JWT}
       MEDIA_SIGNING_SECRET: ${SERVICE_PASSWORD_64_MEDIA}
       MAIL_INTENT_ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_MAIL}
+      TRACKING_CONTACT_PEPPER: ${SERVICE_PASSWORD_64_TRACKINGCONTACT}
+      TRACKING_RECOVERY_KEY: ${SERVICE_PASSWORD_64_TRACKINGRECOVERY}
       AUTH_REQUIRE_EMAIL_VERIFICATION: "true"
       WHATSAPP_PROVIDER: "${WHATSAPP_PROVIDER:-greenapi}"
       GREEN_API_URL: "${GREEN_API_URL:-}"
