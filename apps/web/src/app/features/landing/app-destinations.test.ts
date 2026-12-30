@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { appEntry, storeListing } from './app-destinations';
+import { appEntry } from './app-entry';
+import { storeListing } from './app-destinations';
 import { createRequestEntryChannel } from './request-entry';
 import { matchServices } from '../../components/home/service-matches';
 

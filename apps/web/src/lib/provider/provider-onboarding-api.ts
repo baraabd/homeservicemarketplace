@@ -1,3 +1,4 @@
+import { progress, trackOnboardingFailure } from '../tracking/registration';
 import type {
   PatchOnboardingStepRequest,
   ProviderOnboardingDraftView,
@@ -38,11 +39,24 @@ export async function patchOnboardingStep(
   step: ProviderOnboardingStep,
   input: PatchOnboardingStepRequest,
 ): Promise<ProviderOnboardingDraftView> {
-  const { data } = await api.patch<ProviderOnboardingDraftView>(
-    `/v1/me/provider/onboarding/steps/${step}`,
-    input,
-    { headers: { 'X-Onboarding-Step': step } },
-  );
+  const milestone =
+    step === 'SPECIALTIES'
+      ? 'category_selected'
+      : step === 'LOCATION'
+        ? 'service_area_set'
+        : undefined;
+  const { data } = await api
+    .patch<ProviderOnboardingDraftView>(`/v1/me/provider/onboarding/steps/${step}`, input, {
+      headers: { 'X-Onboarding-Step': step },
+    })
+    .catch((error: unknown) => {
+      trackOnboardingFailure(
+        milestone ?? (step === 'IDENTITY' ? 'documents_uploaded' : 'service_area_set'),
+        error,
+      );
+      throw error;
+    });
+  if (milestone && data.completedSteps?.includes(step)) void progress('provider', milestone);
   return data;
 }
 
@@ -52,10 +66,12 @@ export async function patchOnboardingStep(
 export async function submitOnboarding(
   input: SubmitOnboardingRequest,
 ): Promise<ProviderOnboardingDraftView> {
-  const { data } = await api.post<ProviderOnboardingDraftView>(
-    '/v1/me/provider/onboarding/submit',
-    input,
-  );
+  const { data } = await api
+    .post<ProviderOnboardingDraftView>('/v1/me/provider/onboarding/submit', input)
+    .catch((error: unknown) => {
+      trackOnboardingFailure('service_area_set', error);
+      throw error;
+    });
   return data;
 }
 

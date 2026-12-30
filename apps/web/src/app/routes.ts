@@ -1,6 +1,6 @@
 import { nativeRuntime } from '../runtime/environment';
 import { createBrowserRouter, redirect } from 'react-router';
-import { appEntry } from './features/landing/app-destinations';
+import { appEntry } from './features/landing/app-entry';
 import { Root } from './Root';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
@@ -165,10 +165,20 @@ export const router = createBrowserRouter([
     Component: Root,
     children: [
       installedEntry
-        ? { index: true, loader: () => redirect(installedEntry) }
+        ? {
+            index: true,
+            loader: ({ request }) => redirect(installedEntry + new URL(request.url).search),
+          }
         : { index: true, Component: AppSelector },
 
       // ── Public ──────────────────────────────────────────────────────
+      {
+        path: 'r/:surface?/:slug',
+        loader: async ({ request, params }) => {
+          const { smartDestination } = await import('../lib/tracking/resolve');
+          return redirect(await smartDestination(params.slug, params.surface, request));
+        },
+      },
       {
         path: 'open',
         loader: async ({ request }) => {

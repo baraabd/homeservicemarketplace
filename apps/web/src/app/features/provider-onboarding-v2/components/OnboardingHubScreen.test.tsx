@@ -115,6 +115,22 @@ function renderHub(lang: 'en' | 'ar' = 'en') {
 const at = () => screen.getByTestId('location').textContent;
 
 describe('OnboardingHubScreen — the task list', () => {
+  it.each([
+    ['ar', 'تحتاج مساعدة في التسجيل؟'],
+    ['en', 'Need help registering?'],
+  ] as const)(
+    'keeps assistance beside the exit control outside the scrolling form (%s)',
+    async (lang, name) => {
+      mock.onGet(HUB_URL).reply(200, hub());
+      renderHub(lang);
+      await screen.findByTestId('hub-task-list');
+      const header = within(screen.getByRole('banner'));
+      expect(header.getByRole('button', { name })).toBeVisible();
+      expect(header.getByTestId('onboarding-v2-close')).toBeVisible();
+      expect(within(screen.getByRole('main')).queryByRole('button', { name })).toBeNull();
+    },
+  );
+
   it('renders one row per server task, and nothing else', async () => {
     mock.onGet(HUB_URL).reply(200, hub());
     renderHub();

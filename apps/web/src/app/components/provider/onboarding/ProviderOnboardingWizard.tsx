@@ -1,3 +1,4 @@
+import { ProviderAssistance } from '../../../features/tracking/ProviderAssistance';
 import { locate as requestLocation, supportsLocation } from '@/runtime/location';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -151,6 +152,25 @@ export function ProviderOnboardingWizard() {
   return (
     <WizardShell title={copy.wizardTitle} percent={view.percentComplete}>
       <StepRail view={view} active={activeStep} onSelect={setStep} />
+      <ProviderAssistance
+        authenticated
+        number={index + 1}
+        stage={
+          (
+            {
+              PROVIDER_TYPE: 'account',
+              IDENTITY: 'basics',
+              LOCATION: 'area',
+              SPECIALTIES: 'services',
+              EXPERIENCE: 'experience',
+              AVAILABILITY: 'hours',
+              PROFILE: 'profile',
+              CONSENT: 'terms',
+              REVIEW: 'review',
+            } as const
+          )[activeStep]
+        }
+      />
       <StepBody key={activeStep} view={view} step={activeStep} index={index} onGo={setStep} />
     </WizardShell>
   );

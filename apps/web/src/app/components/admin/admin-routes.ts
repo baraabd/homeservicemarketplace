@@ -11,6 +11,7 @@ export const ADMIN_SECTIONS = [
   'disputes',
   'support',
   'technical-errors',
+  'tracking',
   'realtime',
   'settings',
   'audit',

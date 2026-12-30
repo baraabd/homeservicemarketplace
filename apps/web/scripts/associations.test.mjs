@@ -33,11 +33,11 @@ test('the verified release covers both app identities and Play signing key rotat
   assert.deepEqual(files[apple].applinks.details, [
     {
       appID: 'A123456789.com.bamrak.client',
-      paths: ['/home/bookings/*', '/home/messages/*', '/home/requests/*'],
+      paths: ['/home/bookings/*', '/home/messages/*', '/home/requests/*', '/r/customer/*'],
     },
     {
       appID: 'A123456789.com.bamrak.professional',
-      paths: ['/provider/bookings/*', '/provider/messages/*', '/provider/bids/*'],
+      paths: ['/provider/bookings/*', '/provider/messages/*', '/provider/bids/*', '/r/provider/*'],
     },
   ]);
   assert.deepEqual(

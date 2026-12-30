@@ -1,0 +1,163 @@
+/** UTC calendar dates, both endpoints inclusive. Omit a filter for "all". */
+export interface TrackingAdminQuery {
+  from?: string;
+  to?: string;
+  role?: 'customer' | 'provider' | 'visitor';
+  platform?: 'web' | 'ios' | 'android';
+  source?: string;
+  campaign?: string;
+  linkId?: string;
+  compare?: 'true' | 'false';
+  search?: string;
+  eventName?: string;
+  category?: string;
+  status?: 'stalled' | 'error' | 'help_requested' | TrackingLeadStatus;
+  step?: string;
+  reason?: string;
+  cursor?: string;
+  limit?: number;
+}
+
+export const TRACKING_KPIS = [
+  'visits',
+  'linkOpens',
+  'fullSiteBrowsers',
+  'installs',
+  'customerSignups',
+  'providerSignups',
+  'abandoned',
+  'stalledProviders',
+] as const;
+export type TrackingKpi = (typeof TRACKING_KPIS)[number];
+
+export interface TrackingMetric {
+  value: number;
+  previous: number | null;
+  deltaPercent: number | null;
+  series: number[];
+}
+
+export interface TrackingOverview {
+  canManage: boolean;
+  metrics: Record<TrackingKpi, TrackingMetric>;
+  uniqueVisitors: number;
+  fullSitePercent: number;
+  customerInstalls: number;
+  providerInstalls: number;
+  customerAbandoned: number;
+  providerAbandoned: number;
+}
+
+export interface TrackingFunnelStep {
+  step: string;
+  count: number;
+  conversionPercent: number | null;
+  dropOffPercent: number | null;
+  medianSeconds: number | null;
+  averageSeconds: number | null;
+}
+export interface TrackingFunnels {
+  customer: TrackingFunnelStep[];
+  provider: TrackingFunnelStep[];
+}
+
+export interface TrackingList<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+export interface TrackingEventItem {
+  id: string;
+  sessionId: string | null;
+  userId: string | null;
+  leadId: string | null;
+  linkId: string | null;
+  role: string;
+  platform: string;
+  eventName: string;
+  eventCategory: string;
+  occurredAt: string;
+  pagePath: string | null;
+  stepName: string | null;
+  source: string | null;
+  campaign: string | null;
+  properties: Record<string, string | number | boolean>;
+}
+
+export type TrackingLeadStatus = 'in_progress' | 'abandoned' | 'needs_help' | 'completed';
+export interface TrackingLead {
+  id: string;
+  sessionId: string;
+  userId: string | null;
+  role: string;
+  contactMasked: string;
+  status: string;
+  lastCompletedStep: string | null;
+  currentStep: string | null;
+  hasTechnicalError: boolean;
+  errorCount: number;
+  lastErrorSummary: string | null;
+  frictionReason: string | null;
+  helpRequested: boolean;
+  assignedAgentId: string | null;
+  startedAt: string;
+  lastActivityAt: string;
+}
+
+export interface TrackingLeadDetail extends TrackingLead {
+  adminNotes: string | null;
+  canRecover: boolean;
+  timeline: TrackingList<TrackingEventItem>;
+}
+
+/** PATCH /leads/:id. Only verified registration may mark a lead completed. */
+export interface TrackingLeadUpdate {
+  status?: Exclude<TrackingLeadStatus, 'completed'>;
+  assignedAgentId?: string | null;
+  adminNotes?: string;
+  requestRecovery?: boolean;
+}
+
+export interface TrackingLinkInput {
+  slug: string;
+  name: string;
+  channel: string;
+  campaign: string;
+  /** Same-site path starting with a single slash. */
+  destinationUrl: string;
+  appDeepLink?: string;
+}
+
+export interface TrackingLinkItem extends Omit<TrackingLinkInput, 'appDeepLink'> {
+  id: string;
+  appDeepLink: string | null;
+  isActive: boolean;
+  clicks: number;
+  visits: number;
+  fullSiteBrowsers: number;
+  installs: number;
+  signups: number;
+  conversionPercent: number | null;
+}
+
+export interface TrackingRules {
+  fullSiteMinPages: number;
+  fullSiteMinScrollPercent: number;
+  fullSiteMinScrollPages: number;
+  fullSiteMinSeconds: number;
+  requiredPageGroups: string[];
+  abandonedThresholdMinutes: number;
+  providerHesitationSeconds: number;
+}
+
+export interface TrackingSettings extends TrackingRules {
+  health: {
+    mmpConfigured: boolean;
+    recoveryConfigured: boolean;
+    conversionConfigured: boolean;
+    lastMmpAt: string | null;
+    pending: number;
+    deadLetters: number;
+  };
+  updatedAt: string;
+}

@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import {
   Activity,
   BriefcaseBusiness,
+  ChartNoAxesCombined,
   DollarSign,
   FileText,
   LayoutDashboard,
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
   { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
+  { id: 'tracking', icon: ChartNoAxesCombined, en: 'Visit analytics', ar: 'تحليلات الزيارات' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
   { id: 'realtime', icon: Radio, en: 'Monitoring dashboard', ar: 'لوحة المراقبة' },
   { id: 'settings', icon: Settings, en: 'Settings', ar: 'الإعدادات' },
@@ -77,7 +79,10 @@ export function AdminDashboard() {
     badge: true,
   });
   const showTechnicalStats = technicalAccess && !technicalStats.isError;
-  const navigationItems = NAV_ITEMS.filter((item) => item.id !== 'realtime' || technicalAccess);
+  const navigationItems = NAV_ITEMS.filter(
+    (item) =>
+      (item.id !== 'realtime' || technicalAccess) && (item.id !== 'tracking' || adminAccess),
+  );
   const active = navigationItems.find((item) => item.id === activeSection);
   const title =
     route.kind === 'provider'

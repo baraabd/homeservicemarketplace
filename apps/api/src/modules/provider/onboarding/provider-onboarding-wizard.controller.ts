@@ -4,6 +4,7 @@ import { RequireCapability } from '../guards/require-capability.decorator';
 import { ProviderCapabilityGuard } from '../guards/provider-capability.guard';
 import {
   Body,
+  Headers,
   Controller,
   Get,
   HttpCode,
@@ -232,8 +233,9 @@ export class ProviderOnboardingWizardController {
   submit(
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: SubmitOnboardingDto,
+    @Headers('x-tracking-session') tracking?: string,
   ): Promise<ProviderOnboardingDraftView> {
-    return this.wizard.submit(user.id, body);
+    return this.wizard.submit(user.id, body, tracking);
   }
 
   /**

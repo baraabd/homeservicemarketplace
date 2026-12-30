@@ -1,3 +1,4 @@
+import { PrivacyChoices } from '../tracking/PrivacyChoices';
 import { BrandMark } from '../../components/BrandMark';
 import { ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router';
@@ -28,6 +29,9 @@ export function GuestHeader({ app }: { app: GuestApp }) {
             {t('login')}
           </Link>
         </div>
+      </div>
+      <div className="mx-auto flex max-w-3xl justify-end px-3 text-slate-700 dark:text-slate-100">
+        <PrivacyChoices />
       </div>
     </header>
   );

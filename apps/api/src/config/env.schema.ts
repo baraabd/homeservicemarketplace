@@ -22,6 +22,15 @@ const optionalProviderSetting = (schema: z.ZodString) =>
 
 const baseEnvSchema = z.object({
   ...pushFields,
+  TRACKING_CONTACT_PEPPER: optionalProviderSetting(z.string().min(32)),
+  TRACKING_RECOVERY_KEY: optionalProviderSetting(z.string().min(32)),
+  TRACKING_MMP_SECRET: optionalProviderSetting(z.string().min(32)),
+  TRACKING_WEBHOOK_SECRET: optionalProviderSetting(z.string().min(32)),
+  TRACKING_CONVERSION_URL: optionalProviderSetting(z.string().url().startsWith('https://')),
+  TRACKING_RECOVERY_URL: optionalProviderSetting(z.string().url().startsWith('https://')),
+  TRACKING_WORKER_ENABLED: trueish.default(true),
+  TRACKING_RETENTION_DAYS: z.coerce.number().int().min(7).max(365).default(90),
+  TRACKING_GEO_TRUSTED: trueish.default(false),
   // AI intake is optional. Missing credentials use the persisted guided flow.
   // Secrets remain server-only; neither key nor model is exposed in API views.
   SPECIALTY_AI_ENABLED: trueish.default(true),

@@ -1,3 +1,4 @@
+import { PrivacyChoices } from '../tracking/PrivacyChoices';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../../../lib/auth-provider';
 import { isTechnicalOnlySession } from '../../../lib/technical-access';
@@ -37,6 +38,7 @@ export default function PublicService() {
           <BrandMark />
           {ar ? 'جميع الخدمات' : 'All services'}
         </Link>
+        <PrivacyChoices />
         {catalog.isPending ? (
           <p role="status">{ar ? 'جارٍ التحميل…' : 'Loading…'}</p>
         ) : catalog.isError ? (

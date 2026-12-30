@@ -1,3 +1,4 @@
+import { ProviderAssistance } from '../../tracking/ProviderAssistance';
 import {
   DeferredStepsNotice,
   RetryDeferredDraft,
@@ -406,6 +407,29 @@ export function OnboardingTaskScreen() {
   return (
     <OnboardingShell
       title={chrome?.title ?? copy.title}
+      headerAction={
+        screenKey &&
+        screenKey !== 'submitted' && (
+          <ProviderAssistance
+            stage={screenKey}
+            number={
+              {
+                basics: 1,
+                services: 2,
+                experience: 2,
+                area: 3,
+                hours: 4,
+                profile: 5,
+                portfolio: 5,
+                review: 6,
+                terms: 6,
+              }[screenKey]
+            }
+            authenticated
+            compact
+          />
+        )
+      }
       subtitle={chrome?.subtitle}
       progress={progress}
       // A task screen steps BACK through a flow; it does not abandon one. The

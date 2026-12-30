@@ -17,6 +17,7 @@ const HOME: Record<SupportTicketExperience, string> = {
 export function SupportPage({ experience }: { experience: SupportTicketExperience }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const step = params.get('registrationStep');
   return (
     // The provider app is full width; keep the conversation at a readable
     // measure. Inside the customer app's phone frame the cap has no effect.
@@ -26,6 +27,9 @@ export function SupportPage({ experience }: { experience: SupportTicketExperienc
           key={`${experience}:${params.get('ticket') ?? 'inbox'}`}
           experience={experience}
           initialTicketId={params.get('ticket')}
+          registrationStep={
+            experience === 'provider' && step && /^[1-9]$/u.test(step) ? Number(step) : undefined
+          }
           onBack={() => navigate(HOME[experience])}
         />
       </div>

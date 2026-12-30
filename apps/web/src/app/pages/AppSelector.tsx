@@ -1,3 +1,4 @@
+import { PrivacyChoices } from '../features/tracking/PrivacyChoices';
 import { nativeRuntime } from '../../runtime/environment';
 import { useState } from 'react';
 import { BriefcaseBusiness, CircleUserRound, MapPin, Menu, X } from 'lucide-react';
@@ -95,6 +96,9 @@ export function AppSelector() {
         </div>
       </header>
       <main>
+        <div className="bm-wrap flex justify-end text-slate-700">
+          <PrivacyChoices />
+        </div>
         <ServiceDiscovery signedIn={!!user} loading={isLoading} blocked={blocked} />
         <AppAccess signedIn={!!user} />
         <div className="bm-wrap bm-section">
@@ -190,8 +194,8 @@ export function AppSelector() {
                     <div key={role} className="flex flex-wrap items-center gap-2">
                       <strong>{title}</strong>
                       {links.length ? (
-                        links.map(({ url, label }) => (
-                          <a key={url} className="market-badge" href={url}>
+                        links.map(({ url, label, onClick }) => (
+                          <a key={url} className="market-badge" href={url} onClick={onClick}>
                             {label}
                           </a>
                         ))

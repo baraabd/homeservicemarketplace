@@ -1,3 +1,4 @@
+import { sessionHeader } from './tracking/consent';
 import { isOffline } from '../runtime/connectivity';
 import { nativeRuntime } from '../runtime/environment';
 import {
@@ -81,6 +82,30 @@ export const api = axios.create({
     'X-Client-Kind': nativeRuntime ? 'mobile' : 'web',
   },
 });
+
+// The analytics collector is intentionally isolated from application sessions.
+// Unlike identify, ingestion must not spend cookies, attach technical headers,
+// extend sessions or recursively report its own delivery failures.
+export async function postTracking(
+  route: 'events/batch' | 'leads/progress' | 'leads/feedback' | 'withdraw',
+  payload: unknown,
+): Promise<number> {
+  try {
+    const response = await fetch(API_BASE_URL.replace(/\/$/u, '') + '/v1/tracking/' + route, {
+      method: 'POST',
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(3500),
+    });
+    return response.status;
+  } catch {
+    return 0;
+  }
+}
 
 // Background reports cannot start a login refresh or end a session.
 // An explicit recovery command, however, requires an authenticated receipt.
@@ -202,6 +227,17 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
       config.headers.set('X-CSRF-Token', csrf);
     }
   }
+  if (
+    config.baseURL === API_BASE_URL &&
+    /^\/v1\/(auth\/(?:register|login|verify-otp|resend-otp|verify-email)|(?:me\/)?provider\/|media\/)/u.test(
+      config.url ?? '',
+    ) &&
+    !['GET', 'HEAD', 'OPTIONS'].includes(method)
+  ) {
+    const header = sessionHeader();
+    if (header) config.headers.set('X-Tracking-Session', header);
+    else config.headers.delete('X-Tracking-Session');
+  }
   // Measure this transport attempt after any document gate or session retry.
   config._startedAt = performance.now();
   return config;
@@ -311,6 +347,7 @@ function gatewayStatus(response: AxiosError['response']): number | undefined {
 }
 
 function stripDeviceHeaders(config?: RetryableConfig) {
+  config?.headers.delete('X-Tracking-Session');
   if (!config?._nativeSession) return;
   config.headers.delete('Authorization');
   config.headers.delete('X-Refresh-Token');

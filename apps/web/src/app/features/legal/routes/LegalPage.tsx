@@ -1,3 +1,4 @@
+import { PrivacyChoices } from '../../tracking/PrivacyChoices';
 import { lazy, useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
@@ -61,6 +62,7 @@ export function LegalPage() {
         className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10"
         style={{ overflowWrap: 'anywhere' }}
       >
+        {id === 'privacy' && <PrivacyChoices />}
         {deleting ? (
           <AsyncBoundary>
             <AccountDeletionPage />

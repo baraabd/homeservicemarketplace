@@ -3,12 +3,13 @@ import {
   type GuestFunnelStep,
   type GuestFunnelEvent,
 } from '@homeservicemarketplace/contracts';
+import { getChoice } from '../tracking/consent';
 import { API_BASE_URL } from '../api';
 
 /** Best-effort counts only. Avoid the authenticated client, cookies, navigation
  * paths, identifiers and retries. Analytics cannot delay a request or login. */
 export function trackGuestStep(step: GuestFunnelStep): void {
-  if (typeof navigator === 'undefined' || navigator.doNotTrack === '1') return;
+  if (!getChoice().analytics) return;
   if (GUEST_FUNNEL_STEPS.includes(step)) void send({ step });
 }
 

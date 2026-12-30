@@ -1,3 +1,4 @@
+import { verifiedRegistration } from '../../tracking/tracking.identity';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
 import { resolveWorkAreaCity } from '../../../shared/geo/work-area-city';
@@ -98,7 +99,10 @@ export class ProviderOnboardingService {
    * DRAFT → PENDING_REVIEW, atomically, only when the completeness policy
    * passes.
    */
-  async submitForReview(userId: string): Promise<SubmitProviderForReviewResponse> {
+  async submitForReview(
+    userId: string,
+    tracking?: string,
+  ): Promise<SubmitProviderForReviewResponse> {
     const result = await this.tx.run(async (trx) => {
       const { profile, emailVerified, contactVerified } = await this.load(userId, trx);
 
@@ -149,6 +153,7 @@ export class ProviderOnboardingService {
         );
       }
 
+      await verifiedRegistration(trx, tracking, userId, 'provider');
       await this.audit.record(
         {
           type: 'PROVIDER_ONBOARDING_SUBMITTED',

@@ -28,6 +28,7 @@ const TechnicalMonitor = lazy(() =>
     default: module.TechnicalMonitor,
   })),
 );
+const TrackingCenter = lazy(() => import('../../features/admin-tracking/TrackingCenter'));
 const RealtimeDashboard = lazy(() => import('../../features/technical-monitor/RealtimeDashboard'));
 const TechnicalAccounts = lazy(() =>
   import('../../features/technical-monitor/TechnicalAccounts').then((module) => ({
@@ -234,6 +235,12 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       );
     case 'technical-errors':
       return <AdminTechnicalContent />;
+    case 'tracking':
+      return (
+        <AsyncBoundary>
+          <TrackingCenter />
+        </AsyncBoundary>
+      );
     case 'realtime':
       return <AdminTechnicalContent realtime />;
     case 'settings':

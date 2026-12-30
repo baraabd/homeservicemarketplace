@@ -88,8 +88,14 @@ export function AppAccess({ signedIn }: { signedIn: boolean }) {
                 <div className="bm-stores">
                   <Smartphone size={17} aria-hidden />
                   {links.length
-                    ? links.map(({ url, label }) => (
-                        <a href={url} key={url} target="_blank" rel="noopener noreferrer">
+                    ? links.map(({ url, label, onClick }) => (
+                        <a
+                          href={url}
+                          onClick={onClick}
+                          key={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
                           {label}
                         </a>
                       ))
