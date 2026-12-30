@@ -6,7 +6,11 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { seedLanguage } from './fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 import { serveVendoredAssets } from './prototype-assets';
 import {
   api,
@@ -182,7 +186,8 @@ test.describe('R07 request-to-provider lifecycle — real browsers, API and Post
       .getByRole('button', { name: 'Plumbing and sanitary installations', exact: true })
       .click();
     expect(seekerAssets.missing).toEqual([]);
-    await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+    await chooseWorkType(page, 'inspect');
+    await openIntakeSection(page, 'intake-notes');
     await page
       .locator('#intake-description')
       .fill('Please inspect the dripping kitchen tap before quoting repairs.');
