@@ -605,7 +605,9 @@ function hasAuthErrorCode(error: unknown, allowedCodes: ReadonlySet<string>): bo
 }
 
 function buildContext(req: Request): ClientContext {
+  const tracking = req.header('x-tracking-session');
   return {
+    ...(tracking ? { tracking } : {}),
     device: {
       ipAddress: req.ip ?? 'unknown',
       userAgent: req.header('user-agent') ?? 'unknown',

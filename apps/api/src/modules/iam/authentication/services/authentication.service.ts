@@ -1,3 +1,5 @@
+import { verifiedRegistration, stitch } from '../../../tracking/tracking.identity';
+import { fromHeader } from '../../../tracking/tracking.repository';
 import { enqueueMarketplaceEvent } from '../../../notifications/marketplace/events';
 import {
   BadRequestException,
@@ -69,6 +71,7 @@ export interface LoginInput extends ContactIdentityInput {
 }
 
 export interface ClientContext {
+  tracking?: string;
   device: DeviceMetadata;
   requestId: string | null;
 }
@@ -202,7 +205,7 @@ export class AuthenticationService {
               where: { id: user.id },
               data: { ...verifiedContactData(contact), status: 'ACTIVE' },
             });
-            await notifyCustomerActivation(trx, user);
+            await notifyCustomerActivation(trx, user, ctx.tracking);
             await this.audit.record(
               {
                 type: 'USER_REGISTERED',
@@ -300,7 +303,7 @@ export class AuthenticationService {
       });
       if (activated.count !== 1)
         throw new BadRequestException({ code: 'AUTH_INVALID_CREDENTIALS' });
-      await notifyCustomerActivation(trx, user);
+      await notifyCustomerActivation(trx, user, ctx.tracking);
       await this.audit.record(
         {
           type: 'EMAIL_VERIFIED',
@@ -625,7 +628,7 @@ export class AuthenticationService {
         });
         if (activated.count !== 1)
           throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
-        await notifyCustomerActivation(trx, user);
+        await notifyCustomerActivation(trx, user, ctx.tracking);
         await this.audit.record(
           {
             type: contact.channel === 'whatsapp' ? 'PHONE_VERIFIED' : 'EMAIL_VERIFIED',
@@ -668,6 +671,10 @@ export class AuthenticationService {
         },
         trx,
       );
+      if (ctx.tracking && consumed.purpose === 'LOGIN_OTP') {
+        const session = await fromHeader(trx, ctx.tracking);
+        if (session) await stitch(trx, session, user.id);
+      }
       return { value: { user, roles, issued } };
     });
     // A negative OTP verdict committed its attempt counter on this connection.
@@ -1352,8 +1359,9 @@ export class AuthenticationService {
 }
 
 // Existing users can verify a second contact. Only first activation is a signup.
-async function notifyCustomerActivation(tx: PrismaTx, original: User) {
+async function notifyCustomerActivation(tx: PrismaTx, original: User, tracking?: string) {
   if (original.status === 'PENDING_VERIFICATION') {
+    await verifiedRegistration(tx, tracking, original.id, 'customer');
     await enqueueMarketplaceEvent(tx, {
       event: 'registered',
       userId: original.id,

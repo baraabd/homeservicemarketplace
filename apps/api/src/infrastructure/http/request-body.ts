@@ -5,8 +5,16 @@ import { HttpException } from '@nestjs/common';
 // Raw signed uploads/feedback must retain their exact bytes before JSON parsing.
 export function buildRequestBodyParser(): express.Router {
   const router = express.Router();
+  // Accept the public /api prefix also on direct API hosts. Rewrite before
+  // raw verification so aliases share exactly the same guards and throttles.
+  router.use((req, _res, next) => {
+    if (/^\/api\/v1\/(?:admin\/)?tracking(?:\/|\?|$)/.test(req.url)) {
+      req.url = req.url.slice('/api'.length);
+    }
+    next();
+  });
   router.post(
-    '/v1/money/webhooks/stripe',
+    ['/v1/money/webhooks/stripe', '/v1/tracking/webhooks/mmp'],
     express.raw({ type: 'application/json', limit: 65_536, inflate: false }),
   );
   router.use('/v1/mail/feedback', express.raw({ type: '*/*', limit: '256kb' }));

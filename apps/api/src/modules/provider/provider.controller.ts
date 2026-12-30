@@ -3,6 +3,7 @@ import { ProviderCapabilityGuard } from './guards/provider-capability.guard';
 import { RequireCapability } from './guards/require-capability.decorator';
 import {
   Body,
+  Headers,
   Controller,
   Get,
   HttpCode,
@@ -97,8 +98,9 @@ export class ProviderController {
   submitForReview(
     @CurrentUser() user: AuthenticatedUser,
     @Body() _body: SubmitProviderForReviewDto,
+    @Headers('x-tracking-session') tracking?: string,
   ): Promise<SubmitProviderForReviewResponse> {
-    return this.onboarding.submitForReview(user.id);
+    return this.onboarding.submitForReview(user.id, tracking);
   }
 
   // Phase 4 — PENDING_REVIEW → DRAFT. The counterpart to the edit lock: a

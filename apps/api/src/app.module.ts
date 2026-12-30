@@ -1,3 +1,4 @@
+import { TrackingModule } from './modules/tracking/tracking.module';
 import { SubscriptionActivatedHandler } from './modules/notifications/subscription-activated.handler';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -180,6 +181,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     // R13 — durable, authenticated help/support tickets.
     SupportModule,
     TechnicalMonitorModule,
+    TrackingModule,
     DisputesModule,
     NotificationsModule,
     ConversationsModule,

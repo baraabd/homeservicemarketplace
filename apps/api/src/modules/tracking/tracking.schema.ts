@@ -16,7 +16,7 @@ const path = z
   .string()
   .max(120)
   .regex(/^\/(?:[A-Za-z_-]+(?:\/[A-Za-z_-]+)*)?$/);
-export const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,63}$/);
+export const slug = z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/);
 const label = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z_0-9-]{0,39}$/)
@@ -71,8 +71,18 @@ export const sessionSchema = credentials.extend({
 });
 const step = z.enum([...TRACKING_CUSTOMER_STEPS, ...TRACKING_PROVIDER_STEPS]);
 const page = { page_view_id: uuid, path };
-const signal = z.discriminatedUnion('event_name', [
+const CLOCK_WINDOW_MS = 5 * 60_000;
+const envelope = {
+  event_id: uuid,
+  idempotency_key: uuid,
+  schema_version: z.literal('1.0.0'),
+  occurred_at: z.iso
+    .datetime()
+    .refine((value) => Math.abs(Date.parse(value) - Date.now()) <= CLOCK_WINDOW_MS),
+};
+const event = z.discriminatedUnion('event_name', [
   z.strictObject({
+    ...envelope,
     event_name: z.literal('page_view'),
     event_category: z.literal('visit'),
     properties: z.strictObject({
@@ -86,11 +96,13 @@ const signal = z.discriminatedUnion('event_name', [
     }),
   }),
   z.strictObject({
+    ...envelope,
     event_name: z.literal('scroll_depth'),
     event_category: z.literal('engagement'),
     properties: z.strictObject({ ...page, depth: z.literal(TRACKING_SCROLL) }),
   }),
   z.strictObject({
+    ...envelope,
     event_name: z.literal('engagement_heartbeat'),
     event_category: z.literal('engagement'),
     properties: z.strictObject({
@@ -99,11 +111,13 @@ const signal = z.discriminatedUnion('event_name', [
     }),
   }),
   z.strictObject({
+    ...envelope,
     event_name: z.literal('link_opened'),
     event_category: z.literal('link'),
     properties: z.strictObject({ link_slug: slug }),
   }),
   z.strictObject({
+    ...envelope,
     event_name: z.literal('registration_error'),
     event_category: z.literal('error'),
     properties: z.strictObject({
@@ -117,6 +131,7 @@ const signal = z.discriminatedUnion('event_name', [
     }),
   }),
   z.strictObject({
+    ...envelope,
     event_name: z.literal('ux_friction_detected'),
     event_category: z.literal('friction'),
     properties: z.strictObject({
@@ -126,19 +141,6 @@ const signal = z.discriminatedUnion('event_name', [
     }),
   }),
 ]);
-const CLOCK_WINDOW_MS = 5 * 60_000;
-const envelope = {
-  event_id: uuid,
-  idempotency_key: uuid,
-  schema_version: z.literal('1.0.0'),
-  occurred_at: z.iso
-    .datetime()
-    .refine((value) => Math.abs(Date.parse(value) - Date.now()) <= CLOCK_WINDOW_MS),
-};
-const event = z.discriminatedUnion(
-  'event_name',
-  signal.options.map((item) => item.extend(envelope)),
-);
 export const batchSchema = sessionSchema.extend({
   events: z.array(event).min(1).max(TRACKING_BATCH_LIMIT),
 });

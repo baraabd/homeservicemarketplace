@@ -1,3 +1,4 @@
+import { verifiedRegistration } from '../../tracking/tracking.identity';
 import {
   deferredStepViews,
   remainingDeferredData,
@@ -391,6 +392,7 @@ export class ProviderOnboardingWizardService {
   async submit(
     userId: string,
     body: SubmitOnboardingRequest,
+    tracking?: string,
   ): Promise<ProviderOnboardingDraftView> {
     await this.tx.run(async (trx) => {
       // load() serializes admission with deferred drafts and ordinary step saves.
@@ -572,6 +574,7 @@ export class ProviderOnboardingWizardService {
       //   - the legacy `status` moved to PENDING_REVIEW so the existing admin
       //     queue still sees the application, and NOT to ACTIVE
 
+      await verifiedRegistration(trx, tracking, userId, 'provider');
       await this.audit.record(
         {
           type: 'PROVIDER_ONBOARDING_SUBMITTED',
