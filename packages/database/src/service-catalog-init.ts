@@ -20,9 +20,13 @@ const legacyLabels: Record<string, { labelEn: string; labelAr: string }> = {
   painting: { labelEn: 'Painting', labelAr: 'دهانات' },
 };
 
-async function initServiceCatalog(
+export async function initServiceCatalog(
   db: PrismaClient,
-  { apply = false, adoptFlat = false }: { apply?: boolean; adoptFlat?: boolean } = {},
+  {
+    apply = false,
+    adoptFlat = false,
+    onlyIfEmpty = false,
+  }: { apply?: boolean; adoptFlat?: boolean; onlyIfEmpty?: boolean } = {},
 ) {
   return db.$transaction(
     async (tx) => {
@@ -32,6 +36,11 @@ async function initServiceCatalog(
       if (apply) {
         await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
         await tx.$executeRaw`LOCK TABLE "ServiceCategory" IN SHARE ROW EXCLUSIVE MODE`;
+      }
+      // A deployment may bootstrap an empty catalog, never reconcile a live
+      // one. Check under the same lock as creation, including archived rows.
+      if (onlyIfEmpty && (await tx.serviceCategory.findFirst({ select: { id: true } }))) {
+        return { mode: 'preserve', blocked: false, plan: [] };
       }
       const rows = await tx.serviceCategory.findMany({
         select: {
@@ -132,7 +141,7 @@ async function initServiceCatalog(
             data: {
               type: updated ? 'ADMIN_CATEGORY_UPDATED' : 'ADMIN_CATEGORY_CREATED',
               metadata: {
-                actorSystem,
+                actorSystem: onlyIfEmpty ? 'deployment:bamrak-catalog-init' : actorSystem,
                 categoryId: row.id,
                 slug: row.slug,
                 parentId,

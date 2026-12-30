@@ -359,6 +359,8 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     loading: 'Loading your verification',
     loadFailed: 'We could not load your verification.',
     startFailed: 'We could not start verification. Try again.',
+    policyUnavailable:
+      'We could not determine which documents you need. No file was sent. Check your work area and contact support if this continues.',
     submitFailed: 'We could not send your documents for review. Your files are kept; try again.',
     profileRequired:
       'Complete the missing details in your application, then return here to send your documents for review.',
@@ -400,6 +402,8 @@ export const UI_COPY: Record<Lang, Record<string, string>> = {
     loading: 'جارٍ تحميل حالة التوثيق',
     loadFailed: 'تعذر تحميل حالة التوثيق.',
     startFailed: 'تعذر بدء التوثيق. أعد المحاولة.',
+    policyUnavailable:
+      'تعذّر تحديد مستندات التوثيق المطلوبة. لم نرسل أي ملف. راجع نطاق عملك وتواصل مع الدعم إذا استمرت المشكلة.',
     submitFailed: 'تعذر إرسال مستنداتك للمراجعة. ملفاتك محفوظة؛ أعد المحاولة.',
     profileRequired:
       'أكمل البيانات الناقصة في طلب الانضمام، ثم عد إلى هنا لإرسال مستنداتك للمراجعة.',

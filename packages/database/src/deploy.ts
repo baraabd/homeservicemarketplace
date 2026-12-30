@@ -3,6 +3,7 @@ import { resolve as resolvePath } from 'node:path';
 
 import { PrismaClient } from '../generated/prisma';
 import { initAccessReferences } from './access-reference-init';
+import { initializeOnboarding } from './onboarding-init';
 
 // One-shot migrator entry. A successful schema migration is necessary but not
 // sufficient for signup: Role/Permission reference rows must also exist before
@@ -46,7 +47,11 @@ async function main(): Promise<void> {
   try {
     const summary = await initAccessReferences(db, { apply: true });
     console.log(JSON.stringify({ step: 'application-access-references', ...summary }));
-    if (summary.blocked) process.exitCode = 1;
+    if (summary.blocked) {
+      process.exitCode = 1;
+      return;
+    }
+    await initializeOnboarding(db, process.env);
   } finally {
     await db.$disconnect();
   }
@@ -54,7 +59,9 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   main().catch(() => {
-    console.error('Database deployment failed. Review the migration/access-reference step.');
+    console.error(
+      'Database deployment failed. Review the migration, access and onboarding settings.',
+    );
     process.exitCode = 1;
   });
 }

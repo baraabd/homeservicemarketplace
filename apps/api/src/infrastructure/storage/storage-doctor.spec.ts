@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import fsPromises, { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-import { diagnoseStorage } from './storage-doctor';
+import { checkMountedUploadRoots, diagnoseStorage } from './storage-doctor';
 import { ensureLocalRootMarker } from './storage-root';
 
 describe('read-only local storage diagnosis', () => {
@@ -14,6 +14,24 @@ describe('read-only local storage diagnosis', () => {
   afterEach(async () => {
     jest.restoreAllMocks();
     await rm(directory, { force: true, recursive: true });
+  });
+
+  it('checks both fresh upload mounts and detects a denied or mislabelled volume without modifying it', async () => {
+    const roots = { public: join(directory, 'media'), restricted: join(directory, 'private') };
+    const check = () => checkMountedUploadRoots(roots, new AbortController().signal);
+    await mkdir(roots.public);
+    await expect(check()).rejects.toMatchObject({ code: 'ENOENT' });
+    await mkdir(roots.restricted);
+    await check();
+    expect(await readdir(roots.public)).toEqual([]);
+    expect(await readdir(roots.restricted)).toEqual([]);
+    jest
+      .spyOn(fsPromises, 'access')
+      .mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    await expect(check()).rejects.toMatchObject({ code: 'EACCES' });
+    await check();
+    await ensureLocalRootMarker(roots.restricted, 'public');
+    await expect(check()).rejects.toThrow('storage-root-namespace-mismatch');
   });
 
   it('recognizes portable roots and reports only their non-secret identities', async () => {

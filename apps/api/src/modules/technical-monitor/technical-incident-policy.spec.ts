@@ -129,6 +129,29 @@ describe('technical incident privacy and deferral policy', () => {
     expect(canDeferFromOccurrence('PORTFOLIO', failure, route, 'NETWORK_ERROR')).toBe(false);
   });
 
+  it.each([
+    ['/v1/me/provider/onboarding/markets', 'MARKET_REGISTRY_MISSING'],
+    ['/v1/me/provider/verification/case', 'NO_POLICY_IN_FORCE'],
+  ])(
+    'retains the onboarding diagnosis for %s only from trusted server events',
+    (route, diagnosticCode) => {
+      const event = { route, code: 'DEPENDENCY_UNAVAILABLE', statusCode: 503, diagnosticCode };
+      expect(sanitizeFailure({ ...event, source: 'SERVER' })).toMatchObject({
+        route,
+        application: 'PROVIDER',
+        diagnosticCode,
+      });
+      expect(sanitizeFailure({ ...event, source: 'FRONTEND' })?.diagnosticCode).toBeNull();
+      expect(
+        sanitizeFailure({
+          ...event,
+          source: 'SERVER',
+          diagnosticCode: diagnosticCode + '_private',
+        })?.diagnosticCode,
+      ).toBeNull();
+    },
+  );
+
   it('allows only known codes, steps, operations, trace identities and source-bound diagnostics', () => {
     const safe = sanitizeFailure({
       source: 'FRONTEND',

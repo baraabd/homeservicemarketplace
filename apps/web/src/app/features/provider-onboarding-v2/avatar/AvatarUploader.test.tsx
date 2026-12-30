@@ -153,6 +153,27 @@ describe('AvatarUploader — the happy path', () => {
 });
 
 describe('AvatarUploader — failures', () => {
+  it('discards a failed reservation locally and keeps the previous profile photo', async () => {
+    const imageUrl = 'https://cdn.test/avatars/ref/old.jpg';
+    const onDiscard = vi.fn();
+    presignAvatar.mockRejectedValueOnce({
+      response: { status: 503, data: { error: { message: 'private storage detail' } } },
+    });
+    renderUploader({ imageUrl, onDiscard }, 'ar');
+    pickFile();
+    expect(await screen.findByText(AVATAR_COPY.ar.failure.UPLOAD_UNAVAILABLE)).toBeInTheDocument();
+    expect(screen.queryByText('private storage detail')).toBeNull();
+    expect(screen.getByTestId('avatar-remove')).toHaveTextContent(AVATAR_COPY.ar.discard);
+    fireEvent.click(screen.getByTestId('avatar-remove'));
+    expect(screen.getByTestId('avatar-preview-image')).toHaveAttribute('src', imageUrl);
+    expect(screen.queryByTestId('avatar-retry')).toBeNull();
+    expect(onDiscard).toHaveBeenCalledOnce();
+    expect(presignAvatar).toHaveBeenCalledOnce();
+    expect(putAvatarBytes).not.toHaveBeenCalled();
+    expect(finalizeAvatar).not.toHaveBeenCalled();
+    expect(removeAvatar).not.toHaveBeenCalled();
+  });
+
   it('names the specific server refusal rather than a generic message', async () => {
     finalizeAvatar.mockRejectedValue({
       response: { data: { error: { details: { reason: 'NOT_AN_AVATAR_KEY' } } } },

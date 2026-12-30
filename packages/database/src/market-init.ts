@@ -1,15 +1,13 @@
-import { Prisma, prisma } from './index';
+import { Prisma, PrismaClient } from '../generated/prisma';
+import { marketPreset, SINGLE_ZONE_MARKETS } from './market-reference-data';
 
-// K02 — production-safe initialization of the Saudi launch market.
+// Production market initialization for the Saudi operator command and Bamrak deployment.
 //
 // The production seed deliberately skips the development market registry
 // (SY/SE/SA/CA, seed.ts upsertDevSupportedMarkets), so a fresh production
 // database has NO supported market and provider onboarding fails closed with
-// MARKET_REGISTRY_MISSING. This routine is the reviewed operator path that
-// writes exactly the approved launch registry:
-//
-//   SA, enabled, display key market.SA, timezone Asia/Riyadh (single zone,
-//   no DST), coarse bounding envelope (not a border — see supported-market.ts).
+// MARKET_REGISTRY_MISSING. The Saudi command writes SA only. The Bamrak
+// deployment accepts an explicit country list and can initialize once.
 //
 // Guarantees:
 //   • one transaction: the setting, its PlatformSettingHistory row and an
@@ -17,29 +15,15 @@ import { Prisma, prisma } from './index';
 //   • idempotent: an identical existing value changes nothing and writes no
 //     history/audit row;
 //   • never silently overwrites: a DIFFERENT existing registry is refused
-//     unless `replace` is set (then the previous value is preserved in
-//     history);
-//   • production requires ALLOW_PROD_MARKET_INIT=true;
-//   • the value is re-validated by the API's parseSupportedMarkets in
-//     apps/api/test/unit/k02-saudi-market.spec.ts, so it cannot drift from
-//     the registry the API accepts.
+//     unless the Saudi operator explicitly requests replacement;
+//   • the Saudi command requires ALLOW_PROD_MARKET_INIT=true in production;
+//   • tests validate the templates using the API's parseSupportedMarkets.
 //
 // Run: pnpm --filter @homeservicemarketplace/database market:init:ksa [--dry-run] [--replace]
 
 export const SUPPORTED_MARKETS_KEY = 'platform_supported_markets';
 
-export const SAUDI_LAUNCH_MARKET_REGISTRY = Object.freeze([
-  Object.freeze({
-    countryCode: 'SA',
-    enabled: true,
-    displayNameKey: 'market.SA',
-    defaultTimezone: 'Asia/Riyadh',
-    bounds: Object.freeze({ south: 16.3, west: 34.4, north: 32.2, east: 55.7 }),
-  }),
-]);
-
-const ACTOR_SYSTEM = 'operator-cli:market-init-ksa';
-const REASON = 'K02 Saudi launch market initialization (SA, Asia/Riyadh)';
+export const SAUDI_LAUNCH_MARKET_REGISTRY = Object.freeze([SINGLE_ZONE_MARKETS.SA]);
 
 export type MarketInitOutcome =
   | 'CREATED'
@@ -54,7 +38,7 @@ export interface MarketInitSummary {
   previousCountryCodes: string[] | null;
 }
 
-type TxCapable = Pick<typeof prisma, '$transaction'>;
+type TxCapable = Pick<PrismaClient, '$transaction'>;
 
 export function assertMarketInitAllowed(env: NodeJS.ProcessEnv = process.env): void {
   if (env.NODE_ENV === 'production' && env.ALLOW_PROD_MARKET_INIT !== 'true') {
@@ -62,10 +46,6 @@ export function assertMarketInitAllowed(env: NodeJS.ProcessEnv = process.env): v
       'Refusing to initialize the market registry in production without ALLOW_PROD_MARKET_INIT=true.',
     );
   }
-}
-
-function plain(value: unknown): unknown {
-  return JSON.parse(JSON.stringify(value));
 }
 
 function canonical(value: unknown): string {
@@ -95,36 +75,75 @@ export async function initSaudiLaunchMarket(
   client: TxCapable,
   options: { dryRun?: boolean; replace?: boolean } = {},
 ): Promise<MarketInitSummary> {
-  const target = plain(SAUDI_LAUNCH_MARKET_REGISTRY) as Prisma.InputJsonValue;
+  return writeMarketRegistry(client, SAUDI_LAUNCH_MARKET_REGISTRY, {
+    ...options,
+    actorSystem: 'operator-cli:market-init-ksa',
+    reason: 'K02 Saudi launch market initialization (SA, Asia/Riyadh)',
+  });
+}
+
+/** Only an explicitly selected list may initialize a missing registry. A
+ * deployment never replaces an administrator's market or timezone choices. */
+export async function initBamrakMarkets(
+  client: TxCapable,
+  codes: readonly string[],
+): Promise<MarketInitSummary> {
+  const countries = codes.map((code) => code.trim().toUpperCase());
+  if (!countries.length || new Set(countries).size !== countries.length) {
+    throw new Error('Specify a non-empty list of distinct onboarding markets.');
+  }
+  return writeMarketRegistry(client, countries.map(marketPreset), {
+    firstInstallOnly: true,
+    actorSystem: 'deployment:bamrak-market-init',
+    reason: 'Initialize approved Bamrak onboarding markets',
+  });
+}
+
+async function writeMarketRegistry(
+  client: TxCapable,
+  target: readonly ReturnType<typeof marketPreset>[],
+  options: {
+    actorSystem: string;
+    reason: string;
+    firstInstallOnly?: boolean;
+    dryRun?: boolean;
+    replace?: boolean;
+  },
+): Promise<MarketInitSummary> {
   return client.$transaction(
     async (tx) => {
-      // Serialize concurrent operator runs on the setting key.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${SUPPORTED_MARKETS_KEY}))`;
-      const existing = await tx.platformSetting.findUnique({
-        where: { key: SUPPORTED_MARKETS_KEY },
-      });
+      // Use the same key as the admin API's lockPlatformSettings. READ COMMITTED
+      // sees the preceding writer's change even if the row did not exist yet.
+      const key = SUPPORTED_MARKETS_KEY;
+      const lockKey = `platform_setting:${key}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`;
+      const existing = await tx.platformSetting.findUnique({ where: { key } });
       const previousCountryCodes = existing ? countryCodes(existing.value) : null;
       if (existing && canonical(existing.value) === canonical(target)) {
-        return { outcome: 'UNCHANGED', key: SUPPORTED_MARKETS_KEY, previousCountryCodes };
+        return { outcome: 'UNCHANGED', key, previousCountryCodes };
       }
-      if (existing && !options.replace) {
-        return { outcome: 'REFUSED_DIFFERENT', key: SUPPORTED_MARKETS_KEY, previousCountryCodes };
+      // An administrator can remove this setting to close a market. The
+      // history survives deletion, so a later deploy must leave it closed.
+      const previouslyConfigured =
+        !existing &&
+        options.firstInstallOnly &&
+        (await tx.platformSettingHistory.findFirst({ where: { key }, select: { id: true } }));
+      if ((existing && !options.replace) || previouslyConfigured) {
+        return { outcome: 'REFUSED_DIFFERENT', key, previousCountryCodes };
       }
       if (options.dryRun) {
-        return { outcome: 'DRY_RUN', key: SUPPORTED_MARKETS_KEY, previousCountryCodes };
+        return { outcome: 'DRY_RUN', key, previousCountryCodes };
       }
-      await tx.platformSetting.upsert({
-        where: { key: SUPPORTED_MARKETS_KEY },
-        create: { key: SUPPORTED_MARKETS_KEY, value: target, updatedBy: null },
-        update: { value: target, updatedBy: null },
-      });
+      const data = { value: target, updatedBy: null };
+      if (existing) await tx.platformSetting.update({ where: { key }, data });
+      else await tx.platformSetting.create({ data: { key, ...data } });
       await tx.platformSettingHistory.create({
         data: {
-          key: SUPPORTED_MARKETS_KEY,
+          key,
           previousValue: existing ? (existing.value as Prisma.InputJsonValue) : Prisma.DbNull,
           newValue: target,
           changedBy: null,
-          reason: REASON,
+          reason: options.reason,
         },
       });
       await tx.auditEvent.create({
@@ -132,49 +151,50 @@ export async function initSaudiLaunchMarket(
           userId: null,
           type: 'ADMIN_SETTING_UPDATED',
           metadata: {
-            key: SUPPORTED_MARKETS_KEY,
-            actorSystem: ACTOR_SYSTEM,
-            reason: REASON,
+            key,
+            actorSystem: options.actorSystem,
+            reason: options.reason,
             previousCountryCodes,
-            newCountryCodes: ['SA'],
+            newCountryCodes: target.map((market) => market.countryCode),
           },
         },
       });
       return {
         outcome: existing ? 'REPLACED' : 'CREATED',
-        key: SUPPORTED_MARKETS_KEY,
+        key,
         previousCountryCodes,
       };
     },
-    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
   );
 }
 
 async function cliMain(): Promise<void> {
   assertMarketInitAllowed();
-  const argv = process.argv.slice(2);
-  const summary = await initSaudiLaunchMarket(prisma, {
-    dryRun: argv.includes('--dry-run'),
-    replace: argv.includes('--replace'),
-  });
-  console.log(JSON.stringify({ ok: summary.outcome !== 'REFUSED_DIFFERENT', ...summary }));
-  if (summary.outcome === 'REFUSED_DIFFERENT') {
-    console.error(
-      'A different market registry already exists. Review it, then re-run with --replace to ' +
-        'replace it (the previous value is kept in PlatformSettingHistory).',
-    );
-    process.exit(3);
+  const prisma = new PrismaClient({ log: [] });
+  try {
+    const argv = process.argv.slice(2);
+    const summary = await initSaudiLaunchMarket(prisma, {
+      dryRun: argv.includes('--dry-run'),
+      replace: argv.includes('--replace'),
+    });
+    console.log(JSON.stringify({ ok: summary.outcome !== 'REFUSED_DIFFERENT', ...summary }));
+    if (summary.outcome === 'REFUSED_DIFFERENT') {
+      console.error(
+        'A different market registry already exists. Review it, then re-run with --replace to ' +
+          'replace it (the previous value is kept in PlatformSettingHistory).',
+      );
+      process.exitCode = 3;
+    }
+  } finally {
+    await prisma.$disconnect();
   }
 }
 
 if (require.main === module) {
-  cliMain()
-    .catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`market-init failed: ${msg}`);
-      process.exit(1);
-    })
-    .finally(() => {
-      void prisma.$disconnect();
-    });
+  cliMain().catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`market-init failed: ${msg}`);
+    process.exitCode = 1;
+  });
 }

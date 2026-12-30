@@ -1138,7 +1138,12 @@ export class ProviderOnboardingWizardService {
         // So the two inputs are separated. What the request says is refused if
         // it is not a real zone; only what is already stored is allowed to
         // fall through.
-        const market = await this.markets.findEnabled(p.serviceAreaCountryCode ?? null, trx);
+        // A provider can reach hours before choosing a work area. In that case
+        // there is no market to look up, even if the registry is unavailable.
+        // For a selected country the transactional check must still succeed.
+        const market = p.serviceAreaCountryCode
+          ? await this.markets.findEnabled(p.serviceAreaCountryCode, trx)
+          : null;
 
         if (body.timezone !== undefined) {
           const requested = trimToNull(body.timezone);
@@ -1710,9 +1715,11 @@ export class ProviderOnboardingWizardService {
     const hasCountry = Boolean(
       ctx.profile.serviceAreaCountryCode?.trim() || ctx.profile.serviceAreaCountry?.trim(),
     );
-    if (!hasCountry || (country !== null && (await this.markets.findEnabled(country, trx)))) {
-      return null;
-    }
+    if (!hasCountry) return null;
+    // Projections use the same live read that shaped this draft's schedule.
+    // Only submission needs to recheck the market inside the transaction.
+    const market = trx && country ? await this.markets.findEnabled(country, trx) : ctx.market;
+    if (country && market) return null;
     return { field: 'serviceAreaCountry', code: 'OUT_OF_RANGE' };
   }
 
@@ -1822,7 +1829,7 @@ export class ProviderOnboardingWizardService {
       // eligibility formula in React would be a second copy of the rules that
       // nobody could audit and every provider could read.
       serviceAreaExpansion: toExpansionView(ctx.expansion, ctx.annualPlan.maxRadiusKm),
-      resolvedTimezone: describeResolvedTimezone(p.serviceAreaCountryCode ?? null, new Date()),
+      resolvedTimezone: describeResolvedTimezone(ctx.market, new Date()),
       suggestedTitle: primaryCategory
         ? {
             en: suggestProfessionalTitle({
@@ -1994,17 +2001,20 @@ export class ProviderOnboardingWizardService {
     const annualPlan = tx
       ? await resolveAnnualPlan(tx, profile.id)
       : await this.tx.run((db) => resolveAnnualPlan(db, profile.id));
+    const country = providerCountry(profile);
     const context: OnboardingContext = {
       annualPlan,
       userId,
       profile,
       relations,
       scratch,
-      // A registry that cannot be read must not take the whole application
-      // down with it: the stored zone is then reported as it is.
-      // No country, no question for the registry.
-      market: profile.serviceAreaCountryCode
-        ? await this.markets.findEnabled(profile.serviceAreaCountryCode, tx).catch(() => null)
+      // An unavailable registry blocks work-area readiness, while the rest
+      // of the draft remains readable. Market-dependent writes check again.
+      market: country
+        ? await this.markets.findEnabled(country, tx).catch((error: unknown) => {
+            if (error instanceof AppError && error.code === 'DEPENDENCY_UNAVAILABLE') return null;
+            throw error;
+          })
         : null,
       emailVerified: Boolean(user?.email && user.emailVerifiedAt),
       contactVerified: hasVerifiedAuthenticationContact(user),
@@ -2301,8 +2311,8 @@ interface OnboardingContext {
   relations: ProviderOnboardingRelations;
   scratch: Record<string, unknown>;
   /** The provider's current market, or null when they have none, it is not
-   *  enabled, or the registry could not be read. Used only to decide which
-   *  zone a stored schedule may be reported in. */
+   *  enabled, or the registry could not be read. Used for read projections
+   *  only. Writes that require a market validate it in their transaction. */
   market: Awaited<ReturnType<MarketRegistryService['findEnabled']>>;
   emailVerified: boolean;
   contactVerified: boolean;
@@ -2523,10 +2533,16 @@ function findPrimaryCategory(ctx: OnboardingContext): ServiceCategory | null {
  * a person can check against their own clock.
  */
 function describeResolvedTimezone(
-  countryCode: string | null,
+  market: OnboardingContext['market'],
   now: Date,
 ): ProviderOnboardingData['resolvedTimezone'] {
-  const resolution = resolveTimezone(countryCode);
+  // The editor echoes this value on save. Respect the same operator-declared
+  // zones as the writer, including markets with no unambiguous default.
+  // Only legacy enabled markets without zone metadata use the country hint.
+  const resolution =
+    market?.defaultTimezone || market?.timezones
+      ? decideTimezone({ market })
+      : resolveTimezone(market?.countryCode ?? null);
 
   if (resolution.kind === 'RESOLVED') {
     return {
@@ -2539,8 +2555,6 @@ function describeResolvedTimezone(
   return {
     resolved: null,
     display: null,
-    // UNKNOWN means they have not told us their country yet — nothing to
-    // confirm, because nothing has been claimed.
-    needsConfirmation: resolution.kind === 'AMBIGUOUS',
+    needsConfirmation: market !== null,
   };
 }

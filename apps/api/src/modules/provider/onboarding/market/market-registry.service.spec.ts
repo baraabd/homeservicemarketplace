@@ -65,13 +65,10 @@ describe('MarketRegistryService', () => {
   });
 
   it('fails with a CONFIGURATION reason when the setting is absent', async () => {
-    // Nobody has configured this platform. It is not the provider's fault and
-    // there is nothing they can do, so it is a 500 with a stable reason rather
-    // than a 400 that blames the request or a 404 that implies non-existence.
     const { svc } = service(null, false);
     const err = await misconfiguration(() => svc.all());
 
-    expect(err.status).toBe(500);
+    expect(err).toMatchObject({ status: 503, code: 'DEPENDENCY_UNAVAILABLE' });
     expect((err.details as { reason: string }).reason).toBe('MARKET_REGISTRY_MISSING');
   });
 
@@ -92,7 +89,11 @@ describe('MarketRegistryService', () => {
     for (const [value, reason] of cases) {
       const { svc } = service(value);
       const err = await misconfiguration(() => svc.all());
-      expect((err.details as { reason: string }).reason).toBe(reason);
+      expect(err).toMatchObject({
+        status: 503,
+        code: 'DEPENDENCY_UNAVAILABLE',
+        details: { reason },
+      });
     }
   });
 

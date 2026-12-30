@@ -8,6 +8,7 @@ import { AvailabilityWeekSummary } from './AvailabilityWeekSummary';
 import {
   ProviderButton,
   ProviderErrorState,
+  ProviderNotice,
   ProviderSkeleton,
   ProviderTextInput,
 } from '../../provider-ui';
@@ -64,9 +65,15 @@ interface AvailabilityTaskScreenProps {
   view: ProviderOnboardingDraftView;
   lang: Lang;
   editable: boolean;
+  onOpenWorkArea?: () => void;
 }
 
-export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTaskScreenProps) {
+export function AvailabilityTaskScreen({
+  view,
+  lang,
+  editable: canEdit,
+  onOpenWorkArea,
+}: AvailabilityTaskScreenProps) {
   const copy = AVAILABILITY_COPY[lang];
   // Full day names, for the accessible name on each 2-letter toggle.
   const days = DAY_NAMES[lang];
@@ -134,10 +141,16 @@ export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTas
     }
   }
 
-  // Read, never chosen: the approved screen has no timezone control, so the
-  // stored zone is carried with every write and nothing here can change it.
-  // See `applySelected` for the recorded Phase 5B gap.
-  const timezone = deferred?.timezone ?? data.timezone ?? resolved.resolved ?? '';
+  // The work area owns the zone. A provider can reach this screen directly
+  // or after a catalog outage, before the server can place their weekly hours.
+  const timezone = data.timezone ?? resolved.resolved ?? deferred?.timezone ?? '';
+  const countryUnavailable = view.missing?.some(
+    (issue) => issue.field === 'serviceAreaCountry' && issue.code === 'OUT_OF_RANGE',
+  );
+  const needsWorkArea =
+    countryUnavailable ||
+    (!timezone && (!data.serviceAreaCountryCode || resolved.needsConfirmation));
+  const editable = canEdit && !needsWorkArea;
   const [rejected, setRejected] = useState<RejectionCode | null>(null);
 
   /**
@@ -184,16 +197,7 @@ export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTas
     );
   };
 
-  /**
-   * Apply the window — or the absence of one — to every selected day.
-   *
-   * RECORDED FOR PHASE 5B: the approved screen has no timezone control, and
-   * `resolvedTimezone.needsConfirmation` is the one case where the server
-   * cannot work the zone out on its own (a country spanning several). The
-   * stored `timezone` is preserved and sent with every write, exactly as
-   * before; what is missing is the surface to CONFIRM one when the server asks
-   * for it. Nothing here guesses a zone.
-   */
+  /** Apply the window — or the absence of one — to every selected day. */
   const applySelected = () => {
     if (selectedDays.length === 0) return;
     if (markUnavailable) {
@@ -265,6 +269,20 @@ export function AvailabilityTaskScreen({ view, lang, editable }: AvailabilityTas
 
   return (
     <div className="flex flex-col gap-[18px]" data-testid="availability-task">
+      {canEdit && needsWorkArea ? (
+        <ProviderNotice
+          title={
+            countryUnavailable
+              ? copy.countryUnavailable
+              : data.serviceAreaCountryCode
+                ? copy.timezoneRequired
+                : copy.workAreaRequired
+          }
+          actionLabel={copy.openWorkArea}
+          onAction={onOpenWorkArea}
+          actionTestId="hours-open-work-area"
+        />
+      ) : null}
       <div>
         <p className="break-words text-pv-label font-bold leading-pv-base text-pv-accent-hover">
           {copy.kicker}
@@ -506,7 +524,13 @@ function rejectionMessage(code: RejectionCode, copy: AvailabilityCopyShape): str
 // ─── Container ──────────────────────────────────────────────────────────────
 
 /** Loads the draft and renders Task 4. Mirrors the other V2 task containers. */
-export function AvailabilityTask({ lang }: { lang: Lang }) {
+export function AvailabilityTask({
+  lang,
+  onOpenWorkArea,
+}: {
+  lang: Lang;
+  onOpenWorkArea?: () => void;
+}) {
   const draft = useOnboardingDraft();
   const copy = AVAILABILITY_COPY[lang];
 
@@ -541,6 +565,7 @@ export function AvailabilityTask({ lang }: { lang: Lang }) {
       view={view}
       lang={lang}
       editable={view.editable}
+      onOpenWorkArea={onOpenWorkArea}
     />
   );
 }

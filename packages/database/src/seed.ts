@@ -7,6 +7,7 @@ import {
   permitsSandboxFixtures,
 } from './admin-access-grant';
 import { Prisma, prisma } from './index';
+import { SINGLE_ZONE_MARKETS } from './market-reference-data';
 import { SERVICE_SPECIALTIES } from './service-catalog-data';
 import {
   SYSTEM_ROLES,
@@ -826,28 +827,9 @@ async function upsertDevSupportedMarkets(tx: Prisma.TransactionClient): Promise<
     data: {
       key: KEY,
       value: [
-        {
-          countryCode: 'SY',
-          enabled: true,
-          displayNameKey: 'market.SY',
-          defaultTimezone: 'Asia/Damascus',
-          // R09 — a coarse envelope, not a border. See supported-market.ts.
-          bounds: { south: 32.3, west: 35.6, north: 37.4, east: 42.4 },
-        },
-        {
-          countryCode: 'SE',
-          enabled: true,
-          displayNameKey: 'market.SE',
-          defaultTimezone: 'Europe/Stockholm',
-          bounds: { south: 55.2, west: 10.9, north: 69.1, east: 24.2 },
-        },
-        {
-          countryCode: 'SA',
-          enabled: true,
-          displayNameKey: 'market.SA',
-          defaultTimezone: 'Asia/Riyadh',
-          bounds: { south: 16.3, west: 34.4, north: 32.2, east: 55.7 },
-        },
+        SINGLE_ZONE_MARKETS.SY,
+        SINGLE_ZONE_MARKETS.SE,
+        SINGLE_ZONE_MARKETS.SA,
         {
           // Sprint 09B.29 Phase 5 (C3) — a genuinely MULTI-zone market.
           //

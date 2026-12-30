@@ -64,6 +64,14 @@ const serviceDiagnosticLabels: Record<string, { ar: string; en: string }> = {
     'انتهت مهلة فحص الإيصالات. تحقّق من زمن استجابة ClamAV.',
     'Receipt scanning timed out. Check ClamAV response times.',
   ),
+  MARKET_REGISTRY_MISSING: {
+    ar: 'قائمة دول العمل غير محدّدة. راجع سجل إعدادات المنصة وتحقّق من تفعيل الدول المعتمدة ومناطقها الزمنية.',
+    en: 'The work market registry is missing. Review the settings history and check the approved countries and their time zones.',
+  },
+  NO_POLICY_IN_FORCE: {
+    ar: 'لا توجد سياسة تحقق سارية لهذا المهني. راجع تاريخ سريان سياسة التحقق ونطاقها حسب البلد ونوع الحساب قبل إعادة رفع الوثيقة.',
+    en: 'No verification policy applies to this provider. Check the effective date, country and provider type before another upload.',
+  },
   MEDIA_STORAGE_MISCONFIGURED: {
     ar: 'تحتاج إعدادات تخزين الصور إلى التصحيح. راجع مزوّد التخزين واسم الحاوية ونقطة الاتصال في بيئة الخادم.',
     en: 'Image storage configuration needs correction. Check the configured storage driver, bucket and endpoint.',

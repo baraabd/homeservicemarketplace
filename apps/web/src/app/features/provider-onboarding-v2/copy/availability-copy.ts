@@ -51,6 +51,9 @@ export interface AvailabilityCopy {
   timezoneChooseHint: string;
   timezonePlaceholder: string;
   timezoneRequired: string;
+  workAreaRequired: string;
+  countryUnavailable: string;
+  openWorkArea: string;
 
   // Bulk editor
   bulkLegend: string;
@@ -131,6 +134,10 @@ export const AVAILABILITY_COPY: Record<Lang, AvailabilityCopy> = {
       'Your country covers more than one time zone, so we cannot work this out for you.',
     timezonePlaceholder: 'Choose your time zone',
     timezoneRequired: 'Choose your time zone before setting your hours.',
+    workAreaRequired: 'Choose your work country first so your hours use the correct local time.',
+    countryUnavailable:
+      'We could not confirm your work country. Check your work area before setting your hours.',
+    openWorkArea: 'Open work area',
 
     bulkLegend: 'Set several days at once',
     bulkHint: 'Pick the days, choose the hours, then apply. This replaces those days.',
@@ -205,6 +212,9 @@ export const AVAILABILITY_COPY: Record<Lang, AvailabilityCopy> = {
     timezoneChooseHint: 'دولتك تضم أكثر من منطقة زمنية، لذا لا يمكننا تحديدها نيابة عنك.',
     timezonePlaceholder: 'اختر منطقتك الزمنية',
     timezoneRequired: 'اختر منطقتك الزمنية قبل تحديد ساعاتك.',
+    workAreaRequired: 'اختر دولة العمل أولاً لنحفظ ساعاتك بالتوقيت المحلي الصحيح.',
+    countryUnavailable: 'تعذّر تأكيد دولة العمل. راجع نطاق العمل قبل تحديد ساعاتك.',
+    openWorkArea: 'الانتقال إلى نطاق العمل',
 
     bulkLegend: 'حدّد عدة أيام دفعة واحدة',
     bulkHint: 'اختر الأيام، ثم الساعات، ثم طبّق. هذا يستبدل ساعات تلك الأيام.',

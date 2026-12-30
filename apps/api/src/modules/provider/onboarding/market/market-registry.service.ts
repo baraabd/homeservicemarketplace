@@ -20,18 +20,9 @@ import {
 // is the thin part: read the row, hand it to the parser, and turn a
 // configuration mistake into something a caller can act on.
 //
-// WHY A CONFIG MISTAKE IS A 500 AND NOT A 400
-//
-// A malformed registry is not the provider's fault and there is nothing they
-// can do about it. Answering 400 would blame the request; answering 404 would
-// imply the market does not exist. `INTERNAL` with a stable reason is the
-// honest shape: the platform is misconfigured, an operator has to fix it, and
-// the log line names the setting key so they can.
-//
-// The error message deliberately does NOT carry the parser's detail to the
-// client. An operator needs "market at index 2 has countryCode \"ZZ\""; a
-// provider needs "this is not something you can fix". The detail goes to the
-// log.
+// A missing or malformed registry makes onboarding unavailable (503).
+// Give providers a stable reason code and keep the configuration detail
+// in the operator log.
 
 @Injectable()
 export class MarketRegistryService {
@@ -95,7 +86,7 @@ export class MarketRegistryService {
     return new AppError(
       'DEPENDENCY_UNAVAILABLE',
       'Provider onboarding is temporarily unavailable in this region. Please try again later.',
-      500,
+      503,
       { reason },
     );
   }
