@@ -3,14 +3,14 @@
     "surface": "seeker",
     "name": "BAmrak",
     "id": "com.bamrak.client",
-    "paths": ["/home/bookings/*", "/home/messages/*", "/home/requests/*"],
+    "paths": ["/home/bookings/*", "/home/messages/*", "/home/requests/*", "/r/customer/*"],
     "sha": "CLIENT_ANDROID_SHA256"
   },
   {
     "surface": "provider",
     "name": "BAmrak Pro",
     "id": "com.bamrak.professional",
-    "paths": ["/provider/bookings/*", "/provider/messages/*", "/provider/bids/*"],
+    "paths": ["/provider/bookings/*", "/provider/messages/*", "/provider/bids/*", "/r/provider/*"],
     "sha": "PROFESSIONAL_ANDROID_SHA256"
   }
 ]

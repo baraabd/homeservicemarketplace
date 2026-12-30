@@ -31,6 +31,7 @@ export interface HelpSupportPageProps {
   onBack: () => void;
   experience?: SupportTicketExperience;
   initialTicketId?: string | null;
+  registrationStep?: number;
 }
 
 function ResolutionRating({
@@ -288,7 +289,12 @@ function RequesterTicket({
   );
 }
 
-export function HelpSupportPage({ onBack, experience, initialTicketId }: HelpSupportPageProps) {
+export function HelpSupportPage({
+  onBack,
+  experience,
+  initialTicketId,
+  registrationStep,
+}: HelpSupportPageProps) {
   const { lang, dir } = useLang();
   const ar = lang === 'ar';
   const queryClient = useQueryClient();
@@ -296,8 +302,14 @@ export function HelpSupportPage({ onBack, experience, initialTicketId }: HelpSup
   const tickets = ticketsQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const unclosed = ticketsQuery.data?.pages[0]?.counts.unclosed;
   const [selectedId, setSelectedId] = useState<string | null>(initialTicketId ?? null);
-  const [subject, setSubject] = useState('');
-  const [message, setMessage] = useState('');
+  const [subject, setSubject] = useState(
+    registrationStep ? (ar ? 'مساعدة في تسجيل المهني' : 'Professional registration help') : '',
+  );
+  const [message, setMessage] = useState(
+    registrationStep
+      ? (ar ? 'أحتاج مساعدة في الخطوة ' : 'I need help with step ') + registrationStep + '. '
+      : '',
+  );
   const [faqOpen, setFaqOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

@@ -1,3 +1,4 @@
+import { TrackingBridge } from './features/tracking/TrackingBridge';
 import { RuntimeLinks } from '../runtime/RuntimeLinks';
 import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
 import { RequestEntryContext, createRequestEntryChannel } from './features/landing/request-entry';
@@ -427,6 +428,7 @@ export function Root() {
         <VoiceCallProvider enabled={!!user}>
           <RequestEntryContext.Provider value={entry}>
             <RuntimeLinks />
+            <TrackingBridge account={user?.id} />
             <RootInner />
           </RequestEntryContext.Provider>
         </VoiceCallProvider>

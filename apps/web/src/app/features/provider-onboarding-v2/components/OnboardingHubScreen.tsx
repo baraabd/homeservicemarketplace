@@ -1,3 +1,4 @@
+import { ProviderAssistance } from '../../tracking/ProviderAssistance';
 import { DeferredStepsNotice } from './TechnicalStepRecovery';
 import { useCallback } from 'react';
 import { useNavigate } from 'react-router';
@@ -360,6 +361,7 @@ export function OnboardingHubScreen() {
       onClose={closeApplication}
       footer={footer}
     >
+      <ProviderAssistance stage="hub" number={1} authenticated />
       {/* `.hsm-main-tight`: a 12px column, which is what the two hubs use. */}
       <div className="flex flex-col gap-3">
         <DeferredStepsNotice

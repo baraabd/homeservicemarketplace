@@ -1,3 +1,6 @@
+import type { MouseEvent } from 'react';
+import { getChoice } from '../../../lib/tracking/consent';
+import { currentSession } from '../../../lib/tracking/session';
 import type { GuestApp } from '../explore/auth-link';
 
 type Store = 'ios' | 'android';
@@ -35,10 +38,37 @@ export function storeListing(store: Store, raw: unknown): string | null {
     : null;
 }
 
+// Resolve at the user's click so a consent change cannot leave a personalized
+// URL in the DOM. Only Play's documented install-referrer field carries the
+// public session ID. Never pass the write capability or a contact.
+export function storeDestination(raw: string, app: GuestApp) {
+  const choice = getChoice();
+  if (!choice.analytics || !choice.marketing || !storeListing('android', raw)) return raw;
+  const session = currentSession(app === 'provider' ? 'provider' : 'customer');
+  if (!session) return raw;
+  const url = new URL(raw);
+  const data = new URLSearchParams({ session_id: session.session_id });
+  const { utm_last, link_slug } = session.context;
+  if (link_slug) data.set('bm_link', link_slug);
+  for (const [key, value] of Object.entries(utm_last)) {
+    data.set(key.endsWith('clid') ? key : 'utm_' + key, value);
+  }
+  url.searchParams.set('referrer', data.toString());
+  return url.href;
+}
+
 export function storeLinks(app: GuestApp) {
   return (['ios', 'android'] as const).flatMap((store) => {
     const url = storeListing(store, urls[app][store]);
-    return url ? [{ url, label: store === 'ios' ? 'App Store' : 'Google Play' }] : [];
+    const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+      const anchor = event.currentTarget;
+      const clean = anchor.href;
+      anchor.href = storeDestination(clean, app);
+      setTimeout(() => {
+        anchor.href = clean;
+      }, 0);
+    };
+    return url ? [{ url, onClick, label: store === 'ios' ? 'App Store' : 'Google Play' }] : [];
   });
 }
 

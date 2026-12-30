@@ -1,3 +1,4 @@
+import { progress as trackStep, registrationError } from '../../../lib/tracking/registration';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -137,8 +138,20 @@ export function useEvidenceUpload({ current, enabled, track }: UploadOptions) {
         },
         signal,
       });
+      if (!signal.aborted) void trackStep('provider', 'documents_uploaded');
     } catch (error) {
       reason = uploadFailure(error);
+      if (!signal.aborted)
+        registrationError(
+          'provider',
+          {
+            step_name: 'documents_uploaded',
+            error_code: 'document_upload_failed',
+            error_category: reason,
+            field_name: 'document',
+          },
+          error,
+        );
     } finally {
       // A refused checklist is a definitive failure before any bytes or case
       // changes. Save the private file for manual retry without extra reads.
@@ -175,6 +188,12 @@ export function useEvidenceUpload({ current, enabled, track }: UploadOptions) {
     retryFile.current = null;
     const types = target === 'identity' ? EVIDENCE_PHOTOS : EVIDENCE_FILES;
     if (!file.size || !types.includes(file.type)) {
+      registrationError('provider', {
+        step_name: 'documents_uploaded',
+        error_code: 'document_upload_failed',
+        error_category: 'uploadInvalid',
+        field_name: 'document',
+      });
       setFailure({
         reason: 'uploadInvalid',
         target,

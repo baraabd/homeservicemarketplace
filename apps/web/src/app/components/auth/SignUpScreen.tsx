@@ -1,4 +1,8 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { PrivacyChoices } from '../../features/tracking/PrivacyChoices';
+import { ProviderAssistance } from '../../features/tracking/ProviderAssistance';
+import { authFailure, beforeChallenge, progress } from '../../../lib/tracking/registration';
+import { getChoice, observeChoice, sessionHeader } from '../../../lib/tracking/consent';
+import { Suspense, lazy, useSyncExternalStore, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -125,6 +129,13 @@ export function SignUpScreen({
 }: SignUpProps) {
   const { t, lang } = useLang();
   const queryClient = useQueryClient();
+  const role = experience.id === 'provider' ? 'provider' : 'customer';
+  const consent = useSyncExternalStore(observeChoice, getChoice);
+  const track = consent.analytics && experience.id !== 'admin';
+  const delivery = useRef<{ session?: string; sent: Promise<boolean> }>();
+  useEffect(() => {
+    if (track) void progress(role, 'signup_started');
+  }, [track, role, consent]);
 
   // K02 — a non-secret draft (never the password) survives a reload or a
   // visit to a full policy page; the in-place policy dialog keeps everything
@@ -217,6 +228,10 @@ export function SignUpScreen({
     if (!configurationReady || requestFlight.current) return;
     if (step === 1) {
       if (!canStep1) return;
+      if (track && channel === 'whatsapp') {
+        const sent = progress(role, 'contact_entered', phoneNumber);
+        delivery.current = { session: sessionHeader(), sent };
+      }
       setStep(2);
       return;
     }
@@ -226,6 +241,13 @@ export function SignUpScreen({
       setSignUpError(undefined);
       try {
         if (!canStep2 || !acceptance) return;
+        if (track) {
+          const sent =
+            channel === 'whatsapp' && delivery.current?.session === sessionHeader()
+              ? delivery.current?.sent
+              : undefined;
+          await beforeChallenge(role, channel === 'whatsapp' ? phoneNumber : email.trim(), sent);
+        }
         const issued = await onCredentialsSubmit({
           name,
           ...(channel === 'whatsapp' ? { phoneNumber } : { email: email.trim() }),
@@ -234,6 +256,7 @@ export function SignUpScreen({
         });
         if (!Number.isFinite(issued.expiresInSeconds) || issued.expiresInSeconds <= 0)
           throw new Error('The verification request could not be confirmed.');
+        if (track) void progress(role, 'otp_sent');
         clearSignupDraft();
         if (channel === 'whatsapp') setPassword('');
         setChallenge({ ...issued, channel: issued.channel ?? channel });
@@ -244,6 +267,7 @@ export function SignUpScreen({
         setResendNotice(undefined);
         setStep(3);
       } catch (err: unknown) {
+        if (track) authFailure(role, false, err);
         if (extractAuthError(err).code === 'AUTH_CHANNEL_CHANGED') {
           await queryClient.invalidateQueries({ queryKey: ['auth', 'config'] });
           setStep(1);
@@ -288,9 +312,11 @@ export function SignUpScreen({
     setOtpError(undefined);
     try {
       await onOtpVerify(challenge.challengeId, code);
+      if (track) void progress(role, 'otp_verified');
       // Parent takes over (navigation to /home / returnTo).
     } catch (err: unknown) {
       const failure = extractAuthError(err);
+      if (track) authFailure(role, true, err);
       setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
@@ -324,6 +350,7 @@ export function SignUpScreen({
       );
     } catch (err: unknown) {
       const failure = extractAuthError(err);
+      if (track) authFailure(role, false, err);
       setOtpError({ ...failure, kind: 'resend' });
       const recovery = otpRecoveryAction(err, 'resend');
       if (recovery) setOtpRecovery(recovery);
@@ -356,6 +383,7 @@ export function SignUpScreen({
     } else if (step > 1) {
       setStep((current) => current - 1);
     } else {
+      if (track && role === 'provider') window.dispatchEvent(new Event('bm:signup-exit'));
       onBack();
     }
   };
@@ -397,7 +425,11 @@ export function SignUpScreen({
 
   return (
     <SwipeableScreen onBack={handleBack}>
-      <div className="flex flex-col bg-white" style={{ height: 'var(--app-height, 100svh)' }}>
+      <div
+        data-registration
+        className="flex flex-col bg-white"
+        style={{ height: 'var(--app-height, 100svh)' }}
+      >
         <AuthTopBar title={t('createAccount')} onBack={handleBack} />
 
         <div
@@ -702,7 +734,20 @@ export function SignUpScreen({
         {/* Sticky bottom CTA — hidden on Step 3 because the OTP panel
             ships its own primary action. */}
         {step !== 3 && (
-          <div className="bg-white border-t border-slate-100 px-6 py-4 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
+          <div
+            data-invalid-field={
+              step === 1
+                ? name.trim().length <= 2
+                  ? 'name'
+                  : 'contact'
+                : channel === 'email' && !email.includes('@')
+                  ? 'contact'
+                  : password.length < 12
+                    ? 'password'
+                    : 'consent'
+            }
+            className="bg-white border-t border-slate-100 px-6 py-4 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+          >
             {signUpError && (
               <p
                 role="alert"
@@ -742,6 +787,15 @@ export function SignUpScreen({
             </p>
           </div>
         )}
+        <div className="flex flex-wrap items-center justify-between gap-1 px-6 pb-2 text-slate-700">
+          {experience.id === 'provider' && (
+            <ProviderAssistance
+              stage={step === 1 ? 'account' : step === 2 ? 'credentials' : 'otp'}
+              number={step}
+            />
+          )}
+          {experience.id !== 'admin' && <PrivacyChoices />}
+        </div>
       </div>
     </SwipeableScreen>
   );

@@ -1,3 +1,4 @@
+import { progress } from '../../lib/tracking/registration';
 import type { ComponentProps } from 'react';
 import { useNavigate } from 'react-router';
 import { resolvePostAuthDestination, type AuthExperience } from '../../lib/auth-experience';
@@ -37,6 +38,7 @@ export default function SignUpFlow({ checkout, returnTo, experience, ...form }: 
           lastName,
           legalAcceptance: data.legalAcceptance,
         });
+        if (checkout) void progress('customer', 'preferences_set');
         return challenge;
       }}
       onOtpVerify={async (challengeId: string, code: string) => {

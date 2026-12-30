@@ -165,10 +165,20 @@ export const router = createBrowserRouter([
     Component: Root,
     children: [
       installedEntry
-        ? { index: true, loader: () => redirect(installedEntry) }
+        ? {
+            index: true,
+            loader: ({ request }) => redirect(installedEntry + new URL(request.url).search),
+          }
         : { index: true, Component: AppSelector },
 
       // ── Public ──────────────────────────────────────────────────────
+      {
+        path: 'r/:surface?/:slug',
+        loader: async ({ request, params }) => {
+          const { smartDestination } = await import('../lib/tracking/resolve');
+          return redirect(await smartDestination(params.slug, params.surface, request));
+        },
+      },
       {
         path: 'open',
         loader: async ({ request }) => {

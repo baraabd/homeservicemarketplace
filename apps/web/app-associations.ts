@@ -14,8 +14,8 @@ function signingValue(env: Record<string, string | undefined>, key: string, requ
 // either installed app into a handler for login, administration or all paths.
 function checkSurfaceScope() {
   const namespaces = new Map([
-    ['seeker', /^\/home\/(bookings|messages|requests)\/\*$/],
-    ['provider', /^\/provider\/(bookings|messages|bids)\/\*$/],
+    ['seeker', /^(?:\/home\/(bookings|messages|requests)|\/r\/customer)\/\*$/],
+    ['provider', /^(?:\/provider\/(bookings|messages|bids)|\/r\/provider)\/\*$/],
   ]);
   if (
     apps.length !== namespaces.size ||

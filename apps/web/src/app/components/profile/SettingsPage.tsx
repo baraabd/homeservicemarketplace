@@ -1,3 +1,4 @@
+import { PrivacyChoices } from '../../features/tracking/PrivacyChoices';
 import { PushPreference } from '../notifications/PushPreference';
 import { lazy, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -239,10 +240,11 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
             </div>
           </Section>
 
-          {/* Privacy toggles (location, usage data), the version literal and
-              "rate the app" stay removed: nothing stored or enforced them.
-              K02 — the legal rows are back because they now have real,
-              public destinations. */}
+          <Section title={L.privacy}>
+            <div className="px-2 py-1 text-slate-800 dark:text-slate-100">
+              <PrivacyChoices />
+            </div>
+          </Section>
           <Section title={L.legal}>
             {(['terms', 'privacy', 'operator', 'contact'] as LegalPageId[]).map((id) => (
               <Link

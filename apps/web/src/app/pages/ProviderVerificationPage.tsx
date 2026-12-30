@@ -1,3 +1,4 @@
+import { ProviderAssistance } from '../features/tracking/ProviderAssistance';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -19,6 +20,7 @@ export function ProviderVerificationPage() {
       closeBusy={busy}
       onClose={() => navigate('/provider/status')}
     >
+      <ProviderAssistance stage="basics" number={1} authenticated />
       <ProviderVerificationScreen onBusyChange={setBusy} />
     </OnboardingShell>
   );
