@@ -153,12 +153,6 @@ services:
       timeout: 4s
       retries: 10
 
-  mailpit:
-    image: axllent/mailpit:latest
-    restart: unless-stopped
-    environment:
-      MP_MAX_MESSAGES: "100"
-
   api:
     command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
     networks: [default, scanner]
@@ -175,8 +169,6 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-      mailpit:
-        condition: service_started
     environment:
       PORT: "4000"
       NODE_ENV: production
@@ -219,12 +211,13 @@ services:
       S3_UPLOAD_TRANSPORT: api
       S3_PUBLIC_BASE_URL: https://api.bamrak.com/v1/media/files
       S3_PORTFOLIO_PRIVACY_MODE: "${BAMRAK_S3_PRIVACY_MODE:-aws}"
-      SMTP_HOST: ${BAMRAK_SMTP_HOST:-mailpit}
-      SMTP_PORT: "${BAMRAK_SMTP_PORT:-1025}"
+      # Refuse an incomplete deployment at Compose interpolation, before replacing the API.
+      SMTP_HOST: "${BAMRAK_SMTP_HOST:?Set the outbound SMTP relay host in Coolify}"
+      SMTP_PORT: "${BAMRAK_SMTP_PORT:-587}"
       SMTP_USER: "${BAMRAK_SMTP_USER:-}"
       SMTP_PASS: "${BAMRAK_SMTP_PASS:-}"
-      SMTP_FROM: "${BAMRAK_SMTP_FROM:-noreply@homeservicemarketplace.local}"
-      SMTP_SECURE: "false"
+      SMTP_FROM: "${BAMRAK_SMTP_FROM:?Set a sender verified by the SMTP provider in Coolify}"
+      SMTP_SECURE: "${BAMRAK_SMTP_SECURE:-auto}"
       EVIDENCE_SCANNER_DRIVER: clamav
       EVIDENCE_SCAN_WORKER_ENABLED: "true"
       EVIDENCE_SCAN_INTERVAL_MS: "15000"

@@ -578,21 +578,24 @@ describe('DurableMailService.enqueue throttle', () => {
     expect(h.repo.insertIfAbsent).not.toHaveBeenCalled();
   });
 
-  it('throttles repeated email-contact enrollment codes for one recipient', async () => {
-    const h = withCounts(6);
-    const ticket = await h.svc.enqueue(
-      {
-        template: 'auth.email_contact_otp',
-        channel: 'email',
-        to: 'a@x.test',
-        vars: { code: '012345', minutes: 5 },
-        expiresAt: later(),
-      },
-      tx,
-    );
-    expect(ticket).toEqual({ deliveryId: null, intent: null });
-    expect(h.repo.insertIfAbsent).not.toHaveBeenCalled();
-  });
+  it.each(['auth.registration_otp', 'auth.email_contact_otp'] as const)(
+    'throttles repeated %s codes for one email recipient',
+    async (template) => {
+      const h = withCounts(6);
+      const ticket = await h.svc.enqueue(
+        {
+          template,
+          channel: 'email',
+          to: 'a@x.test',
+          vars: { code: '012345', minutes: 5 },
+          expiresAt: later(),
+        },
+        tx,
+      );
+      expect(ticket).toEqual({ deliveryId: null, intent: null });
+      expect(h.repo.insertIfAbsent).not.toHaveBeenCalled();
+    },
+  );
 
   it('rejects email-contact proof routed to a WhatsApp destination before inserting an intent', async () => {
     const h = withCounts(0);

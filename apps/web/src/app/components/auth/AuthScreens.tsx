@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Mail, Lock, Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { Mail, Lock, ArrowLeft } from 'lucide-react';
 import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
+import { PasswordVisibilityButton } from './PasswordVisibilityButton';
 import { TextField } from '../ds/TextField';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import type { OtpChannel } from '../../../lib/auth-channel';
@@ -123,6 +124,7 @@ export function LoginScreen({
       throw new Error('The verification request could not be confirmed.');
     // Preserve the issued channel and recipient if the administrator changes
     // policy while this challenge is still live. New requests use fresh policy.
+    setShowPw(false);
     setChallenge({ ...issued, channel: issued.channel ?? issuedChannel });
     setChallengeIdentity(recipient);
     setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
@@ -303,7 +305,10 @@ export function LoginScreen({
   };
 
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : 'var(--app-height, 100svh)' }}>
+    <div
+      className="flex flex-col bg-white"
+      style={{ minHeight: embedded ? undefined : 'var(--app-height, 100svh)' }}
+    >
       {/* ── Gradient Hero — driven by the resolved experience theme ── */}
       {!embedded && (
         <div
@@ -505,15 +510,10 @@ export function LoginScreen({
                   }}
                   leadingIcon={<Lock size={16} />}
                   trailingIcon={
-                    <button
-                      type="button"
-                      onClick={() => setShowPw((v) => !v)}
-                      aria-label={lang === 'ar' ? 'إظهار كلمة المرور' : 'Show password'}
-                      aria-pressed={showPw}
-                      className="flex items-center justify-center w-11 h-11 -me-3 rounded-xl focus-visible:outline-2 focus-visible:outline-blue-600"
-                    >
-                      {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-                    </button>
+                    <PasswordVisibilityButton
+                      visible={showPw}
+                      onToggle={() => setShowPw((visible) => !visible)}
+                    />
                   }
                 />
 

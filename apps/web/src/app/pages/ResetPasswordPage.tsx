@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { CheckCircle2, Eye, EyeOff, Lock } from 'lucide-react';
+import { CheckCircle2, Lock } from 'lucide-react';
 import * as authApi from '../../lib/auth-api';
 import { resetPasswordErrorMessage } from '../../lib/password-recovery-errors';
 import { sanitizeAuthReturnTo } from '../../lib/auth-return-to';
 import { useAuthExperience } from '../../lib/use-auth-experience';
 import { Button } from '../components/ds/Button';
+import { PasswordVisibilityButton } from '../components/auth/PasswordVisibilityButton';
 import { TextField } from '../components/ds/TextField';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,13 +121,10 @@ export default function ResetPasswordPage() {
             leadingIcon={<Lock size={16} />}
             hint="At least 12 characters"
             trailingIcon={
-              <button
-                type="button"
-                onClick={() => setShowPw((v) => !v)}
-                className="flex items-center justify-center w-5 h-5"
-              >
-                {showPw ? <EyeOff size={16} /> : <Eye size={16} />}
-              </button>
+              <PasswordVisibilityButton
+                visible={showPw}
+                onToggle={() => setShowPw((visible) => !visible)}
+              />
             }
           />
           <TextField
