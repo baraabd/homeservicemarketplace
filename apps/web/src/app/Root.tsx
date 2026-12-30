@@ -1,9 +1,9 @@
-import { TrackingBridge } from './features/tracking/TrackingBridge';
+import { getChoice, observeChoice } from '../lib/tracking/consent';
 import { RuntimeLinks } from '../runtime/RuntimeLinks';
 import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
 import { RequestEntryContext, createRequestEntryChannel } from './features/landing/request-entry';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
-import { lazy, useState, useEffect, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useState, useEffect, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   generatePath,
@@ -32,6 +32,21 @@ import { setRealtimeLang } from '../lib/realtime/realtime-i18n';
 import { setRealtimeNavigator } from '../lib/realtime/realtime-navigator';
 import { setRealtimeExperience } from '../lib/realtime/realtime-experience';
 import './styles/toast-theme.css';
+
+// The optional collector must never block navigation, even if its chunk is unavailable.
+const TrackingBridge = lazy(() =>
+  import('./features/tracking/TrackingBridge').catch(() => ({ default: () => null })),
+);
+
+function ConsentedTracking({ account }: { account?: string }) {
+  const choice = useSyncExternalStore(observeChoice, getChoice);
+  if (!choice.analytics) return null;
+  return (
+    <Suspense fallback={null}>
+      <TrackingBridge account={account} choice={choice} />
+    </Suspense>
+  );
+}
 
 const JobWizardModal = lazy(() =>
   import('./components/wizard/JobWizardModal').then((module) => ({
@@ -428,7 +443,7 @@ export function Root() {
         <VoiceCallProvider enabled={!!user}>
           <RequestEntryContext.Provider value={entry}>
             <RuntimeLinks />
-            <TrackingBridge account={user?.id} />
+            <ConsentedTracking account={user?.id} />
             <RootInner />
           </RequestEntryContext.Provider>
         </VoiceCallProvider>
