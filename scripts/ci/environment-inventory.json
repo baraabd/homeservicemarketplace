@@ -20,6 +20,55 @@
     "Five sprint12-* workflows are branch-scoped historical transfers and never run for develop."
   ],
   "workflows": {
+    "bamrak-images.yml": {
+      "triggers": ["pull_request", "workflow_run", "workflow_dispatch"],
+      "jobs": {
+        "preview": {
+          "owner": "Bamrak delivery",
+          "executes": "GitHub-hosted: ubuntu-24.04",
+          "requiredOnFinalSha": false,
+          "checkName": "Test five images without publishing",
+          "location": "ubuntu-24.04",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "publish": {
+          "owner": "Bamrak delivery",
+          "executes": "GitHub-hosted: ubuntu-24.04",
+          "requiredOnFinalSha": false,
+          "checkName": "Verify develop and publish tested images",
+          "location": "ubuntu-24.04",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "attest": {
+          "owner": "Bamrak delivery",
+          "executes": "GitHub-hosted: ubuntu-24.04",
+          "requiredOnFinalSha": false,
+          "checkName": "Attest the published digest",
+          "location": "ubuntu-24.04",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "release": {
+          "owner": "Bamrak delivery",
+          "executes": "GitHub-hosted: ubuntu-24.04",
+          "requiredOnFinalSha": false,
+          "checkName": "Prepare the pull-only Coolify release",
+          "location": "ubuntu-24.04",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
     "mobile-packaging.yml": {
       "triggers": ["pull_request", "workflow_dispatch"],
       "jobs": {
