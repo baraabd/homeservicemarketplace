@@ -1,8 +1,20 @@
 import { expect, type Page } from '@playwright/test';
-import type { IntakeSessionView } from '@homeservicemarketplace/contracts';
+import type { IntakeSessionView, IntakeWorkType } from '@homeservicemarketplace/contracts';
 import { intakeCopy } from '../src/app/features/request-intake/copy';
 
 type MediaFile = { name: string; mimeType: string; buffer: Buffer };
+
+export async function chooseWorkType(page: Page, workType: IntakeWorkType) {
+  await page.locator(`#intake-work-type input[type="radio"][value="${workType}"]`).check();
+}
+
+export async function openIntakeSection(page: Page, section: 'intake-notes' | 'intake-options') {
+  const details = page.getByTestId(section);
+  await expect(details).toBeVisible();
+  if (!(await details.evaluate((node: HTMLDetailsElement) => node.open))) {
+    await details.locator('summary').first().click();
+  }
+}
 
 export async function completeMediaStep(page: Page, files: MediaFile[] = []) {
   const next = page.getByTestId('job-wizard-next-location');

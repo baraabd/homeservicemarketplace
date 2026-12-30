@@ -20,7 +20,11 @@ import {
   type Account,
 } from './real-api';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 
 // Imported by the R09 real-service entrypoint, including its existing CI job.
 // Separate BrowserContexts model separate browser profiles. Two Pages in one
@@ -196,7 +200,8 @@ async function openRequestDraft(page: Page, service: Service, description: strin
     .getByTestId('service-categories-grid')
     .getByRole('button', { name: SERVICE_LABELS[service], exact: true })
     .click();
-  await page.getByLabel('What would you like done?', { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
+  await openIntakeSection(page, 'intake-notes');
   await page.locator('#intake-description').fill(description);
 }
 
