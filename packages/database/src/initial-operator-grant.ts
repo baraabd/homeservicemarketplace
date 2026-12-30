@@ -18,9 +18,26 @@ export function parseInitialOperatorArgs(
     (argv.length === 2 || argv.length === 5) &&
     argv[0] === '--email' &&
     (argv.length === 2 || (argv[2] === '--apply' && argv[3] === '--confirm-user-id'));
-  const email = argv[1]?.trim().toLowerCase();
-  if (!validForm || !email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-    throw new Error('Use --email EMAIL [--apply --confirm-user-id USER_ID].');
+  const invalid = 'Use --email EMAIL [--apply --confirm-user-id USER_ID].';
+  const rawEmail = argv[1];
+  // Bound input before normalization. Use deterministic scans rather than
+  // a backtracking regular expression over an operator-controlled argument.
+  if (!validForm || !rawEmail || rawEmail.length > 320) {
+    throw new Error(invalid);
+  }
+  const email = rawEmail.trim().toLowerCase();
+  const at = email.indexOf('@');
+  const domain = email.slice(at + 1);
+  if (
+    email.length > 254 ||
+    at < 1 ||
+    at > 64 ||
+    at !== email.lastIndexOf('@') ||
+    domain.indexOf('.') <= 0 ||
+    domain.endsWith('.') ||
+    [...email].some((char) => char.trim() === '')
+  ) {
+    throw new Error(invalid);
   }
   const apply = argv.length === 5;
   const confirmUserId = argv[4];
