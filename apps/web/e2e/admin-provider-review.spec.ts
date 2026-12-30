@@ -1,3 +1,4 @@
+import { expectStreetMap } from './street-map';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { ADMIN_PROVIDER_REVIEW_TASK_IDS } from '@homeservicemarketplace/contracts';
@@ -488,6 +489,31 @@ async function open(page: Page, lang: 'en' | 'ar', options: HarnessOptions = {})
     await expect(page.getByTestId('admin-provider-review-workspace')).toBeVisible();
   return { decisions, evidenceReads, portfolioReads, portfolioDecisions, directoryQueries };
 }
+
+test('work area map loads only on request and keeps the reviewed pin read-only', async ({
+  page,
+}) => {
+  const tiles: string[] = [];
+  await page.route('https://tile.openstreetmap.org/**', (route) => {
+    tiles.push(route.request().url());
+    return route.fulfill({ contentType: 'image/png', body: PNG });
+  });
+  const state = await open(page, 'en');
+  await openReviewTask(page, 'WORK_AREA');
+  const show = page.getByRole('button', { name: 'Show map — Work area' });
+  await expect(show).toHaveAttribute('aria-expanded', 'false');
+  expect(tiles).toEqual([]);
+  await show.click();
+  const map = page.getByRole('region', { name: 'Work area map' });
+  await expectStreetMap(map);
+  const pin = map.locator('.leaflet-marker-icon');
+  await expect(pin).toBeVisible();
+  await expect(pin).not.toHaveClass(/leaflet-marker-draggable/);
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: 'Hide map — Work area' }).click();
+  await expect(map).toHaveCount(0);
+  expect(state.decisions).toEqual([]);
+});
 
 for (const lang of ['en', 'ar'] as const) {
   for (const theme of ['light', 'dark'] as const) {

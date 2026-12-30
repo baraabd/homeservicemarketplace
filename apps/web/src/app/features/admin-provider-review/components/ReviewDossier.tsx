@@ -1,4 +1,5 @@
 import { formatReviewDate } from '../format-review-date';
+import { AdminMapPreview } from './AdminMapPreview';
 import { ReviewHistory } from './ReviewHistory';
 import { reviewCorrectionFieldLabel } from '../../provider-onboarding-v2/copy/review-correction-fields';
 import type { ReactNode } from 'react';
@@ -225,7 +226,7 @@ export function ReviewDossier({
         'WORK_AREA',
         3,
         <div className="ar-stack">
-          <dl className="ar-fields">
+          <dl key={`${review.provider.id}-${submittedSource}`} className="ar-fields">
             <ReviewField label={t.country}>
               {text(snapshot?.workArea.country)}
               {snapshot?.workArea.countryCode && (
@@ -269,6 +270,12 @@ export function ReviewDossier({
                 <span dir="ltr">
                   {snapshot.workArea.lat}, {snapshot.workArea.lng}
                 </span>
+                <AdminMapPreview
+                  lang={lang}
+                  title={TASK_LABELS[lang].WORK_AREA}
+                  lat={snapshot.workArea.lat}
+                  lng={snapshot.workArea.lng}
+                />
               </ReviewField>
             )}
             {snapshot?.workArea.workshopLat != null && snapshot.workArea.workshopLng != null && (
@@ -276,6 +283,12 @@ export function ReviewDossier({
                 <span dir="ltr">
                   {snapshot.workArea.workshopLat}, {snapshot.workArea.workshopLng}
                 </span>
+                <AdminMapPreview
+                  lang={lang}
+                  title={t.workshop}
+                  lat={snapshot.workArea.workshopLat}
+                  lng={snapshot.workArea.workshopLng}
+                />
               </ReviewField>
             )}
           </dl>

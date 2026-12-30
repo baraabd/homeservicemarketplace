@@ -39,7 +39,7 @@ function markerIcon(label: string, text: string, isGroup: boolean, tone = 'bg-bl
   const button = document.createElement('button');
   button.type = 'button';
   button.setAttribute('aria-label', label);
-  button.className = `grid h-full w-full cursor-pointer place-items-center border-2 border-white text-lg font-bold tabular-nums text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900 ${isGroup ? 'rounded-full bg-blue-700 ring-4 ring-blue-500/25' : 'rounded-2xl ' + tone}`;
+  button.className = `grid h-full w-full cursor-pointer place-items-center rounded-full border-[3px] border-white text-lg font-bold tabular-nums text-white shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-900 ${isGroup ? 'bg-blue-700 ring-4 ring-blue-500/25' : tone}`;
   if (isGroup) button.textContent = text;
   else button.append(markerArtwork(text));
   const size = isGroup ? JOB_GROUP_SIZE : JOB_PIN_SIZE;

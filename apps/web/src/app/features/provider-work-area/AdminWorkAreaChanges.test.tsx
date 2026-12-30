@@ -183,6 +183,22 @@ describe('administrator work area decisions', () => {
     },
   );
 
+  it('offers independent collapsed maps for the current and requested pins without decision rights', async () => {
+    queue.canDecide = false;
+    queue.items = [{ ...REQUEST, requested: { ...REQUEST.requested, lat: 33.5, lng: 36.3 } }];
+    mount();
+    const card = await screen.findByRole('article');
+    for (const title of ['Approved work area', 'Requested work area']) {
+      const area = within(card).getByRole('region', { name: title });
+      const toggle = within(area).getByRole('button', { name: `Show map — ${title}` });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveAttribute(
+        'hidden',
+      );
+    }
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('keeps the queue readable without offering decisions to a read-only administrator', async () => {
     queue.canDecide = false;
     mount();
