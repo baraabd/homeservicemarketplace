@@ -832,7 +832,7 @@ export function JobWizardModal({
     if (step === 'location' && !target) {
       setStep('media');
     } else {
-      setIntakeReviewMode(false);
+      setIntakeReviewMode(step !== 'details' && intake.supported && intake.reviewed);
       setStep('details');
     }
   };
@@ -927,27 +927,56 @@ export function JobWizardModal({
         </button>
       </section>,
     );
+  const guided = step === 'details' && intake.supported;
+  const fullHeight = guided || expanded || step === 'success';
+  const categoryPicker = selectCategory && (
+    <JobServicePicker
+      categories={categories}
+      value={chosenCategoryId}
+      onChange={(id) => void handleCategoryChange(id)}
+      loading={catalog.isPending}
+      failed={catalog.isError}
+      onRetry={() => void catalog.refetch()}
+      lang={langKey}
+    />
+  );
+  const detailsAction = (
+    <Button
+      contrast="strong"
+      variant="primary"
+      fullWidth
+      state={categoryReady && intakeCanAdvance ? 'default' : 'disabled'}
+      onClick={() => void handleFirstNext()}
+      leadingIcon={<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />}
+    >
+      {intake.supported
+        ? t(intakeReviewMode ? 'intakeReviewConfirm' : 'intakeReview')
+        : t(target ? 'nextStep' : 'wizardNextPhotos')}
+    </Button>
+  );
+
   return dialog(
     <>
       {/* Backdrop */}
       {step !== 'success' && (
         <div
           className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-          onClick={expanded ? undefined : handleClose}
+          onClick={fullHeight ? undefined : handleClose}
         />
       )}
 
       {/* Sheet */}
       <div
-        className={`relative bg-white flex flex-col overflow-hidden motion-safe:transition-[height,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
-          step === 'success' || expanded ? 'rounded-none' : 'rounded-t-3xl'
+        data-testid="job-wizard-sheet"
+        className={`relative bg-white flex flex-col overflow-clip motion-safe:transition-[height,transform] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          fullHeight ? 'rounded-none' : 'rounded-t-3xl'
         } ${isOpen ? 'translate-y-0' : 'translate-y-full'}`}
         style={{
-          height: step === 'success' || expanded ? '100%' : '94%',
+          height: fullHeight ? '100%' : '94%',
           transform: isOpen ? `translateY(${Math.min(dragY * 0.15, 0)}px)` : 'translateY(100%)',
         }}
       >
-        {step !== 'success' && (
+        {step !== 'success' && !guided && (
           <div
             className="flex flex-col items-center pt-2 pb-0 flex-shrink-0 cursor-grab active:cursor-grabbing"
             onTouchStart={handleTouchStart}
@@ -974,7 +1003,8 @@ export function JobWizardModal({
 
         {step !== 'success' && (
           <JobWizardHeader
-            stage={step}
+            stage={guided && intakeReviewMode ? 'review' : step}
+            hasReview={intake.supported}
             direct={Boolean(target)}
             service={serviceLabel}
             icon={
@@ -987,7 +1017,7 @@ export function JobWizardModal({
             }
             onBack={goBack}
             onClose={handleClose}
-            disabled={isPosting}
+            disabled={isPosting || intake.busy === 'review'}
           />
         )}
         {guest?.storageFailed && step !== 'success' && (
@@ -999,12 +1029,14 @@ export function JobWizardModal({
         )}
         {step === 'details' && (
           <>
-            <div className={`${stageClass} scroll-pb-20 px-4 pt-2`}>
-              {guest && !guest.storageFailed && !ownerId && (
-                <p className="mb-3 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-950">
+            <div
+              className={`${stageClass} scroll-pb-24 px-4 pt-2 ${guided ? 'relative flex min-w-0 flex-col [&>*]:shrink-0' : ''}`}
+            >
+              {guest && !guest.storageFailed && !ownerId && !intake.session && (
+                <p className="mb-3 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-950">
                   {lang === 'ar'
-                    ? 'أكمل التفاصيل الآن وتحقّق من حسابك قبل الإرسال. تبقى المسودة والصور على هذا الجهاز لمدة ٢٤ ساعة من آخر تعديل.'
-                    : 'Fill in the details now and verify before sending. This device keeps the draft and photos for 24 hours after your last edit.'}
+                    ? 'تحقّق من حسابك عند الإرسال. تبقى المسودة والصور على جهازك ٢٤ ساعة من آخر تعديل.'
+                    : 'Verify before sending. Your draft and photos stay on this device for 24 hours after your last edit.'}
                 </p>
               )}
               {unavailable && (
@@ -1014,26 +1046,7 @@ export function JobWizardModal({
                     : 'This service is no longer available. Check the service directory.'}
                 </p>
               )}
-              {selectCategory && (
-                <JobServicePicker
-                  categories={categories}
-                  value={chosenCategoryId}
-                  onChange={(id) => void handleCategoryChange(id)}
-                  loading={catalog.isPending}
-                  failed={catalog.isError}
-                  onRetry={() => void catalog.refetch()}
-                  lang={langKey}
-                />
-              )}
-              {effectiveCategoryId && (
-                <RequestIntakePanel
-                  key={intake.session?.id ?? effectiveCategoryId}
-                  controller={intake}
-                  reviewMode={intakeReviewMode}
-                  onEdit={() => setIntakeReviewMode(false)}
-                  onCloseWithoutSaving={handleCloseWithoutSaving}
-                />
-              )}
+              {!intake.session && categoryPicker}
               {target && (
                 <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">
                   {lang === 'ar' ? 'طلب خاص إلى ' : 'Private request to '}
@@ -1041,6 +1054,17 @@ export function JobWizardModal({
                   {target.queued &&
                     (lang === 'ar' ? ' · انتظار الدور التالي' : ' · Next available slot')}
                 </p>
+              )}
+              {effectiveCategoryId && (
+                <RequestIntakePanel
+                  key={intake.session?.id ?? effectiveCategoryId}
+                  controller={intake}
+                  reviewMode={intakeReviewMode}
+                  reviewAction={detailsAction}
+                  categoryPicker={categoryPicker}
+                  onEdit={() => setIntakeReviewMode(false)}
+                  onCloseWithoutSaving={handleCloseWithoutSaving}
+                />
               )}
               {!intake.supported && intake.resolved && (
                 <div className="mb-4">
@@ -1066,27 +1090,12 @@ export function JobWizardModal({
                   />
                 </div>
               )}
-              <div className="h-2" />
+              {!guided && <div className="h-2" />}
             </div>
 
-            {(!intake.supported ||
-              intakeReviewMode ||
-              intake.session?.evaluation.canPublish ||
-              intake.error ||
-              intake.session?.evaluation.readiness === 'safety_hold') && (
-              <div className="shrink-0 border-t border-slate-100 px-5 py-3 bg-white">
-                <Button
-                  contrast="strong"
-                  variant="primary"
-                  fullWidth
-                  state={categoryReady && intakeCanAdvance ? 'default' : 'disabled'}
-                  onClick={() => void handleFirstNext()}
-                  leadingIcon={<ArrowRight size={16} className="rtl:rotate-180" aria-hidden />}
-                >
-                  {intake.supported
-                    ? t(intakeReviewMode ? 'intakeReviewConfirm' : 'intakeReview')
-                    : t(target ? 'nextStep' : 'wizardNextPhotos')}
-                </Button>
+            {(!intake.supported || intakeReviewMode) && (
+              <div className="shrink-0 border-t border-slate-100 px-5 py-3 bg-white [&_button]:h-auto [&_button]:min-h-12 [&_button]:py-2">
+                {detailsAction}
               </div>
             )}
           </>

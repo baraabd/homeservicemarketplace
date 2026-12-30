@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SYRIAN_REQUEST } from './provider-market-fixtures';
 import { intakeCopy } from '../src/app/features/request-intake/copy';
-import { seedLanguage, stubApi } from './fixtures';
+import { expectNoHorizontalPageOverflow, seedLanguage, stubApi } from './fixtures';
+import { chooseWorkType } from './request-intake-helpers';
 
 const services = [
   {
@@ -141,18 +142,54 @@ test('guest draft survives reload, returns from OTP, and replays a lost response
 test('Arabic guest can navigate dependent questions without a private API request', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const { restricted } = await prepare(page);
   await seedLanguage(page, 'ar');
   await page.goto('/explore');
   await page.getByText('سباكة', { exact: true }).click();
   const dialog = page.getByRole('dialog');
   const copy = intakeCopy.ar;
-  await expect(dialog.locator('textarea').first()).toBeVisible();
-  await dialog.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  const sheet = dialog.getByTestId('job-wizard-sheet');
+  const workTypes = sheet.getByRole('group', { name: copy.intakeWorkType, exact: true });
+  await expect(workTypes.getByRole('radio')).toHaveCount(7);
+  const clipped = await sheet.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    return Array.from(node.querySelectorAll('#intake-work-type label'))
+      .filter((card) => {
+        const { left, right } = card.getBoundingClientRect();
+        return (
+          left < bounds.left - 1 ||
+          right > bounds.right + 1 ||
+          card.scrollWidth > card.clientWidth + 1
+        );
+      })
+      .map((card) => card.textContent);
+  });
+  expect(clipped).toEqual([]);
+  const project = workTypes.getByRole('radio', { name: 'مشروع أو تجهيز كامل', exact: true });
+  await project.press('Space');
+  await expect(project).toBeChecked();
+  await expectNoHorizontalPageOverflow(page);
+  await chooseWorkType(page, 'repair');
+  await expect(project).not.toBeChecked();
   await dialog.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   const faucet = dialog.getByRole('checkbox', { name: 'حنفية أو خلاط', exact: true });
   const mixer = dialog.getByRole('radio', { name: 'خلاط مطبخ', exact: true });
   const back = dialog.getByRole('button', { name: copy.intakePrevious, exact: true });
+  await expect(faucet).toBeInViewport();
+  await expect(sheet.locator('[data-question-id]')).toHaveCount(1);
+  await expect(sheet.locator('[data-question-id]')).toHaveCSS('animation-name', 'none');
+  await expect(sheet.locator('#intake-description')).toBeHidden();
+  await expect(sheet.locator('#intake-work-type')).toBeHidden();
+  await expect
+    .poll(() =>
+      dialog.evaluate((node) => {
+        const sheet = node.querySelector('[data-testid="job-wizard-sheet"]')!;
+        return Math.abs(node.clientHeight - sheet.clientHeight);
+      }),
+    )
+    .toBeLessThanOrEqual(1);
   await faucet.check();
   await dialog.getByRole('button', { name: copy.intakeNext, exact: true }).click();
   await mixer.click();

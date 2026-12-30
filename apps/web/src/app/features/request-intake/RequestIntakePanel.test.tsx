@@ -68,10 +68,20 @@ function Harness({ showPanel = true }: { showPanel?: boolean }) {
 function renderIntake() {
   return render(<Harness />, { wrapper: Wrapper });
 }
+function expandDetails(id: 'intake-notes' | 'intake-options') {
+  const disclosure = screen.getByTestId<HTMLDetailsElement>(id);
+  if (!disclosure.open) fireEvent.click(disclosure.querySelector('summary')!);
+  expect(disclosure).toHaveAttribute('open');
+}
+
+function requestAssistance() {
+  expandDetails('intake-options');
+  fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+}
+
 async function start() {
-  fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-    target: { value: 'repair' },
-  });
+  fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
+  expandDetails('intake-notes');
   fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), { target: { value: DESCRIPTION } });
   const button = screen.getByRole('button', { name: 'Start guided questions' });
   await waitFor(() => expect(button).not.toBeDisabled());
@@ -238,6 +248,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     mock.onPatch(`${ROOT}/intake-owned`).reply(200, { ...base, revision: 2 });
     renderIntake();
     await start();
+    expandDetails('intake-options');
     expect(screen.getByText('Second bathroom')).toBeVisible();
     expect(screen.getByText('Question 1 of 2')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Remove note' }));
@@ -310,9 +321,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       .reply(200, { ...base, revision: 2, answers: { hazards: ['none'] } });
     mock.onPost(`${ROOT}/intake-owned/assist`).reply(200, { revision: 2, result: aiResult() });
     renderIntake();
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const begin = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(begin).not.toBeDisabled());
     fireEvent.click(begin);
@@ -424,9 +433,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
         }),
     );
     renderIntake();
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const startButton = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(startButton).not.toBeDisabled());
     fireEvent.click(startButton);
@@ -467,10 +474,19 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
 
   it('creates a draft only after the customer explicitly selects a work type', async () => {
     renderIntake();
-    await screen.findByLabelText('What would you like done?');
+    const repair = await screen.findByRole('radio', { name: 'Repair a fault' });
+    const install = screen.getByRole('radio', { name: 'New installation' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(repair).not.toBeChecked();
+    expect(install).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Start guided questions' })).toBeDisabled();
+    fireEvent.click(install);
+    expect(install).toBeChecked();
+    expect(repair).not.toBeChecked();
+    expect(screen.getByTestId('intake-notes')).not.toHaveAttribute('open');
     expect(mock.history.post).toHaveLength(0);
     await start();
+    expect(screen.getByTestId('intake-options')).not.toHaveAttribute('open');
     expect(JSON.parse(mock.history.post[0].data as string)).toEqual({
       categoryId: 'cat-plumbing',
       workType: 'repair',
@@ -500,6 +516,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
     expect(screen.getByTestId('intake-save-status')).not.toHaveTextContent('Answers saved');
     await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expandDetails('intake-options');
     fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), {
       target: { value: 'A newer description kept while saving.' },
     });
@@ -610,7 +627,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     );
     renderIntake();
     await start();
-    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    requestAssistance();
     const confirm = await screen.findByRole('button', { name: 'Confirm this answer' });
     expect(screen.getByRole('radio', { name: 'Under the sink' })).not.toBeChecked();
     expect(mock.history.patch).toHaveLength(0);
@@ -635,7 +652,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     });
     renderIntake();
     await start();
-    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    requestAssistance();
     await screen.findByText(/AI is not configured/);
     expect(screen.queryByText('AI assisted suggestions:')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirm this answer' })).toBeNull();
@@ -654,6 +671,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     expect(mock.history.get.some((item) => item.url === `${ROOT}/intake-owned`)).toBe(false);
     fireEvent.click(resume);
     await waitFor(() => expect(screen.getByRole('radio', { name: 'On the wall' })).toBeChecked());
+    expandDetails('intake-options');
     expect(screen.getByLabelText(DESCRIPTION_LABEL)).toHaveValue(DESCRIPTION);
   });
 
@@ -672,6 +690,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       );
     renderIntake();
     await start();
+    expandDetails('intake-options');
     fireEvent.change(screen.getByLabelText(DESCRIPTION_LABEL), {
       target: { value: 'My unsaved local edit.' },
     });
@@ -702,6 +721,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     await start();
     fireEvent.click(screen.getByRole('radio', { name: 'Under the sink' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change language' }));
+    expandDetails('intake-options');
     expect(screen.getByTestId('request-intake')).toHaveAttribute('dir', 'rtl');
     expect(screen.getByLabelText('ما الذي تريد إصلاحه؟ وما الأعراض التي لاحظتها؟')).toHaveValue(
       DESCRIPTION,
@@ -750,7 +770,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     mock.onPost(`${ROOT}/intake-owned/assist`).reply(503, {});
     renderIntake();
     await start();
-    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    requestAssistance();
     await screen.findByText(/The AI assistant could not be reached/);
     expect(screen.getByRole('radio', { name: 'Under the sink' })).not.toBeDisabled();
     expect(screen.getByTestId('intake-save-status')).toHaveTextContent('Answers saved');
@@ -776,7 +796,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
     renderIntake();
     await start();
     expect(screen.queryByRole('radio', { name: 'Today' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+    requestAssistance();
     await screen.findByRole('radio', { name: 'Today' });
     expect(screen.queryByRole('radio', { name: 'Under the sink' })).toBeNull();
   });
@@ -793,7 +813,7 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       );
       renderIntake();
       await start();
-      fireEvent.click(screen.getByRole('button', { name: 'Help me describe this with AI' }));
+      requestAssistance();
       await waitFor(() =>
         expect(mock.history.post.filter((item) => item.url?.endsWith('/assist'))).toHaveLength(1),
       );
@@ -812,6 +832,66 @@ describe('RequestIntakePanel — server-owned scope and draft persistence', () =
       );
     },
   );
+
+  it('steps integer quantities within the active template limits without prefilling an answer', async () => {
+    const view = guidedFixture();
+    view.questions = [{ ...view.questions[1], integer: true, min: 2, max: 3 }];
+    mock.onPost(ROOT).reply(201, view);
+    renderIntake();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
+    const begin = screen.getByRole('button', { name: 'Start guided questions' });
+    await waitFor(() => expect(begin).toBeEnabled());
+    fireEvent.click(begin);
+    const input = await screen.findByRole('spinbutton');
+    const plus = screen.getByRole('button', { name: 'Increase quantity' });
+    const minus = screen.getByRole('button', { name: 'Decrease quantity' });
+    expect(input).toHaveValue(null);
+    expect(minus).toBeDisabled();
+    fireEvent.click(plus);
+    expect(input).toHaveValue(2);
+    expect(minus).toBeDisabled();
+    fireEvent.click(plus);
+    expect(input).toHaveValue(3);
+    expect(plus).toBeDisabled();
+    fireEvent.click(minus);
+    expect(input).toHaveValue(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear answer' }));
+    expect(input).toHaveValue(null);
+  });
+
+  it('goes directly to the chosen answer and keeps other answers through another review', async () => {
+    const ready = guidedFixture();
+    ready.answers = { 'fixture.location': 'under_sink', quantity: 3 };
+    ready.evaluation = { ...readyEvaluation, answeredCount: 2, totalRequired: 2 };
+    mock.onPost(ROOT).reply(201, ready);
+    mock.onPatch(`${ROOT}/intake-owned`).reply(200, {
+      ...ready,
+      revision: 2,
+      answers: { ...ready.answers, quantity: 4 },
+    });
+    renderIntake();
+    await start();
+    const review = screen.getByRole('button', { name: 'Review scope' });
+    fireEvent.click(review);
+    fireEvent.click(await screen.findByTestId('edit-answer-quantity'));
+    const quantity = await screen.findByRole('spinbutton', { name: 'How many items?' });
+    expect(quantity).toHaveValue(3);
+    expect(screen.queryByTestId('intake-review')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Under the sink' })).toBeNull();
+    fireEvent.change(quantity, { target: { value: '4' } });
+    expect(review).toBeDisabled();
+    await waitFor(() => expect(review).toBeEnabled());
+    expect(mock.history.patch).toHaveLength(1);
+    expect(JSON.parse(mock.history.patch[0].data as string)).toEqual({
+      expectedRevision: 1,
+      answers: { quantity: 4 },
+    });
+    fireEvent.click(review);
+    fireEvent.click(await screen.findByTestId('edit-answer-fixture.location'));
+    expect(await screen.findByRole('radio', { name: 'Under the sink' })).toBeChecked();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    expect(mock.history.post.some((call) => call.url?.endsWith('/review'))).toBe(false);
+  });
 
   it('opens the full review at its heading so the customer sees what they are approving', async () => {
     const { scroll, restore } = mockScroll();

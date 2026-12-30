@@ -7,7 +7,11 @@ import { seedLanguage } from './fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { adminJar, api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
 import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 import { serveVendoredAssets } from './prototype-assets';
 
 // R18 — the primary cross-role journey, end to end in real browsers.
@@ -241,9 +245,8 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await expect(
       seekerPage.getByRole('button', { name: 'Review request description', exact: true }),
     ).toHaveCount(0);
-    await seekerPage
-      .getByLabel('What would you like done?', { exact: true })
-      .selectOption('inspect');
+    await chooseWorkType(seekerPage, 'inspect');
+    await openIntakeSection(seekerPage, 'intake-notes');
     await seekerPage
       .locator('#intake-description')
       .fill('Please inspect a dripping kitchen tap and confirm the work required.');

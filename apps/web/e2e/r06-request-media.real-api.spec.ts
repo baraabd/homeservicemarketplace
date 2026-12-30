@@ -5,7 +5,11 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { seedLanguage } from './fixtures';
 import { api, loginViaUi, newJar, otpFor, REAL_API, type Account, type Jar } from './real-api';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 
 // R06 — request media authority, through the real browser, API, storage and
 // Postgres. Nothing here is stubbed: the wizard uploads real bytes to the real
@@ -203,7 +207,8 @@ test.describe('R06 request media authority — real browser, API, storage and Po
     await page.goto(`${BASE_URL}/home`);
 
     await page.getByTestId('service-categories-grid').getByRole('button').first().click();
-    await page.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+    await chooseWorkType(page, 'inspect');
+    await openIntakeSection(page, 'intake-notes');
     await page
       .locator('#intake-description')
       .fill('Please inspect the fixture shown in the attached image.');

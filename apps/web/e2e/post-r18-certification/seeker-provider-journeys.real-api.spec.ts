@@ -8,7 +8,11 @@ import type {
 import { api, completeDraft, acceptTerms } from '../real-api';
 import { supplyEvidence, submitVerificationCase, waitForEvidenceClean } from '../phase3-activation';
 import { openReviewTask } from '../admin-review-tabs';
-import { completeIntakeQuestions } from '../request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from '../request-intake-helpers';
 import { test, expect, request, refreshJar, isCall, command } from './fixtures';
 
 // Genuine published onboarding endpoints establish the prerequisites. The
@@ -123,7 +127,8 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   expect(category).toBeDefined();
   await s.getByRole('button', { name: /post\s+new job/i }).click();
   await s.getByTestId('job-service-category').selectOption(category!.id);
-  await s.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+  await chooseWorkType(s, 'inspect');
+  await openIntakeSection(s, 'intake-notes');
   await s
     .locator('#intake-description')
     .fill(`R35 ${info.project.name}: inspect a dripping kitchen tap.`);
