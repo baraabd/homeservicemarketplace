@@ -109,7 +109,7 @@ export function ProviderAssistance({
         title={compact ? label : undefined}
         className={
           compact
-            ? 'flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-semibold text-indigo-800 hover:bg-pv-surface-sunken dark:text-indigo-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600'
+            ? 'flex min-h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-xs font-semibold text-pv-muted hover:bg-pv-surface-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600'
             : 'inline-flex min-h-11 items-center gap-2 self-start rounded-xl px-2 text-sm font-bold text-indigo-800 hover:bg-indigo-50 dark:text-indigo-200 dark:hover:bg-indigo-950'
         }
         type="button"
@@ -118,8 +118,8 @@ export function ProviderAssistance({
           if (consent.analytics) void feedback(step);
         }}
       >
-        <CircleHelp size={compact ? 16 : 18} aria-hidden />
-        {compact ? (ar ? 'مساعدة' : 'Help') : label}
+        <CircleHelp size={compact ? 16 : 18} strokeWidth={compact ? 1.5 : 2} aria-hidden />
+        {compact ? <span className="hidden sm:inline">{ar ? 'مساعدة' : 'Help'}</span> : label}
       </button>
       <dialog
         dir={dir}
