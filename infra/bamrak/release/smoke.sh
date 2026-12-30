@@ -62,7 +62,20 @@ PY
 # No host ports. Probe over the isolated Compose network from the API image.
 "${dc[@]}" exec -T api node --input-type=module - "$sha" <<'JS'
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
+// Exercise the operator entry point shipped in the API runner. Only parse
+// synthetic arguments here. Neither a grant nor a database lookup is needed.
+const operator = createRequire(import.meta.url)(
+  './node_modules/@homeservicemarketplace/database/dist/initial-operator-grant.js',
+);
+const preview = ['--email', 'operator@example.invalid'];
+assert.equal(typeof operator.grantInitialOperator, 'function');
+assert.deepEqual(operator.parseInitialOperatorArgs(preview, {}), { email: preview[1], apply: false });
+assert.throws(
+  () => operator.parseInitialOperatorArgs([...preview, '--apply', '--confirm-user-id', 'fixture'], {}),
+  /explicit operator approval/,
+);
 const sha = process.argv[2];
 async function probe(url, status = 200) {
   for (let attempt = 0; ; attempt++) {
