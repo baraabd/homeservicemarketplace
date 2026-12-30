@@ -124,11 +124,15 @@ async function writeMarketRegistry(
       }
       // An administrator can remove this setting to close a market. The
       // history survives deletion, so a later deploy must leave it closed.
+      // An empty installation placeholder may predate onboarding setup. An
+      // operator-cleared list has history and must stay closed.
+      const emptyPlaceholder =
+        options.firstInstallOnly && Array.isArray(existing?.value) && existing.value.length === 0;
       const previouslyConfigured =
-        !existing &&
+        (!existing || emptyPlaceholder) &&
         options.firstInstallOnly &&
         (await tx.platformSettingHistory.findFirst({ where: { key }, select: { id: true } }));
-      if ((existing && !options.replace) || previouslyConfigured) {
+      if ((existing && !emptyPlaceholder && !options.replace) || previouslyConfigured) {
         return { outcome: 'REFUSED_DIFFERENT', key, previousCountryCodes };
       }
       if (options.dryRun) {

@@ -106,8 +106,8 @@ services:
     environment:
       # Initialize missing reference data only. Existing administrator decisions win.
       BAMRAK_SERVICE_CATALOG: "if-empty"
-      BAMRAK_ONBOARDING_MARKETS: "${BAMRAK_ONBOARDING_MARKETS:-}"
-      BAMRAK_IDENTITY_POLICY: "${BAMRAK_IDENTITY_POLICY:-}"
+      BAMRAK_ONBOARDING_MARKETS: "SY"
+      BAMRAK_IDENTITY_POLICY: "identity-v1"
       DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt
 
   grants:

@@ -48,7 +48,7 @@ suite('Bamrak onboarding on a freshly migrated database', () => {
         ...process.env,
         NODE_ENV: 'production',
         DATABASE_URL: url.toString(),
-        BAMRAK_ONBOARDING_MARKETS: 'SY,SE',
+        BAMRAK_ONBOARDING_MARKETS: 'SY',
         BAMRAK_IDENTITY_POLICY: 'identity-v1',
         BAMRAK_SERVICE_CATALOG: 'if-empty',
         ...overrides,
@@ -87,7 +87,6 @@ suite('Bamrak onboarding on a freshly migrated database', () => {
     ).toBe(1);
     expect((await markets.list('new-provider')).markets).toMatchObject([
       { countryCode: 'SY', timezone: { kind: 'RESOLVED', id: 'Asia/Damascus' } },
-      { countryCode: 'SE', timezone: { kind: 'RESOLVED', id: 'Europe/Stockholm' } },
     ]);
     const syria = await cities.list('SY');
     expect(syria.catalogAvailable).toBe(true);
@@ -96,11 +95,38 @@ suite('Bamrak onboarding on a freshly migrated database', () => {
     await expect(cities.resolve({ countryCode: 'SY', cityId })).resolves.toMatchObject({
       id: cityId,
     });
-    await expect(cities.resolve({ countryCode: 'SE', cityId })).rejects.toMatchObject({
-      details: { reason: 'CITY_COUNTRY_MISMATCH' },
+    await expect(cities.list('SE')).rejects.toMatchObject({
+      details: { reason: 'MARKET_NOT_SUPPORTED' },
     });
     await expect(cities.list('SA')).rejects.toMatchObject({
       details: { reason: 'MARKET_NOT_SUPPORTED' },
+    });
+  });
+
+  it('fills only a never-configured empty registry and preserves a subsequent closure', async () => {
+    await db.platformSetting.create({ data: { ...where, value: [] } });
+    await deploy();
+    const registry = await db.platformSetting.findUniqueOrThrow({ where });
+    expect(registry.value).toMatchObject([
+      { countryCode: 'SY', enabled: true, defaultTimezone: 'Asia/Damascus' },
+    ]);
+    await db.platformSetting.update({ where, data: { value: [] } });
+    await deploy();
+    expect((await db.platformSetting.findUniqueOrThrow({ where })).value).toEqual([]);
+    expect(await db.platformSettingHistory.count({ where })).toBe(1);
+  });
+
+  it('retains a previously configured second country and rejects cross-country cities', async () => {
+    await deploy({ BAMRAK_ONBOARDING_MARKETS: 'SY,SE' });
+    await deploy();
+    const prisma = { client: db } as PrismaService;
+    const registry = new MarketRegistryService(new PlatformSettingRepository(prisma));
+    expect((await registry.enabled()).map(({ countryCode }) => countryCode)).toEqual(['SY', 'SE']);
+    const cities = new ProviderWorkAreaCitiesService(prisma, registry);
+    await expect(
+      cities.resolve({ countryCode: 'SE', cityId: 'geonames-170063' }),
+    ).rejects.toMatchObject({
+      details: { reason: 'CITY_COUNTRY_MISMATCH' },
     });
   });
 
@@ -137,7 +163,7 @@ suite('Bamrak onboarding on a freshly migrated database', () => {
     }
     expect(required(null, null)).toEqual(['INDIVIDUAL_IDENTITY']);
     expect(required('INDIVIDUAL', 'SY')).toEqual(['INDIVIDUAL_IDENTITY']);
-    expect(required('BUSINESS', 'SE')).toEqual([
+    expect(required('BUSINESS', 'SY')).toEqual([
       'AUTHORIZED_REPRESENTATIVE_IDENTITY',
       'BUSINESS_REGISTRATION',
     ]);

@@ -6,11 +6,11 @@ A successful schema migration alone can leave a new provider without markets, se
 
 | Migrator setting | Meaning | Existing data |
 | --- | --- | --- |
-| `BAMRAK_ONBOARDING_MARKETS` | Comma-separated approved country codes from SY, SE, SA, CA. Leave blank for operator-managed markets. | Preserves an existing registry and respects previous removal. |
-| `BAMRAK_IDENTITY_POLICY=identity-v1` | For a new installation requiring an individual ID, with representative ID and registration for businesses. Enable only if those requirements are approved. | Preserves all existing policies, including retired, scheduled and scoped policies. |
+| `BAMRAK_ONBOARDING_MARKETS=SY` | On a new Bamrak installation, only Syria is enabled and hours use Asia/Damascus. | Preserves configured countries, disabled entries and previous removals. Only a missing or empty registry with no change history is initialized. |
+| `BAMRAK_IDENTITY_POLICY=identity-v1` | Individuals must supply ID. A business must supply its authorized representative's ID and business registration. Evidence checks and review remain mandatory for approval. | Preserves existing policies, including retired, scheduled and scoped policies. |
 | `BAMRAK_SERVICE_CATALOG=if-empty` | Installs the canonical catalog in the Hetzner trial stack. Other deployments opt in. | Any category, even an archived one, prevents initialization. |
 
-For a trial approved for Syria and Sweden with the above identity requirements, set `BAMRAK_ONBOARDING_MARKETS=SY,SE` and `BAMRAK_IDENTITY_POLICY=identity-v1`. Never infer launch countries from a phone prefix or GPS. A blank value does not enable a country or publish a policy. Do not run the development seed on customer data.
+The Bamrak Hetzner manifest supplies these approved values to the migrator. Other deployments retain their own settings. Never infer launch countries from a phone prefix or GPS. Do not run the development seed on customer data.
 
 Review the migration log. `REFUSED_DIFFERENT` leaves the existing market decision intact. `PRESERVED` leaves all document requirements intact. `CHECK_MARKET_REGISTRY` and `CHECK_FIRST_STEP_POLICY` indicate missing prerequisites for a new unscoped applicant. Inspect existing settings in admin and correct the approved configuration there. A market list with disabled or malformed entries also needs operator review. Re-running deployment does not reopen a withdrawn market or retire a policy.
 
