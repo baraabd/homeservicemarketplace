@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Icon, type DivIcon, type Marker as LeafletMarker } from 'leaflet';
-import { MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
+import { Marker, useMap } from 'react-leaflet';
 import { MapPin } from 'lucide-react';
 
-// ─── Leaflet base styles + default-marker icon fix ───────────────────────────
-//
-// Leaflet ships its CSS as a sibling asset; Vite users must import it at the
-// module scope of any component that mounts a map. Without this, tiles render
-// but the zoom controls and attribution overlay show as unstyled DOM noise.
-import 'leaflet/dist/leaflet.css';
-//
+import { StreetMap } from './StreetMap';
+
 // The default marker icon URLs that Leaflet bakes into its bundled CSS resolve
 // against the page origin (e.g. `/images/marker-icon.png`), which breaks under
 // every modern bundler — the assets live inside the leaflet package, not at
@@ -30,37 +25,8 @@ import shadowUrl from 'leaflet/dist/images/marker-shadow.png?no-inline';
 delete (Icon.Default.prototype as unknown as { _getIconUrl?: unknown })._getIconUrl;
 Icon.Default.mergeOptions({ iconRetinaUrl, iconUrl, shadowUrl });
 
-// Phase 4 Feature 4 (revised) — interactive map with a draggable marker.
-//
-// Used by:
-//   - JobWizardModal.tsx (Location & Time step) — pin the captured
-//     coordinates from the "Use my current location" flow.
-//   - SavedAddressesPage.tsx — let the user fine-tune the saved
-//     address pin before saving.
-//
-// Migration note: previously rendered through @react-google-maps/api against
-// the Google Maps JS API; now uses Leaflet + OpenStreetMap tiles for the
-// rendering layer (free, no API key) while the reverse-geocoding utility
-// (apps/web/src/lib/reverse-geocode.ts) still calls the Google Geocoding API
-// over plain HTTP. The prop contract — { lat, lng, onCoordsChange } — is
-// unchanged so JobWizardModal and SavedAddressesPage need no changes.
-//
-// Graceful fallback contract (unchanged):
-//   - When `lat` / `lng` are null (the user hasn't captured a location yet),
-//     a non-interactive Placeholder renders so the parent doesn't have to
-//     conditionally mount us.
-//   - The marker is draggable; its drag-end fires `onCoordsChange` so the
-//     parent can update its captured-coords state.
-//   - OpenStreetMap tile usage is governed by the OSMF tile usage policy
-//     (https://operations.osmfoundation.org/policies/tiles/). Production
-//     deployments should provision their own tile server or a paid tile
-//     provider rather than relying on the public OSM tile servers at scale.
-
 const MAP_HEIGHT = 200;
 const DEFAULT_ZOOM = 15;
-const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 const containerStyle: React.CSSProperties = {
   width: '100%',
@@ -229,8 +195,8 @@ export function LocationMap({
   };
 
   return (
-    <div aria-label={ariaLabel} style={style}>
-      <MapContainer
+    <div role="region" aria-label={ariaLabel} style={style}>
+      <StreetMap
         center={center}
         zoom={DEFAULT_ZOOM}
         scrollWheelZoom={false}
@@ -238,7 +204,6 @@ export function LocationMap({
       >
         <MapResizer />
         <MapViewport center={center} requestId={centerRequestId} />
-        <TileLayer attribution={OSM_ATTRIBUTION} url={OSM_TILE_URL} />
         <Marker
           position={center}
           draggable={Boolean(onCoordsChange)}
@@ -246,7 +211,7 @@ export function LocationMap({
           ref={markerRef}
           {...(icon ? { icon } : {})}
         />
-      </MapContainer>
+      </StreetMap>
     </div>
   );
 }

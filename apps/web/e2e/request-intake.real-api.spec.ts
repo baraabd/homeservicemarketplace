@@ -113,7 +113,7 @@ async function customer(
   const assets = await serveVendoredAssets(page);
   // External tile availability is outside this application's acceptance gate.
   // Keep the real Leaflet/address flow while isolating its decorative imagery.
-  await page.route(/^https:\/\/[abc]\.tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/, (route) =>
+  await page.route(/^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/, (route) =>
     route.fulfill({
       status: 200,
       contentType: 'image/png',

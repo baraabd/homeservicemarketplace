@@ -1,3 +1,4 @@
+import { expectStreetMap } from './street-map';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoHorizontalPageOverflow } from './fixtures';
 import { assertFontsReady } from './prototype-assets';
@@ -10,7 +11,7 @@ async function openSavedWorkArea(page: Page, lang: 'en' | 'ar') {
   const fixture = await installProviderMarketWorkspace(page, lang);
   await page.goto('/provider/jobs');
   await expect(page.getByTestId('provider-map-work-area')).toHaveText(areaName(lang));
-  await expect(page.locator('.leaflet-tile-loaded').first()).toBeVisible();
+  await expectStreetMap(page.locator('.leaflet-container'));
   await assertFontsReady(page);
   expect(fixture.missing).toEqual([]);
 }

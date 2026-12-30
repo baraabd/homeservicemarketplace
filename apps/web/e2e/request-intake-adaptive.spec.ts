@@ -230,7 +230,7 @@ async function intakeFixture(
       },
     },
   });
-  await page.route('https://*.tile.openstreetmap.org/**', (route) =>
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: PNG }),
   );
   await page.route('**/v1/me/request-intakes**', async (route) => {
