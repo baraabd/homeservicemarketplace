@@ -23,6 +23,9 @@
   border-radius: 1rem;
   padding: 0;
 }
+.ap-wallet .ap-qr[aria-hidden='true'] {
+  visibility: hidden;
+}
 .ap-wallet-address {
   display: grid;
   justify-items: center;

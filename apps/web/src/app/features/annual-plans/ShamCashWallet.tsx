@@ -39,6 +39,7 @@ export function ShamCashWallet({
         </svg>
       </div>
       {children}
+      {!ready && <p role="status">{ar ? 'جارٍ التحقق من الرمز…' : 'Checking QR code…'}</p>}
       {ready && (
         <>
           <div className="ap-wallet-address">

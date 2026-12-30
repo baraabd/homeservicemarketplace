@@ -6,11 +6,14 @@ import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } 
 // concurrent review invariants belong to the separate API integration suite.
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0c0AAAAASUVORK5CYII=';
+// Synthetic 25-module QR for the wallet fixture, distinct from the receipt image.
+const walletImage =
+  'iVBORw0KGgoAAAANSUhEUgAAAQgAAAEIAQMAAACZOPi8AAAABlBMVEX///83SXFyX5WNAAAE7klEQVR4AWNgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGAYWSoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYRpYKBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGhpGlgoGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFkqWBgYGBg+P////////8zMPxn+M/A8J+BgeH/////////z8DAwDCyVDAwMDAw/GdgYGBg+M/w//9/BgYGhv8MDP8ZGBgYGP4zMDAwjCwVDAwMDAz/Gf7//8/wn4HhP8P//wz//zMw/Gf4//8/w38GBgaGkaWCgYGBgeE/w////xn+M/xn+M/w/z/D//8M/xn+///P8J+BgYFhZKlgYGBgYPjP8P//f4b/DAz/Gf4zMPxnYGD4z/D//3+G/wwMDAwjSwUDAwMDw38GBgYGhv8M////Z/j/n+E/A8N/BgYGBob/DAwMDCNLBQMDAwPD/////////5/hP8N/hv8M/xn+M/z/////////GRgYGEaWCgYGBgYGBgYGBgYGBgaG/////2dgYPjPwMDAwMDAwMDAwMAwslQwMDAwMPz/////f4b///8z/Gf4/5/hP8N/hv8M/xn+MzAwMDCMLBUMDAwMDP///2dgYGD4z/Cf4T8Dw3+G//8ZGBj+M/xnYGBgYBhZKhgYGBgYGP4z/Gf4/5/hP8N/Bob/DP//MzAwMPz/z/CfgYGBYWSpYGBgYGD4//8/w///DP8Z/jMw/Gf4//////8M//8z/P/PwMDAMLJUMDAwMDD8/8/w/////////2dg+P+f4T/D/////zP8Z/jPwMDAMLJUMDAwMDD8/8/w/z8Dw38GBob/DAz/Gf4zMDAw/Gf4z8DAwMAwslQwMDAwMPxnYGBg+P///38GBgYGhv//GRj+///P8J/hPwMDA8PIUsHAwMDA8J/h////DAwM////Z/jPwPD//////xn+MzD8Z2BgYBhZKhgYGBgY/jP8Z/jP8P//f4b//xn+M/z///////8M/xn+MzAwMIwsFQwMDAwMDAwMDAwMDAz//zP8/8/w//9/BgaG/wwM/xkYGBgYRpYKBgYGBob/////////P8P//wwM/xn+M/xn+M/w/z8Dw38GBgaGkaWCgYGBgeE/AwMDA8N/Bob/DAz/Gf4z/GdgYPj/n4HhPwMDA8PIUsHAwMDA8J/h////DP8Z/v///5/hP8P////////P8J/hPwMDA8PIUsHAwMDA8J/h////DP8Z/jP8//+f4T/D//////9nYGBgYGBgYBhZKhgYGBgY/jP8//+f4T/DfwYGBob///8zMDAwMDAwMPxnYGBgGFkqGBgYGBj+MzAwMDD8Z/jPwPCfgYHh/3+G/wz//zMw/GdgYGAYWSoYGBgYGP7/////////DP8Z/jMw/GdgYGBg+M/A8P//fwYGBoaRpYKBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFhZKlgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgGFkqGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGEaWCgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBoaRpQIAKrdWNwd5MeEAAAAASUVORK5CYII=';
 const shamCash: ShamCashConfig = {
   enabled: true,
   version: 3,
   recipientLabel: '0123456789abcdef'.repeat(2),
-  qrImageUrl: 'data:image/png;base64,' + image,
+  qrImageUrl: 'data:image/png;base64,' + walletImage,
   instructionsAr: 'تحقق من المستلم',
   instructionsEn: 'Verify recipient',
   sypPerUsd: 100,
@@ -186,7 +189,12 @@ test('Arabic Finance replaces the QR and shares only the new wallet code', async
   await expect(qr).toHaveAttribute('src', /^data:image\/png;base64,/);
   expect(await qr.getAttribute('src')).not.toBe(shamCash.qrImageUrl);
   await expectNoHorizontalPageOverflow(page);
-  await wallet.fill('ba'.repeat(16));
+  await page.getByLabel('استيراد كود المحفظة من صورة').setInputFiles({
+    name: 'wallet.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(walletImage, 'base64'),
+  });
+  await expect(wallet).toHaveValue(shamCash.recipientLabel);
   await expect(qr).toHaveCount(0);
   await expect(share).toHaveCount(0);
   await expect(generate).toBeVisible();
