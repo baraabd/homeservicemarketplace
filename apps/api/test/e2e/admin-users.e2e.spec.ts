@@ -44,9 +44,10 @@ import { PermissionResolverService } from '../../src/modules/iam/authorization/s
 
 jest.setTimeout(15_000);
 
+let primaryAdminId: string | undefined;
 function makeConfig(): AppConfigService {
   return {
-    get: () => undefined,
+    get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? primaryAdminId : undefined),
     get isProduction() {
       return false;
     },
@@ -104,6 +105,7 @@ async function bootApp(): Promise<INestApplication> {
         provide: PrismaService,
         useValue: {
           client: {
+            user: { findFirst: async () => ({ id: 'admin-1' }) },
             userRole: { findFirst: async () => (liveAdmin ? { roleId: 'admin' } : null) },
           },
         },
@@ -183,6 +185,7 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
     canEditRoles = true;
     canWriteUsers = true;
     liveAdmin = true;
+    primaryAdminId = 'admin-1';
   });
 
   describe('auth gating', () => {
@@ -337,6 +340,23 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
     });
 
+    it('denies all administrators if the server has no primary ID', async () => {
+      primaryAdminId = undefined;
+      await request(app.getHttpServer()).patch(path).send(body).expect(403);
+      expect(memberships.change).not.toHaveBeenCalled();
+    });
+
+    it('denies a second admin even with every permission and a forged primary claim', async () => {
+      fakeAuthedUser = {
+        id: 'admin-2',
+        sessionId: 's',
+        jti: 'j',
+        roles: ['admin', 'technical', 'primary_admin'],
+      };
+      await request(app.getHttpServer()).patch(path).send(body).expect(403);
+      expect(memberships.change).not.toHaveBeenCalled();
+    });
+
     it('passes only the authenticated reviewer, path target and validated change', async () => {
       memberships.change.mockResolvedValue({ user: USER_FIXTURE });
       await request(app.getHttpServer()).patch(path).send(body).expect(200);
@@ -345,6 +365,7 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
 
     it.each([
       { role: 'root' },
+      { isPrimaryAdmin: true },
       { action: 'replace' },
       { reviewerId: 'other' },
       { expectedRoles: ['customer', 'customer'] },

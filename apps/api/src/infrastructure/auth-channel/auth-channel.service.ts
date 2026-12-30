@@ -6,6 +6,8 @@ import {
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 
+import { AppConfigService } from '../../config/app-config.service';
+import { assertPrimaryAdmin } from '../../modules/iam/authorization/primary-admin';
 import { AppError } from '../../shared/errors/app-error';
 import { lockAuthAccount } from '../persistence/iam/auth-account-lock';
 import { PlatformSettingRepository } from '../persistence/settings/platform-setting.repository';
@@ -18,6 +20,7 @@ export class AuthChannelService {
   constructor(
     private readonly settings: PlatformSettingRepository,
     private readonly whatsapp: WhatsAppAuthAdapter,
+    private readonly config: AppConfigService,
   ) {}
 
   async getChannel(tx?: PrismaTx): Promise<AuthOtpChannel> {
@@ -61,10 +64,14 @@ export class AuthChannelService {
    * remove the operator's own verified way back into the platform. New sign-ins
    * use only the selected method; issued challenges retain their bound contact. */
   async assertSelectable(channel: unknown, adminUserId: string, tx: PrismaTx): Promise<void> {
+    // The global channel also controls the primary administrator's next login.
+    // Only that account may switch it or restore the default once designated.
     if (channel !== 'email' && channel !== 'whatsapp')
       throw new AppError('VALIDATION_ERROR', 'Unsupported authentication channel.', 400);
-    if (channel === 'whatsapp') this.assertWhatsAppReady();
     await lockAuthAccount(tx, adminUserId);
+    if (this.config.get('PRIMARY_ADMIN_USER_ID'))
+      await assertPrimaryAdmin(adminUserId, tx, this.config);
+    if (channel === 'whatsapp') this.assertWhatsAppReady();
     const user = await tx.user.findUnique({
       where: { id: adminUserId },
       select: {

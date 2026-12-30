@@ -1,10 +1,14 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { api } from '../../../../lib/api';
 import { UsersSection } from '../components/UsersSection';
+
+vi.mock('../../../../lib/auth-provider', () => ({
+  useAuth: () => ({ user: { id: 'admin', status: 'ACTIVE', roles: ['admin'] } }),
+}));
 
 let mock: MockAdapter;
 beforeEach(() => {
@@ -40,6 +44,8 @@ it('shows the phone identity for an account registered without an email', async 
   );
   expect(await screen.findByText('+963944123456')).toHaveAttribute('dir', 'ltr');
   expect(screen.getByRole('button', { name: 'Layla Mansour' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'عرض الأدوار · Layla Mansour' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'حسابات الفريق التقني' })).toBeNull();
 });
 
 it('localizes Arabic roles and account states while preserving canonical API filters', async () => {

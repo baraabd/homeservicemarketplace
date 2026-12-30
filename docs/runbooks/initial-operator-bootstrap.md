@@ -59,3 +59,42 @@ credentials are not printed in the summary or audit metadata. No OTP is sent.
 
 This is deliberately not invoked by migrations, an image startup command, CI,
 or automatic deployment. Deployment alone never grants privileges.
+
+## Designate the primary administrator
+
+The initial grant establishes memberships only. The API separately accepts
+one existing administrator's immutable `User.id` as `PRIMARY_ADMIN_USER_ID`.
+The value is never assigned by signup, order of creation, email, the number
+of administrators, a technical membership or a browser request.
+
+1. Verify the intended operator independently. Sign in normally with OTP and
+   check the account and `id` returned by `GET /v1/auth/me` in the browser's
+   Network panel. For a sole initial operator the read-only preview above
+   also returns the ID. Do not copy cookies, tokens or passwords.
+2. Before rolling out this version, set `PRIMARY_ADMIN_USER_ID` in the Coolify
+   **API** environment to that exact ID. Use the same ID across replicas.
+   Restart the API, sign in again and check for `isPrimaryAdmin: true` on
+   the authenticated session. A blank or missing value disables all
+   administrative membership changes, access reviews and technical team
+   management. A list or an email fails configuration validation.
+3. In **Users**, open another eligible, verified account. Check the available
+   actions and confirmation, including the target identity. Admin access
+   requires the applicant's request followed by the primary administrator's
+   decision. Technical-only responders stay in **Settings → Technical team**.
+   A secondary administrator must see read-only roles, and direct writes
+   must return 403. Confirm that the affected user must sign in again and
+   that the audit log records the actor, target and action.
+4. To transfer or recover control, first verify the replacement's existing
+   live admin membership, required permissions and ability to sign in on the
+   current channel. Revoke active sessions of the old and new operators.
+   Drain the old API replicas before serving traffic with the new ID. Verify
+   both accounts as above. If the designated account is inaccessible, use
+   the same out-of-band procedure. Do not turn another account into an
+   administrator by editing the role table.
+
+The primary designation preserves permission checks, OTP, self-edit
+restrictions, the last usable role and the last active administrator. It
+does not bypass provider verification, dispute separation or payment
+approvals. Once configured, only the primary can change the global sign-in
+channel, and only to a channel they have verified. The user directory
+cannot suspend, lock or restore the designated account.

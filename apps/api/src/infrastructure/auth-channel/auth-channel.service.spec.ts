@@ -1,9 +1,10 @@
 import type { PrismaTx } from '@homeservicemarketplace/database';
+import type { AppConfigService } from '../../config/app-config.service';
 import type { PlatformSettingRepository } from '../persistence/settings/platform-setting.repository';
 import { AuthChannelService } from './auth-channel.service';
 import type { WhatsAppAuthAdapter } from './whatsapp-auth.adapter';
 
-function harness(value?: unknown, configured = false) {
+function harness(value?: unknown, configured = false, primaryId?: string) {
   const settings = {
     findByKey: jest.fn().mockResolvedValue(value === undefined ? null : { value }),
   };
@@ -11,6 +12,9 @@ function harness(value?: unknown, configured = false) {
   const service = new AuthChannelService(
     settings as unknown as PlatformSettingRepository,
     whatsapp as unknown as WhatsAppAuthAdapter,
+    {
+      get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? primaryId : undefined),
+    } as AppConfigService,
   );
   return { settings, whatsapp, service };
 }
@@ -70,10 +74,23 @@ describe('server-owned OTP channel', () => {
     await expect(harness(value).service.getChannel()).rejects.toMatchObject({ status: 503 });
   });
 
-  it('blocks activation before the operator has a verified WhatsApp identity', async () => {
+  it.each(['whatsapp', 'email'])(
+    'refuses a second administrator changing the global channel to %s',
+    async (channel) => {
+      const { service, whatsapp } = harness('email', true, 'primary');
+      const tx = { $queryRaw: jest.fn() };
+      await expect(
+        service.assertSelectable(channel, 'secondary', tx as unknown as PrismaTx),
+      ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
+      expect(whatsapp.isConfigured).not.toHaveBeenCalled();
+    },
+  );
+
+  it('blocks activation before the primary administrator has a verified WhatsApp identity', async () => {
     const tx = {
       $queryRaw: jest.fn(),
       user: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'admin' }),
         findUnique: jest.fn().mockResolvedValue({
           status: 'ACTIVE',
           isActive: true,
@@ -84,7 +101,7 @@ describe('server-owned OTP channel', () => {
       },
     };
     await expect(
-      harness('email', true).service.assertSelectable(
+      harness('email', true, 'admin').service.assertSelectable(
         'whatsapp',
         'admin',
         tx as unknown as PrismaTx,
@@ -92,31 +109,35 @@ describe('server-owned OTP channel', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 
-  it('checks the verified target under the account lock in the supplied transaction', async () => {
-    const tx = {
-      $queryRaw: jest.fn(),
-      user: {
-        findUnique: jest.fn().mockResolvedValue({
-          status: 'ACTIVE',
-          isActive: true,
-          deletedAt: null,
-          phoneNumber: '+966500000001',
-          phoneVerifiedAt: new Date(),
-        }),
-      },
-    };
-    await expect(
-      harness('email', true).service.assertSelectable(
-        'whatsapp',
-        'admin',
-        tx as unknown as PrismaTx,
-      ),
-    ).resolves.toBeUndefined();
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
-    expect(tx.user.findUnique).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'admin' } }),
-    );
-  });
+  it.each([undefined, 'admin'])(
+    'checks the verified contact under lock with primary ID %s',
+    async (primaryId) => {
+      const tx = {
+        $queryRaw: jest.fn(),
+        user: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'admin' }),
+          findUnique: jest.fn().mockResolvedValue({
+            status: 'ACTIVE',
+            isActive: true,
+            deletedAt: null,
+            phoneNumber: '+966500000001',
+            phoneVerifiedAt: new Date(),
+          }),
+        },
+      };
+      await expect(
+        harness('email', true, primaryId).service.assertSelectable(
+          'whatsapp',
+          'admin',
+          tx as unknown as PrismaTx,
+        ),
+      ).resolves.toBeUndefined();
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'admin' } }),
+      );
+    },
+  );
 
   it('blocks email rollback for an operator without a verified email', async () => {
     const tx = {

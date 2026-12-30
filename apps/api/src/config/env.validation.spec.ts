@@ -11,6 +11,16 @@ const baseEnv = {
 };
 
 describe('validateEnv', () => {
+  it('pins at most one primary administrator by ID, never by email or role list', () => {
+    const read = (PRIMARY_ADMIN_USER_ID: string) =>
+      validateEnv({ ...baseEnv, PRIMARY_ADMIN_USER_ID }).PRIMARY_ADMIN_USER_ID;
+    expect(read('  ')).toBeUndefined();
+    expect(read(' admin-id_1 ')).toBe('admin-id_1');
+    for (const invalid of ['id1,id2', 'someone@example.test', '*', 'id1 id2', 'x'.repeat(129)]) {
+      expect(() => read(invalid)).toThrow(/PRIMARY_ADMIN_USER_ID/);
+    }
+  });
+
   it('accepts a complete minimal env', () => {
     const env = validateEnv({ ...baseEnv });
     expect(env.NODE_ENV).toBe('test');

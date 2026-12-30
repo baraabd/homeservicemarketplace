@@ -246,12 +246,13 @@ async function expectTargets(locator: Locator) {
 }
 
 for (const lang of ['en', 'ar'] as const) {
-  test(`${lang}: admin and technical roles show the live counter and urgent incidents link`, async ({
+  test(`${lang}: primary admin with technical access sees the live counter and urgent incidents link`, async ({
     page,
   }, testInfo) => {
     const fixture = await prepare(page, lang, {
       ...signedInAdmin(),
       roles: ['customer', 'admin', 'technical'],
+      isPrimaryAdmin: true,
     });
     await page.goto('/admin/users');
     await expect(
@@ -515,10 +516,28 @@ for (const lang of ['en', 'ar'] as const) {
     await fixture.check();
   });
 
-  test(`${lang}: admin without technical role can provision staff from the separate settings page`, async ({
+  test(`${lang}: ordinary admin cannot provision accounts via the direct team link`, async ({
     page,
   }) => {
-    const fixture = await prepare(page, lang, signedInAdmin());
+    const fixture = await prepare(page, lang, { ...signedInAdmin(), isPrimaryAdmin: false });
+    await page.goto('/admin/settings/technical-team');
+    await expect(
+      page.getByRole('alert').filter({
+        hasText: copy(
+          lang,
+          'Only the primary administrator can manage technical team accounts.',
+          'إدارة حسابات الفريق التقني متاحة للمسؤول الرئيسي فقط.',
+        ),
+      }),
+    ).toBeVisible();
+    expect(fixture.state.requests.filter((r) => r.path === '/v1/technical/accounts')).toEqual([]);
+    await fixture.check();
+  });
+
+  test(`${lang}: primary admin without technical role can provision staff from the separate settings page`, async ({
+    page,
+  }) => {
+    const fixture = await prepare(page, lang, { ...signedInAdmin(), isPrimaryAdmin: true });
     await page.goto('/admin/settings/technical-team');
     await expect(
       page.getByRole('heading', {

@@ -7,6 +7,8 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { useAdminSettings, useUpdateAdminSettings } from '../../hooks/admin/useAdminSettings';
+import { useAuth } from '../../../lib/auth-provider';
+import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { extractAuthError } from '../../../lib/auth-errors';
 import { AuthChannelSetting } from './AuthChannelSetting';
 import '../../features/admin-verification/components/admin-identity-cases.css';
@@ -26,6 +28,9 @@ import { IdentityScanSettings } from '../../features/admin-verification/scanner/
 
 export function SettingsSection({ lang }: { lang: string }) {
   const isAr = lang === 'ar';
+  const { user } = useAuth();
+  // The API omits this flag on installations without a designated administrator.
+  const channelReadOnly = user?.isPrimaryAdmin === false;
   const settingsQuery = useAdminSettings();
   const save = useUpdateAdminSettings();
 
@@ -42,12 +47,13 @@ export function SettingsSection({ lang }: { lang: string }) {
     for (const field of data.schema) {
       // R17-D: a setting the platform does not read is never part of a save.
       if (field.inEffect === false) continue;
+      if (field.key === 'auth.otpChannel' && channelReadOnly) continue;
       if (!shallowEqual(draft[field.key], data.values[field.key])) {
         keys.push(field.key);
       }
     }
     return keys;
-  }, [draft, data]);
+  }, [draft, data, channelReadOnly]);
 
   const isDirty = dirtyKeys.length > 0;
 
@@ -126,19 +132,21 @@ export function SettingsSection({ lang }: { lang: string }) {
   return (
     <div className="admin-review ar-stack">
       <IdentityScanSettings lang={lang} />
-      <Link to="/admin/settings/technical-team" className="ar-card ar-settings-link">
-        <ShieldCheck size={24} aria-hidden />
-        <div className="ar-stack">
-          <h2 className="ar-heading">
-            {isAr ? 'حسابات الفريق التقني' : 'Technical team accounts'}
-          </h2>
-          <p className="ar-muted">
-            {isAr
-              ? 'إدارة حسابات الفريق التقني وصلاحية دخولها. تفاصيل الأعطال متاحة للدور التقني فقط.'
-              : 'Manage technical team accounts and access. Incident details require the technical role.'}
-          </p>
-        </div>
-      </Link>
+      {isPrimaryAdmin(user) && (
+        <Link to="/admin/settings/technical-team" className="ar-card ar-settings-link">
+          <ShieldCheck size={24} aria-hidden />
+          <div className="ar-stack">
+            <h2 className="ar-heading">
+              {isAr ? 'حسابات الفريق التقني' : 'Technical team accounts'}
+            </h2>
+            <p className="ar-muted">
+              {isAr
+                ? 'إدارة حسابات الفريق التقني وصلاحية دخولها. تفاصيل الأعطال متاحة للدور التقني فقط.'
+                : 'Manage technical team accounts and access. Incident details require the technical role.'}
+            </p>
+          </div>
+        </Link>
+      )}
       <Link to="/admin/settings/verification-policies" className="ar-card ar-settings-link">
         <ShieldCheck size={24} aria-hidden />
         <div className="ar-stack">
@@ -194,8 +202,9 @@ export function SettingsSection({ lang }: { lang: string }) {
             .map((field) => (
               <AuthChannelSetting
                 key={field.key}
-                value={draft[field.key]}
+                value={channelReadOnly ? data.values[field.key] : draft[field.key]}
                 savedValue={data.values[field.key]}
+                readOnly={channelReadOnly}
                 lang={lang}
                 disabled={save.isPending}
                 onChange={(v) => {

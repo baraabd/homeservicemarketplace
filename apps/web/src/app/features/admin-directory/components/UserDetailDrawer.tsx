@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { BriefcaseBusiness, History, ShieldCheck, X } from 'lucide-react';
 import type { AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
+import { roleManagementMode } from '../../../../lib/admin/primary-admin';
 import { useLang } from '../../../i18n/LanguageContext';
 import { extractAuthError } from '../../../../lib/auth-errors';
 import {
@@ -118,6 +119,8 @@ export function UserDetailDrawer({
     user?.isActive && (user.status === 'ACTIVE' || user.status === 'PENDING_VERIFICATION');
   const isAdmin = Boolean(meUser?.id && meUser.roles.includes('admin'));
   const dedicated = user?.roles.includes('technical') && !user.roles.includes('admin');
+  const canShowStatus =
+    isAdmin && user && !dedicated && !user.isPrimaryAdmin && user.status !== 'DELETED';
   const staff = user?.roles.some((role) => role === 'admin' || role === 'technical');
 
   const L = {
@@ -128,9 +131,7 @@ export function UserDetailDrawer({
     verificationRequired: isAr
       ? 'لا يزال توثيق بيانات التواصل مطلوبًا. إعادة تفعيل الوصول لا توثّق البريد الإلكتروني أو رقم واتساب.'
       : 'Contact verification is still required. Restoring access does not verify an email address or WhatsApp number.',
-    selfWarning: isAr
-      ? 'لا يمكنك تعطيل حسابك الخاص. يمكن لمسؤول آخر تعديل أدوارك.'
-      : 'You cannot disable your own account. Another administrator can change your roles.',
+    selfWarning: isAr ? 'لا يمكنك تعطيل حسابك الخاص.' : 'You cannot disable your own account.',
     loading: isAr ? 'جارٍ التحميل…' : 'Loading…',
     saving: isAr ? 'جارٍ الحفظ…' : 'Saving…',
     saveFailed: isAr ? 'فشل التحديث.' : 'Update failed.',
@@ -143,7 +144,7 @@ export function UserDetailDrawer({
   };
 
   const onFlip = (next: 'ACTIVE' | 'SUSPENDED') => {
-    if (!user || user.status === 'DELETED' || isSelf || !isAdmin || dedicated || busy) return;
+    if (!canShowStatus || isSelf || busy) return;
     setStatus.mutate({ userId, body: { status: next } });
   };
 
@@ -230,12 +231,12 @@ export function UserDetailDrawer({
                 user={user}
                 isAr={isAr}
                 focusRoles={focusRoles}
-                canEdit={isAdmin && !isSelf && user.status !== 'DELETED'}
+                mode={roleManagementMode(meUser, user)}
                 busy={busy}
                 mutation={setRole}
               />
 
-              {isAdmin && !dedicated && user.status !== 'DELETED' && (
+              {canShowStatus && (
                 <div className="flex flex-col gap-2 border-t border-slate-200 pt-4 dark:border-slate-600">
                   <h3 className="text-sm font-bold">
                     {isAr ? 'الدخول إلى الحساب' : 'Sign-in access'}

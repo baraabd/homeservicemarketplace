@@ -14,12 +14,14 @@ export function AuthChannelSetting({
   savedValue,
   onChange,
   disabled,
+  readOnly = false,
   lang,
 }: {
   value: unknown;
   savedValue: unknown;
   onChange: (channel: string) => void;
   disabled: boolean;
+  readOnly?: boolean;
   lang: string;
 }) {
   const ar = lang === 'ar';
@@ -58,13 +60,17 @@ export function AuthChannelSetting({
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">{explain}</p>
           <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
-            {ar
-              ? 'واتساب هو الخيار الأولي. يمكنك اختيار البريد الإلكتروني وحفظه؛ وسيُعرض للمستخدمين الخيار المحفوظ فقط حتى تغيّره.'
-              : 'WhatsApp is the initial choice. Save Email to use it instead; users see only the saved method until you change it.'}
+            {readOnly
+              ? ar
+                ? 'تغيير قناة رموز التحقق متاح للمسؤول الرئيسي فقط.'
+                : 'Only the primary administrator can change the verification channel.'
+              : ar
+                ? 'واتساب هو الخيار الأولي. يمكنك اختيار البريد الإلكتروني وحفظه؛ وسيُعرض للمستخدمين الخيار المحفوظ فقط حتى تغيّره.'
+                : 'WhatsApp is the initial choice. Save Email to use it instead; users see only the saved method until you change it.'}
           </p>
         </div>
       </div>
-      <fieldset disabled={disabled || config.isPending || config.isError}>
+      <fieldset disabled={readOnly || disabled || config.isPending || config.isError}>
         <legend className="sr-only">
           {ar ? 'اختر قناة رموز التحقق' : 'Choose verification channel'}
         </legend>
@@ -72,7 +78,7 @@ export function AuthChannelSetting({
           {(['whatsapp', 'email'] as const).map((channel) => {
             const whatsapp = channel === 'whatsapp';
             const selected = value === channel;
-            const unavailable = whatsapp ? !ready || !verifiedPhone : !verifiedEmail;
+            const unavailable = readOnly || (whatsapp ? !ready || !verifiedPhone : !verifiedEmail);
             const Icon = whatsapp ? MessageCircle : Mail;
             return (
               <label

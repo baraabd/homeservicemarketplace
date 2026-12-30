@@ -1,3 +1,5 @@
+import { AppConfigService } from '../../../config/app-config.service';
+import { assertPrimaryAdmin } from '../authorization/primary-admin';
 import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { lockAuthAccount } from '../../../infrastructure/persistence/iam/auth-account-lock';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
@@ -78,6 +80,7 @@ export class AdminAccessService {
     private readonly audit: AuditService,
     private readonly tx: TransactionRunner,
     private readonly securityEvents: SecurityEventsBus,
+    private readonly config: AppConfigService,
   ) {}
 
   // ─── Applicant side ────────────────────────────────────────────────────────
@@ -258,8 +261,9 @@ export class AdminAccessService {
       // A reviewer can lose authority while this request is in flight. Use
       // the same account order as directory edits, then reload both sides.
       for (const id of [reviewerUserId, request.userId].sort()) await lockAuthAccount(trx, id);
+      await assertPrimaryAdmin(reviewerUserId, trx, this.config);
       const permissions = await this.roles.listPermissionKeysForUser(reviewerUserId, trx, 'admin');
-      if (!permissions.includes('admin:access:grant')) {
+      if (!permissions.includes('admin:access:grant') || !permissions.includes('role:write')) {
         throw new AppError('FORBIDDEN', 'Admin access review is not authorized.', 403);
       }
       const existing = await this.requests.findById(requestId, trx);

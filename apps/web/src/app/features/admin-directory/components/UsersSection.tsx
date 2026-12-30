@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { ListRestart, SearchX, UserCog, UserPlus, Users } from 'lucide-react';
+import { Eye, ListRestart, SearchX, UserCog, UserPlus, Users } from 'lucide-react';
 import type {
   AdminAccessRequestStatus,
   AdminUserStatus,
   AdminUserSummary,
 } from '@homeservicemarketplace/contracts';
 import { useAdminRoles, useAdminUsers } from '../../../hooks/admin/useAdminUsers';
+import { useAuth } from '../../../../lib/auth-provider';
+import { isPrimaryAdmin, roleManagementMode } from '../../../../lib/admin/primary-admin';
 import { statusLabel, type ReviewLanguage } from '../../admin-provider-review/copy';
 import { formatReviewDate } from '../../admin-provider-review/format-review-date';
 import { useDirectoryLocation } from '../hooks/useDirectoryLocation';
@@ -53,13 +55,14 @@ function AccountsTable({
   onOpen: (selection: Selection) => void;
 }) {
   const isAr = lang === 'ar';
+  const { user: viewer } = useAuth();
   const columns = {
     user: isAr ? 'المستخدم' : 'User',
     roles: isAr ? 'الأدوار' : 'Roles',
     status: isAr ? 'حالة الحساب' : 'Account status',
     access: isAr ? 'آخر طلب لصلاحية الإدارة' : 'Latest admin access request',
     created: isAr ? 'تاريخ الإنشاء' : 'Created',
-    action: isAr ? 'إدارة الأدوار' : 'Manage roles',
+    action: isAr ? 'إجراءات الحساب' : 'Account actions',
   };
   return (
     <div
@@ -86,6 +89,15 @@ function AccountsTable({
         <tbody>
           {items.map((user) => {
             const access = user.adminAccessRequestStatus && ACCESS[user.adminAccessRequestStatus];
+            const editable = roleManagementMode(viewer, user) === 'edit';
+            const ActionIcon = editable ? UserCog : Eye;
+            const actionLabel = editable
+              ? isAr
+                ? 'إدارة الأدوار'
+                : 'Manage roles'
+              : isAr
+                ? 'عرض الأدوار'
+                : 'View roles';
             const name =
               [user.firstName, user.lastName].filter(Boolean).join(' ').trim() ||
               (isAr ? 'حساب بلا اسم' : 'Unnamed account');
@@ -121,7 +133,7 @@ function AccountsTable({
                   <div className="flex flex-wrap gap-1">
                     {user.roles.map((role) => (
                       <span key={role} data-testid="badge-role" className="ar-badge">
-                        {roleLabel(role, isAr)}
+                        {roleLabel(role, isAr, user.isPrimaryAdmin)}
                       </span>
                     ))}
                   </div>
@@ -165,14 +177,14 @@ function AccountsTable({
                     type="button"
                     className="ar-button"
                     aria-haspopup="dialog"
-                    aria-label={`${columns.action} · ${name}`}
+                    aria-label={`${actionLabel} · ${name}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       onOpen({ userId: user.id, focusRoles: true, trigger: event.currentTarget });
                     }}
                   >
-                    <UserCog aria-hidden size={17} />
-                    {columns.action}
+                    <ActionIcon aria-hidden size={17} />
+                    {actionLabel}
                   </button>
                 </td>
               </tr>
@@ -186,6 +198,8 @@ function AccountsTable({
 
 export function UsersSection({ lang }: { lang: ReviewLanguage }) {
   const isAr = lang === 'ar';
+  const { user: viewer } = useAuth();
+  const primary = isPrimaryAdmin(viewer);
   const list = useDirectoryLocation();
   const [selection, setSelection] = useState<Selection | null>(null);
   const query = list.params.get('query') || undefined;
@@ -212,18 +226,24 @@ export function UsersSection({ lang }: { lang: ReviewLanguage }) {
               {isAr ? 'الحسابات والصلاحيات' : 'Accounts and permissions'}
             </h2>
             <p className="ar-muted">
-              {isAr
-                ? 'ابحث بالاسم أو البريد أو رقم واتساب، ثم افتح الحساب لمراجعة الأمان والأدوار.'
-                : 'Search by name, email or WhatsApp number to review account security and roles.'}
+              {primary
+                ? isAr
+                  ? 'اختر «إدارة الأدوار» لإضافة دور أو إزالته أو مراجعة طلب صلاحية الإدارة.'
+                  : 'Choose Manage roles to add or remove a role or review an administrator request.'
+                : isAr
+                  ? 'يمكنك مراجعة أمان الحسابات وأدوارها. تعديل الأدوار متاح للمسؤول الرئيسي فقط.'
+                  : 'You can review account security and roles. Only the primary administrator can change roles.'}
             </p>
           </div>
         </div>
-        <div className="ad-header-actions">
-          <Link className="ar-button" to="/admin/settings/technical-team">
-            <UserPlus aria-hidden size={18} />
-            {isAr ? 'حسابات الفريق التقني' : 'Technical team accounts'}
-          </Link>
-        </div>
+        {primary && (
+          <div className="ad-header-actions">
+            <Link className="ar-button" to="/admin/settings/technical-team">
+              <UserPlus aria-hidden size={18} />
+              {isAr ? 'حسابات الفريق التقني' : 'Technical team accounts'}
+            </Link>
+          </div>
+        )}
       </header>
 
       <div className="ar-card ad-results">

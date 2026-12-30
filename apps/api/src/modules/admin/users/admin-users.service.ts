@@ -1,3 +1,6 @@
+import { AppConfigService } from '../../../config/app-config.service';
+import { isPrimaryAdminId } from '../../iam/authorization/primary-admin';
+import { isDedicatedTechnicalAccount } from '../../iam/authorization/technical-role';
 import { Injectable, Optional } from '@nestjs/common';
 import { ResourceChangeService } from '../../resource-change.service';
 import type {
@@ -57,6 +60,7 @@ export class AdminUsersService {
     // bus is still needed for is tearing down live WebSockets, which have no
     // per-message re-auth.
     private readonly securityEvents: SecurityEventsBus,
+    private readonly config: AppConfigService,
     @Optional() private readonly changes?: ResourceChangeService,
   ) {}
 
@@ -126,7 +130,7 @@ export class AdminUsersService {
       // A legacy ACTIVE account without contact proof may become pending on
       // restoration, so every status change takes the same floor → row locks.
       await lockAdminFloor(tx);
-      await this.lockUser(targetUserId, tx);
+      await this.lockStatusTarget(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
       // Restoring account access cannot prove possession of a contact. Leaving
@@ -213,7 +217,7 @@ export class AdminUsersService {
     }
     const updated = await this.tx.run(async (tx) => {
       await lockAdminFloor(tx);
-      await this.lockUser(targetUserId, tx);
+      await this.lockStatusTarget(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
       await assertNotLastActiveAdmin(targetUserId, tx);
@@ -252,7 +256,7 @@ export class AdminUsersService {
   async restore(adminUserId: string, targetUserId: string): Promise<AdminUserMutationResponse> {
     const updated = await this.tx.run(async (tx) => {
       await lockAdminFloor(tx);
-      await this.lockUser(targetUserId, tx);
+      await this.lockStatusTarget(targetUserId, tx);
       const existing = await this.users.findById(targetUserId, tx);
       if (!existing) throw new AppError('NOT_FOUND', 'User not found.', 404);
       const nextStatus = restoredAccountStatus(existing);
@@ -299,8 +303,17 @@ export class AdminUsersService {
    * the state the previous one left and its audit row's previousStatus is
    * true. Sessions and audit rows are written under the same lock.
    */
-  private async lockUser(userId: string, tx: PrismaTx): Promise<void> {
+  private async lockStatusTarget(userId: string, tx: PrismaTx): Promise<void> {
+    if (isPrimaryAdminId(userId, this.config)) {
+      throw new AppError('FORBIDDEN', 'The primary administrator is protected.', 403);
+    }
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    // Password-only responders have their own enable/disable and credential
+    // lifecycle. Neither the canonical nor legacy status route may bypass it.
+    const memberships = await this.users.listRoles(userId, tx);
+    if (isDedicatedTechnicalAccount(memberships.map(({ role }) => role.name))) {
+      throw new AppError('FORBIDDEN', 'Use technical account management.', 403);
+    }
   }
 
   private async toSummary(u: User): Promise<AdminUserSummary> {
@@ -322,6 +335,9 @@ export class AdminUsersService {
   ): AdminUserSummary {
     return {
       id: u.id,
+      ...(isPrimaryAdminId(u.id, this.config) && roleNames.includes('admin')
+        ? { isPrimaryAdmin: true }
+        : {}),
       email: u.email,
       phoneNumber: u.phoneNumber,
       phoneVerifiedAt: u.phoneVerifiedAt?.toISOString() ?? null,

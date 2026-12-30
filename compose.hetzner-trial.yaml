@@ -163,6 +163,7 @@ services:
       APP_ENV: ${BAMRAK_ENV:-staging}
       FRONTEND_URL: https://bamrak.com
       PUBLIC_API_URL: https://api.bamrak.com
+      PRIMARY_ADMIN_USER_ID: "${PRIMARY_ADMIN_USER_ID:-}"
       CORS_ORIGINS: https://bamrak.com,https://localhost,capacitor://localhost
       COOKIE_DOMAIN: .bamrak.com
       # Exactly one trusted proxy (Coolify). The API has no published host port.

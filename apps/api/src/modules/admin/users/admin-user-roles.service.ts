@@ -1,3 +1,6 @@
+import { AppConfigService } from '../../../config/app-config.service';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
+import { assertPrimaryAdmin, hasPrimaryAdminAccess } from '../../iam/authorization/primary-admin';
 import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { ensureDisputeRole, isDisputeRole } from './dispute-roles';
 import { Injectable } from '@nestjs/common';
@@ -25,6 +28,8 @@ import { AdminUsersService } from './admin-users.service';
 @Injectable()
 export class AdminUserRolesService {
   constructor(
+    private readonly config: AppConfigService,
+    private readonly prisma: PrismaService,
     private readonly directory: AdminUsersService,
     private readonly users: UserRepository,
     private readonly roles: RoleRepository,
@@ -36,12 +41,19 @@ export class AdminUserRolesService {
   ) {}
 
   async describe(reviewerId: string, user: AdminUserSummary): Promise<AdminUserSummary> {
-    if (user.id === reviewerId) return { ...user, roleChanges: [] };
+    if (
+      user.id === reviewerId ||
+      !(await hasPrimaryAdminAccess(reviewerId, this.prisma.client, this.config))
+    ) {
+      return { ...user, roleChanges: [] };
+    }
     const permissions = new Set(
       await this.roles.listPermissionKeysForUser(reviewerId, undefined, 'admin'),
     );
     const pending =
-      user.adminAccessRequestStatus === 'PENDING' && permissions.has('admin:access:grant')
+      user.adminAccessRequestStatus === 'PENDING' &&
+      permissions.has('admin:access:grant') &&
+      permissions.has('role:write')
         ? await this.requests.findPendingByUserId(user.id)
         : null;
     return {
@@ -66,6 +78,7 @@ export class AdminUserRolesService {
       // deterministic order for concurrent edits and token issuance.
       if (role === 'admin') await lockAdminFloor(tx);
       for (const id of [reviewerId, targetUserId].sort()) await lockAuthAccount(tx, id);
+      await assertPrimaryAdmin(reviewerId, tx, this.config);
       const permissions = new Set(
         await this.roles.listPermissionKeysForUser(reviewerId, tx, 'admin'),
       );

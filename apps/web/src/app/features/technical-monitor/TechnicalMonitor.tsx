@@ -60,7 +60,7 @@ export function TechnicalMonitor({
       ) : (
         <IncidentInbox basePath={basePath} />
       )}
-      {admin && !incidentId && <TechnicalAccounts />}
+      {admin && !incidentId && <TechnicalAccounts embedded />}
     </div>
   );
 }

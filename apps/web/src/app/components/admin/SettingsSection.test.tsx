@@ -109,6 +109,52 @@ function openSettingsTab() {
 }
 
 describe('AdminDashboard — Settings (Sprint 6.5)', () => {
+  it.each([true, undefined])(
+    'omits a pending sign-in channel change after losing authority (primary was %s)',
+    async (primary) => {
+      const viewer = {
+        ...ADMIN_ME,
+        isPrimaryAdmin: primary,
+        phoneNumber: '+12025550123',
+        phoneVerifiedAt: ADMIN_ME.emailVerifiedAt,
+      };
+      const settings = {
+        ...BULK,
+        schema: [...SCHEMA, { key: 'auth.otpChannel', type: 'string' }],
+        values: { ...BULK.values, 'auth.otpChannel': 'email' },
+      };
+      mock.onGet('/v1/auth/session').reply(200, viewer);
+      mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: true });
+      mock.onGet('/v1/admin/settings').reply(200, settings);
+      mock.onPatch('/v1/admin/settings').reply(200, settings);
+      renderAdmin();
+      openSettingsTab();
+      const option = await screen.findByRole('radio', { name: /^WhatsApp/ });
+      await waitFor(() => expect(option).toBeEnabled());
+      if (primary)
+        expect(screen.getByRole('link', { name: /Technical team accounts/ })).toBeVisible();
+      fireEvent.click(option);
+      expect(option).toBeChecked();
+      const save = screen.getByRole('button', { name: 'Save changes' });
+      expect(save).toBeEnabled();
+
+      qc.setQueryData(['auth', 'me'], { ...viewer, isPrimaryAdmin: false });
+      await waitFor(() => expect(option).toBeDisabled());
+      expect(screen.queryByRole('link', { name: /Technical team accounts/ })).toBeNull();
+      expect(option).not.toBeChecked();
+      expect(save).toBeDisabled();
+      expect(screen.getByText(/Only the primary administrator/)).toBeVisible();
+      fireEvent.change(screen.getByLabelText('support_email'), {
+        target: { value: 'new@example.test' },
+      });
+      fireEvent.click(save);
+      await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+      expect(JSON.parse(mock.history.patch[0].data)).toEqual({
+        values: { support_email: 'new@example.test' },
+      });
+    },
+  );
+
   it('renders editors from /v1/admin/settings (no setTimeout fake)', async () => {
     mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/settings').reply(200, BULK);

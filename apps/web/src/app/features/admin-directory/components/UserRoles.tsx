@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { Minus, Plus, ShieldCheck } from 'lucide-react';
+import { LockKeyhole, Minus, Plus, ShieldCheck } from 'lucide-react';
 import type {
   AdminRoleChange,
   AdminUserSummary,
   UpdateUserRoleRequest,
 } from '@homeservicemarketplace/contracts';
+import type { roleManagementMode } from '../../../../lib/admin/primary-admin';
 import {
   usePendingAdminRequest,
   type useUpdateAdminUserRole,
@@ -19,7 +20,7 @@ type RoleMutation = ReturnType<typeof useUpdateAdminUserRole>;
 interface UserRolesProps {
   user: AdminUserSummary;
   isAr: boolean;
-  canEdit: boolean;
+  mode: ReturnType<typeof roleManagementMode>;
   busy: boolean;
   mutation: RoleMutation;
 }
@@ -31,7 +32,7 @@ function RoleConfirmation({
   busy,
   mutation,
   onFinish,
-}: Omit<UserRolesProps, 'canEdit'> & {
+}: Omit<UserRolesProps, 'mode'> & {
   intent: RoleReview;
   onFinish: () => void;
 }) {
@@ -95,6 +96,11 @@ function RoleConfirmation({
           {user.firstName} {user.lastName}
         </bdi>
       </h4>
+      {(user.email || user.phoneNumber) && (
+        <p>
+          <bdi dir="ltr">{user.email ?? user.phoneNumber}</bdi>
+        </p>
+      )}
       {loading ? (
         <p role="status">{isAr ? 'جارٍ تحميل الطلب…' : 'Loading request…'}</p>
       ) : review.isError ? (
@@ -194,7 +200,7 @@ function RoleConfirmation({
 export function UserRoles({
   user,
   isAr,
-  canEdit,
+  mode,
   busy,
   mutation,
   focusRoles,
@@ -206,7 +212,10 @@ export function UserRoles({
   }, [focusRoles]);
   const admin = user.roles.includes('admin');
   const technical = user.roles.includes('technical');
-  const dedicated = technical && !admin;
+  const canGrant =
+    user.status === 'ACTIVE' &&
+    user.isActive &&
+    Boolean((user.email && user.emailVerifiedAt) || (user.phoneNumber && user.phoneVerifiedAt));
   const changes =
     user.roleChanges?.filter(({ role, action }) => role !== 'admin' || action !== 'grant') ?? [];
   const requestId =
@@ -237,18 +246,38 @@ export function UserRoles({
             key={role}
             className="rounded-full bg-slate-100 px-3 py-1 font-semibold dark:bg-slate-700"
           >
-            {roleLabel(role, isAr)}
+            {roleLabel(role, isAr, user.isPrimaryAdmin)}
           </li>
         ))}
       </ul>
-      {!canEdit ? (
-        <p>{isAr ? 'الأدوار للقراءة فقط.' : 'Roles are read-only.'}</p>
-      ) : dedicated ? (
+      {mode === 'readonly' || mode === 'protected' ? (
+        <div className="flex items-start gap-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+          <LockKeyhole size={17} className="mt-0.5 shrink-0" aria-hidden />
+          <p>
+            {mode === 'protected'
+              ? isAr
+                ? 'حساب المسؤول الرئيسي محمي. لا يمكن تعديل أدواره أو تعطيل دخوله من هنا.'
+                : 'The primary administrator is protected. Roles and sign-in cannot be changed here.'
+              : user.status === 'DELETED'
+                ? isAr
+                  ? 'لا يمكن تعديل أدوار حساب محذوف.'
+                  : 'A deleted account’s roles cannot be changed.'
+                : isAr
+                  ? 'الأدوار للعرض فقط. يمكن للمسؤول الرئيسي وحده تعديلها ومراجعة طلبات الإدارة.'
+                  : 'Roles are read-only. Only the primary administrator can change them and review access requests.'}
+          </p>
+        </div>
+      ) : mode === 'technical' ? (
         <>
           <p>
             {isAr
-              ? 'هذا الحساب مخصص لمتابعة الأعطال. يمكنك تغيير كلمة المرور أو حالة الحساب من إعدادات الفريق.'
-              : 'This account is dedicated to incident response. Manage its password and status in team settings.'}
+              ? 'يدخل التقني إلى هذا الحساب بكلمة مرور فقط، لذلك يبقى مخصصًا لمتابعة الأعطال. لإضافة أدوار أخرى، استخدم حسابًا منفصلًا ببيانات تواصل موثّقة.'
+              : 'This password-only account is dedicated to incident response. Use a separate account with a verified contact for other roles.'}
+          </p>
+          <p>
+            {isAr
+              ? 'يمكنك إيقاف هذا الحساب أو إعادة تفعيله أو تغيير كلمة مروره من إعدادات الفريق.'
+              : 'Use team settings to deactivate, reactivate or reset the password for this account.'}
           </p>
           <Link className={directoryButton} to="/admin/settings/technical-team">
             {isAr ? 'إدارة الحسابات التقنية' : 'Manage technical accounts'}
@@ -309,7 +338,14 @@ export function UserRoles({
               </button>
             )}
           </div>
-          {!changes.length && !requestId && (
+          {!canGrant && (
+            <p className="text-slate-600 dark:text-slate-300">
+              {isAr
+                ? 'تتطلب إضافة الأدوار حسابًا نشطًا وبريدًا إلكترونيًا أو رقم واتساب موثّقًا.'
+                : 'Adding roles requires an active account with a verified email or WhatsApp number.'}
+            </p>
+          )}
+          {canGrant && !changes.length && !requestId && (
             <p>
               {isAr
                 ? 'لا توجد تغييرات متاحة لهذا الحساب.'
@@ -333,8 +369,8 @@ export function UserRoles({
           {!admin && !requestId && (
             <p className="text-slate-600 dark:text-slate-300">
               {isAr
-                ? 'يُمنح دور الإدارة بعد مراجعة طلب المستخدم.'
-                : 'Administrator access requires review of the user’s request.'}
+                ? 'لمنح دور الإدارة، اطلب من المستخدم فتح صفحة الإدارة وتقديم طلب الصلاحية. سيظهر الطلب هنا لمراجعته.'
+                : 'To grant administrator access, ask the user to request it from the admin page. Their request will appear here for review.'}
             </p>
           )}
         </>

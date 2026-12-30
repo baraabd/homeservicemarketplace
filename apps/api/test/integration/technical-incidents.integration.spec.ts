@@ -30,7 +30,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
   let passwords: PasswordService;
   let validation: SessionValidationService;
   let sessions: SessionService;
-  let adminId: string;
+  const adminId = randomUUID();
   let responderId: string;
   let technicalId: string;
   let inactiveTechnicalId: string;
@@ -58,6 +58,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     incidents = new TechnicalIncidentsService(database, transactions, notifications);
     const secret = randomBytes(48).toString('base64url');
     const values: Record<string, unknown> = {
+      PRIMARY_ADMIN_USER_ID: adminId,
       JWT_ACCESS_SECRET: secret,
       JWT_ISSUER: 'technical-integration',
       JWT_AUDIENCE: 'technical-tests',
@@ -94,9 +95,11 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
         db.role.findUniqueOrThrow({ where: { name } }),
       ),
     );
-    const admin = await db.user.create({
+    await db.user.create({
       data: {
+        id: adminId,
         email: 'technical-admin@example.test',
+        emailVerifiedAt: new Date(),
         firstName: 'Synthetic',
         lastName: 'Admin',
         status: 'ACTIVE',
@@ -112,11 +115,11 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
         userRoles: { create: { roleId: providerRole.id } },
       },
     });
-    adminId = admin.id;
     providerId = provider.id;
     const responder = await db.user.create({
       data: {
         email: 'technical-dual@example.test',
+        emailVerifiedAt: new Date(),
         firstName: 'Synthetic',
         lastName: 'Dual responder',
         status: 'ACTIVE',
@@ -532,6 +535,48 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       status: 404,
     });
     expect((await db.user.findUniqueOrThrow({ where: { id: adminId } })).isActive).toBe(true);
+  });
+
+  it('rechecks the primary identity inside provisioning transactions without relying on HTTP guards', async () => {
+    const email = 'forbidden-staff@example.test';
+    const password = randomBytes(24).toString('base64url');
+    const before = await db.user.findUniqueOrThrow({ where: { id: technicalId } });
+    await expect(
+      auth.createAccount(
+        { email, password, firstName: 'Technical', lastName: 'Staff' },
+        responderId,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      auth.updateAccount(technicalId, { active: false, password }, responderId),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(await db.user.findUnique({ where: { email } })).toBeNull();
+    expect(await db.user.findUnique({ where: { id: technicalId } })).toEqual(before);
+  });
+
+  it('refuses to create a technical membership after the primary loses role:write', async () => {
+    const grant = await db.rolePermission.findFirstOrThrow({
+      where: { role: { name: 'admin' }, permission: { key: 'role:write' } },
+      select: { roleId: true, permissionId: true },
+    });
+    await db.rolePermission.delete({ where: { roleId_permissionId: grant } });
+    try {
+      const email = 'missing-role-write@example.test';
+      await expect(
+        auth.createAccount(
+          {
+            email,
+            password: randomBytes(24).toString('base64url'),
+            firstName: 'New',
+            lastName: 'Staff',
+          },
+          adminId,
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(await db.user.findUnique({ where: { email } })).toBeNull();
+    } finally {
+      await db.rolePermission.create({ data: grant });
+    }
   });
 
   it.each(['archived', 'custom', 'privileged'] as const)(

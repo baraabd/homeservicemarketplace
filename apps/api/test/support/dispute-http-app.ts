@@ -18,6 +18,7 @@ import { withEmailAuthenticationPolicy } from './auth-channel';
 export async function disputeHttpApp(
   options: {
     env?: Record<string, string>;
+    primaryAdmin?: 'reviewer' | 'independent';
     emailAuthentication?: boolean;
     whatsapp?: Pick<WhatsAppAuthAdapter, 'isConfigured' | 'sendCode'>;
   } = {},
@@ -51,6 +52,7 @@ export async function disputeHttpApp(
     // A suite may arm documented production flags (R17-E runs with both
     // Sprint 9 work-access axes on, as deployment.md requires). The env
     // validator still refuses any combination it would refuse in production.
+    PRIMARY_ADMIN_USER_ID: options.primaryAdmin ? fixture.users[options.primaryAdmin] : '',
     ...options.env,
   });
   delete process.env.SMTP_HOST;

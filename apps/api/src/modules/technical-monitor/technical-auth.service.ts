@@ -28,10 +28,17 @@ import type {
 import { LoginAttemptService } from '../iam/authentication/services/login-attempt.service';
 import { PasswordService } from '../iam/authentication/services/password.service';
 import { SessionService } from '../iam/authentication/services/session.service';
+import { assertPrimaryAdmin } from '../iam/authorization/primary-admin';
 import {
   ensureTechnicalRole,
   isDedicatedTechnicalAccount,
 } from '../iam/authorization/technical-role';
+
+export const TECHNICAL_ACCOUNT_PERMISSIONS = ['user:write:any'] as const;
+export const TECHNICAL_CREATION_PERMISSIONS = [
+  ...TECHNICAL_ACCOUNT_PERMISSIONS,
+  'role:write',
+] as const;
 
 @Injectable()
 export class TechnicalAuthService {
@@ -180,8 +187,7 @@ export class TechnicalAuthService {
     const hash =
       input.password === undefined ? undefined : await this.passwords.hash(input.password);
     const user = await this.transactions.run(async (tx) => {
-      await this.assertProvisioner(tx, adminId);
-      await lockAuthAccount(tx, id);
+      await this.assertProvisioner(tx, adminId, id);
       const existing = await tx.user.findFirst({
         where: { id, deletedAt: null },
         include: { userRoles: { include: { role: true } } },
@@ -227,8 +233,13 @@ export class TechnicalAuthService {
     return accountSummary(user);
   }
 
-  private async assertProvisioner(tx: PrismaTx, adminId: string): Promise<void> {
-    await lockAuthAccount(tx, adminId);
+  private async assertProvisioner(tx: PrismaTx, adminId: string, targetId?: string): Promise<void> {
+    // Use the same lock order as role changes before checking both identities.
+    const accounts = targetId === undefined ? [adminId] : [adminId, targetId].sort();
+    for (const id of accounts) await lockAuthAccount(tx, id);
+    await assertPrimaryAdmin(adminId, tx, this.config);
+    const required =
+      targetId === undefined ? TECHNICAL_CREATION_PERMISSIONS : TECHNICAL_ACCOUNT_PERMISSIONS;
     const member = await tx.userRole.findFirst({
       where: {
         userId: adminId,
@@ -236,7 +247,7 @@ export class TechnicalAuthService {
         role: {
           name: 'admin',
           deletedAt: null,
-          rolePermissions: { some: { permission: { key: 'user:write:any' } } },
+          AND: required.map((key) => ({ rolePermissions: { some: { permission: { key } } } })),
         },
       },
       select: { roleId: true },

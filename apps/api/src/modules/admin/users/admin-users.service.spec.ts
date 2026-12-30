@@ -32,6 +32,9 @@ function makeUser(over: Partial<User> = {}): User {
   } as User;
 }
 
+const config = {
+  get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? 'protected-admin' : undefined),
+} as never;
 const tx: TransactionRunner = {
   // R17-D: the service row-locks the target user through the transaction.
   run: <T>(fn: (t: never) => Promise<T>) =>
@@ -114,10 +117,31 @@ function makeService(m: Mocks): AdminUsersService {
     m.sessions,
     m.adminAccessRequests,
     m.securityEvents,
+    config,
   );
 }
 
 describe('AdminUsersService', () => {
+  it.each(['protected-admin', 'dedicated-tech'])(
+    'protects %s on canonical and legacy status routes',
+    async (id) => {
+      const m = makeMocks();
+      if (id === 'dedicated-tech')
+        (m.users.listRoles as jest.Mock).mockResolvedValue([{ role: { name: 'technical' } }]);
+      const service = makeService(m);
+      for (const change of [
+        () => service.setStatus('secondary', id, { status: 'LOCKED' }),
+        () => service.setStatus('secondary', id, { status: 'ACTIVE' }),
+        () => service.suspend('secondary', id),
+        () => service.restore('secondary', id),
+      ])
+        await expect(change()).rejects.toMatchObject({ status: 403 });
+      expect(m.users.update).not.toHaveBeenCalled();
+      expect(m.sessions.revokeAllForUser).not.toHaveBeenCalled();
+      expect(m.audit.record).not.toHaveBeenCalled();
+    },
+  );
+
   // Phase 4 â€” the dashboard must be able to render THREE separate columns.
   // These tests pin that the summary reports them independently, so no screen
   // has to infer admin standing from the account status.
@@ -222,6 +246,7 @@ describe('AdminUsersService', () => {
       m.sessions,
       m.adminAccessRequests,
       m.securityEvents,
+      config,
     );
     await svc.suspend('admin-1', 'u-1');
     expect(m.audit.record).toHaveBeenCalledWith(
@@ -256,6 +281,7 @@ describe('AdminUsersService', () => {
       m.sessions,
       m.adminAccessRequests,
       m.securityEvents,
+      config,
     );
     await svc.restore('admin-1', 'u-1');
     expect(m.audit.record).toHaveBeenCalledWith(
@@ -298,6 +324,7 @@ describe('AdminUsersService', () => {
           m.sessions,
           m.adminAccessRequests,
           m.securityEvents,
+          config,
         );
 
         const out =
@@ -360,6 +387,7 @@ describe('AdminUsersService', () => {
           m.sessions,
           m.adminAccessRequests,
           m.securityEvents,
+          config,
         );
 
         const out =
@@ -397,6 +425,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       const out = await svc.setStatus('admin-1', 'u-1', { status: 'SUSPENDED', reason: 'fraud' });
       expect(out.user.status).toBe('SUSPENDED');
@@ -428,6 +457,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       const out = await svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' });
       expect(out.user.status).toBe('ACTIVE');
@@ -448,6 +478,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await expect(svc.setStatus('u-1', 'u-1', { status: 'SUSPENDED' })).rejects.toMatchObject({
         status: 400,
@@ -466,6 +497,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await expect(svc.setStatus('u-1', 'u-1', { status: 'ACTIVE' })).resolves.toBeDefined();
     });
@@ -480,6 +512,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await expect(
         svc.setStatus('admin-1', 'missing', { status: 'SUSPENDED' }),
@@ -496,6 +529,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'SUSPENDED' });
       expect(m.users.update).not.toHaveBeenCalled();
@@ -520,6 +554,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
 
       const out = await svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' });
@@ -553,6 +588,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'SUSPENDED' });
       // Called with the target user id AND the transaction handle (2nd arg
@@ -573,6 +609,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'LOCKED' });
       expect(m.sessions.revokeAllForUser).toHaveBeenCalledWith('u-1', expect.anything());
@@ -588,6 +625,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'ACTIVE' });
       expect(m.sessions.revokeAllForUser).not.toHaveBeenCalled();
@@ -603,6 +641,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'SUSPENDED' });
       // REST-side revocation is already durable (sessions were revoked inside
@@ -624,6 +663,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.setStatus('admin-1', 'u-1', { status: 'SUSPENDED' });
       expect(m.audit.record).toHaveBeenCalledWith(
@@ -653,6 +693,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
       await svc.suspend('admin-1', 'u-1');
       expect(m.sessions.revokeAllForUser).toHaveBeenCalledWith('u-1', expect.anything());
@@ -722,6 +763,7 @@ describe('AdminUsersService', () => {
         m.sessions,
         m.adminAccessRequests,
         m.securityEvents,
+        config,
       );
     }
 

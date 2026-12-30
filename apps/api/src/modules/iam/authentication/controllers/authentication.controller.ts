@@ -1,3 +1,4 @@
+import { primaryAdminSession } from '../../authorization/primary-admin';
 import {
   BadRequestException,
   Body,
@@ -533,6 +534,7 @@ export class AuthenticationController {
     const row = await this.users.findById(user.id);
     if (!row) throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
     const roleRows = await this.users.listRoles(row.id);
+    const roles = roleRows.map((r) => r.role.name as RoleName);
     return {
       id: row.id,
       email: row.email,
@@ -543,7 +545,8 @@ export class AuthenticationController {
       status: row.status,
       emailVerifiedAt: row.emailVerifiedAt ? row.emailVerifiedAt.toISOString() : null,
       mfaEnabled: row.mfaEnabled,
-      roles: roleRows.map((r) => r.role.name as RoleName),
+      roles,
+      ...primaryAdminSession(row, roles, this.config),
       ...(row.customerRoleRevokedAt ? { customerRoleRevoked: true } : {}),
     };
   }

@@ -20,7 +20,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   let admin: Session, otherAdmin: Session, seeker: Session;
 
   beforeAll(async () => {
-    h = await disputeHttpApp();
+    h = await disputeHttpApp({ primaryAdmin: 'independent' });
     admin = await httpSession(h).login(h.fixture.users.reviewer);
     otherAdmin = await httpSession(h).login(h.fixture.users.independent);
     seeker = await httpSession(h).login(h.fixture.users.seeker);

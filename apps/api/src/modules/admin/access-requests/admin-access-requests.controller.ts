@@ -1,3 +1,4 @@
+import { PrimaryAdminGuard } from '../../iam/authorization/guards/primary-admin.guard';
 import {
   Body,
   Controller,
@@ -30,22 +31,11 @@ import { ListAdminAccessRequestsQueryDto } from './dto/list-admin-access-request
 
 // /v1/admin/access-requests — the REVIEWER's side of the admin access axis.
 //
-// Guarded twice, deliberately:
-//   RolesGuard('admin')            — must currently hold the admin role, and
-//                                    role changes revoke sessions so a revoked
-//                                    admin cannot reach this with an old token.
-//   PermissionsGuard('admin:access:grant')
-//                                  — granting admin access is a narrower
-//                                    capability than "is an admin". Splitting
-//                                    it means the ability to mint new
-//                                    administrators can be withheld from
-//                                    day-to-day admin roles later without
-//                                    touching this controller.
-//
-// The service additionally refuses self-review, which no guard can express.
-@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard, PermissionsGuard)
+// Review is restricted to the designated, live administrator. The service
+// rechecks authority under lock and rejects self-review before any decision.
+@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard, PermissionsGuard, PrimaryAdminGuard)
 @Roles('admin')
-@Permissions('admin:access:grant')
+@Permissions('admin:access:grant', 'role:write')
 @Controller({ path: 'admin/access-requests', version: '1' })
 export class AdminAccessRequestsController {
   constructor(private readonly adminAccess: AdminAccessService) {}
