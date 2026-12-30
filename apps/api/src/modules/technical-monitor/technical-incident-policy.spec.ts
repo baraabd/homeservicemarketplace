@@ -50,6 +50,10 @@ describe('technical incident privacy and deferral policy', () => {
       '/v1/admin/catalog/categories/:id/archive',
     ],
     ['/v1/admin/analytics/guest-funnel', '/v1/admin/analytics/guest-funnel'],
+    ['/v1/admin/marketplace/requests/private-request', '/v1/admin/marketplace/requests/:id'],
+    ['/v1/admin/marketplace/bids/private-bid', '/v1/admin/marketplace/bids/:id'],
+    ['/v1/admin/marketplace/bookings/private-booking', '/v1/admin/marketplace/bookings/:id'],
+    ['/v1/admin/marketplace/private-kind/private-value', '/v1/admin/marketplace/:id/:id'],
     ['/v1/admin/verification/scan-settings', '/v1/admin/verification/scan-settings'],
     ['/v1/admin/verification/scan-settings/test', '/v1/admin/verification/scan-settings/test'],
     [
