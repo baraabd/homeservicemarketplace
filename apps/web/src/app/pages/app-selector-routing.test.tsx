@@ -456,6 +456,25 @@ describe('Provider intent survives the entire auth flow', () => {
 // orange Seeker login" bug.
 // ─────────────────────────────────────────────────────────────────────────────
 describe('Auth theme follows the selected experience', () => {
+  it.each([
+    ['/home', 'BAmrak', 'بأمرك'],
+    ['/provider', 'BAmrak Pro', 'بأمرك للمهنيين'],
+    ['/admin', 'BAmrak Admin', 'بأمرك'],
+  ])(
+    'keeps the %s login identity and return control when switching to Arabic',
+    async (target, en, ar) => {
+      mock.onGet('/v1/auth/session').reply(200, null);
+      renderRouter(`/login?returnTo=${encodeURIComponent(target)}`);
+
+      expect(await screen.findByRole('heading', { level: 1, name: en })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Apps' })).toBeVisible();
+      fireEvent.click(screen.getByTestId('lang-toggle'));
+      expect(screen.getByRole('heading', { level: 1, name: ar })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'التطبيقات' }));
+      expect(await screen.findByTestId('selector-brand')).toHaveTextContent('بأمرك');
+    },
+  );
+
   it('Seeker click → /login renders the Seeker (amber) hero', async () => {
     mock.onGet('/v1/auth/session').reply(401, {});
     mock.onPost('/v1/auth/refresh').reply(401, {});
