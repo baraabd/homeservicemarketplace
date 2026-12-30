@@ -37,8 +37,7 @@
     "catalog:init": "node dist/service-catalog-init.js",
     "catalog:group": "dotenv -e ../../.env -- node scripts/group-flat-categories.mjs",
     "work-access:readiness": "dotenv -e ../../.env -- node dist/work-access-readiness.js",
-    "market:init:ksa": "dotenv -e ../../.env -- node dist/market-init.js",
-    "grant:initial-operator": "node dist/initial-operator-grant.js"
+    "market:init:ksa": "dotenv -e ../../.env -- node dist/market-init.js"
   },
   "dependencies": {
     "@prisma/client": "6.12.0",
