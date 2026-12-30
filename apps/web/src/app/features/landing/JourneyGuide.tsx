@@ -39,7 +39,7 @@ export function JourneyGuide() {
         ],
         [
           'هل يجب تنزيل التطبيق؟',
-          'يمكنك إكمال الطلب أو إدارة عملك من المتصفح. اختر دورك في قسم التطبيقات.',
+          'يمكنك إكمال الطلب أو إدارة عملك من المتصفح. اختر «أحتاج إلى خدمة» أو «أنا مقدّم خدمة» للبدء.',
         ],
       ]
     : [
@@ -53,7 +53,7 @@ export function JourneyGuide() {
         ],
         [
           'Do I need to download an app?',
-          'You can request a service or manage your work in the browser. Choose your role in Apps.',
+          'You can request a service or manage your work in the browser. Select “Choose your role” to get started.',
         ],
       ];
   return (
@@ -77,7 +77,7 @@ export function JourneyGuide() {
           ))}
         </ol>
       </div>
-      <div>
+      <div id="faq">
         <h2>{ar ? 'الأسئلة الشائعة' : 'Common questions'}</h2>
         {faq.map(([title, answer]) => (
           <details key={title}>

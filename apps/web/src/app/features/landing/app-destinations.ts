@@ -1,17 +1,4 @@
-import type { GuestApp } from '../explore/auth-link';
-
 type Store = 'ios' | 'android';
-
-const urls: Record<GuestApp, Record<Store, unknown>> = {
-  seeker: {
-    ios: import.meta.env.VITE_SEEKER_IOS_URL,
-    android: import.meta.env.VITE_SEEKER_ANDROID_URL,
-  },
-  provider: {
-    ios: import.meta.env.VITE_PROVIDER_IOS_URL,
-    android: import.meta.env.VITE_PROVIDER_ANDROID_URL,
-  },
-};
 
 export function storeListing(store: Store, raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -35,11 +22,27 @@ export function storeListing(store: Store, raw: unknown): string | null {
     : null;
 }
 
-export function storeLinks(app: GuestApp) {
-  return (['ios', 'android'] as const).flatMap((store) => {
-    const url = storeListing(store, urls[app][store]);
-    return url ? [{ url, label: store === 'ios' ? 'App Store' : 'Google Play' }] : [];
-  });
+// Never send both roles to a listing intended for only one of them.
+function sharedListing(store: Store, shared: unknown, seeker: unknown, provider: unknown) {
+  if (shared) return storeListing(store, shared);
+  return seeker === provider ? storeListing(store, seeker) : null;
+}
+
+export function appListings() {
+  return {
+    android: sharedListing(
+      'android',
+      import.meta.env.VITE_APP_ANDROID_URL,
+      import.meta.env.VITE_SEEKER_ANDROID_URL,
+      import.meta.env.VITE_PROVIDER_ANDROID_URL,
+    ),
+    ios: sharedListing(
+      'ios',
+      import.meta.env.VITE_APP_IOS_URL,
+      import.meta.env.VITE_SEEKER_IOS_URL,
+      import.meta.env.VITE_PROVIDER_IOS_URL,
+    ),
+  };
 }
 
 // Only dedicated builds opt in. Never infer the installed app from viewport size.

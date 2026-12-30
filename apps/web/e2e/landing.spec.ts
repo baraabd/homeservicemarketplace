@@ -141,6 +141,50 @@ test('the service catalog uses only active leaf rows and the calculator does not
   await expect(page.getByText('BAmrak for professionals')).toBeVisible();
 });
 
+test('guests see one set of store badges and can jump to role selection and FAQ from the footer', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'en');
+  await prepare(page);
+  const footer = page.getByRole('contentinfo');
+  for (const store of ['Google Play', 'App Store']) {
+    await expect(page.getByText(store, { exact: true })).toHaveCount(1);
+    await expect(footer.getByText(store, { exact: true })).toBeVisible();
+  }
+  await expect(footer.getByRole('link', { name: 'Customer area' })).toHaveAttribute(
+    'href',
+    '/explore',
+  );
+  await expect(footer.getByRole('link', { name: 'Professional area' })).toHaveAttribute(
+    'href',
+    '/explore/pro',
+  );
+  await footer.getByRole('link', { name: 'Choose your role' }).click();
+  await expect(page).toHaveURL(/#apps$/);
+  await expect(page.locator('#apps')).toBeInViewport();
+  await footer.getByRole('link', { name: 'FAQ' }).click();
+  await expect(page).toHaveURL(/#faq$/);
+  await expect(page.locator('#faq')).toBeInViewport();
+});
+
+test('the signed-in footer links directly to the correct workspace, activity and support for each role', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'en');
+  await prepare(page, true);
+  const footer = page.getByRole('contentinfo');
+  for (const [name, path] of [
+    ['Customer area', '/home'],
+    ['My requests', '/home/requests'],
+    ['Customer support', '/home/support'],
+    ['Professional area', '/provider'],
+    ['My offers', '/provider/bids'],
+    ['Professional support', '/provider/support'],
+  ] as const) {
+    await expect(footer.getByRole('link', { name, exact: true })).toHaveAttribute('href', path);
+  }
+});
+
 for (const lang of ['ar', 'en'] as const) {
   test('public launch page has accessible controls in ' + lang, async ({ page }) => {
     await seedLanguage(page, lang);
