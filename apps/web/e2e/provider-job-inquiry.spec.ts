@@ -119,11 +119,17 @@ test('free providers keep photo and bid access but see a plan link instead of ch
   page,
 }) => {
   const fixture = await openFeed(page, 'en', false);
-  await page.getByTestId(`job-preview-media-${job.id}`).getByRole('button').first().click();
+  const thumbnail = page.getByTestId(`job-preview-media-${job.id}`).getByRole('button').first();
+  await thumbnail.click();
   const viewer = page.getByRole('dialog', { name: 'Request photos' });
-  await expect(viewer.getByRole('img')).toHaveAttribute('src', photos[0]);
+  // The src is set before the image has dimensions and the dialog owns keyboard focus.
+  const photo = viewer.getByRole('img');
+  await expect(photo).toHaveAttribute('src', photos[0]);
+  await expect(photo).toBeInViewport({ ratio: 0.99 });
+  await expect(viewer.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(viewer).toBeHidden();
+  await expect(thumbnail).toBeFocused();
   await expect(page.getByTestId('job-detail-overlay')).toHaveCount(0);
 
   await page.getByTestId(`job-card-${job.id}`).press('Enter');

@@ -1,0 +1,93 @@
+.ap-wallet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  background: #1d1f2e;
+  color: #fff;
+  border-radius: 1.125rem;
+  padding: 1rem clamp(0.625rem, 3%, 1rem);
+}
+.ap-wallet-mark {
+  display: grid;
+  place-items: center;
+  width: 4.25rem;
+  padding: 0.5rem 0 0.125rem;
+  margin-bottom: -1px;
+  background: #fff;
+  border-radius: 0.875rem 0.875rem 0 0;
+}
+.ap-transfer .ap-wallet .ap-qr {
+  border: 0;
+  display: block;
+  width: min(100%, 16.5rem);
+  border-radius: 1rem;
+  padding: 0;
+}
+.ap-wallet .ap-qr[aria-hidden='true'] {
+  visibility: hidden;
+}
+.ap-wallet-address {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  margin-block: 0.875rem;
+  font-size: 0.875rem;
+  color: #c4cce1;
+  min-width: 0;
+}
+.ap-wallet-address bdi {
+  color: #fff;
+  font: 600 1rem/1.6 ui-monospace, monospace;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  width: 100%;
+  text-wrap: balance;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.ap-wallet-actions {
+  width: 100%;
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  max-width: 22rem;
+}
+.ap-surface .ap-wallet-actions .ap-button {
+  flex: 1 1 7rem;
+  padding-inline: 0.625rem;
+  border-color: transparent;
+  background: #f0f3ff;
+  color: #202842;
+  text-decoration: none;
+}
+.ap-surface .ap-wallet-actions a.ap-button {
+  background: #82e4b7;
+  color: #083d2e;
+}
+.ap-surface .ap-wallet-actions .ap-button:hover {
+  background: #fff;
+}
+.ap-surface .ap-wallet-actions .ap-button:focus-visible {
+  outline-color: #fff;
+}
+.ap-wallet-feedback {
+  font-size: 0.875rem;
+  color: #c3f5e1;
+}
+.ap-wallet-feedback:not(:empty) {
+  padding-top: 0.625rem;
+}
+.ap-wallet-preset {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--pv-border);
+  background: var(--pv-accent-subtle);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.ap-wallet-preset bdi {
+  font: 600 0.9375rem/1.6 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}

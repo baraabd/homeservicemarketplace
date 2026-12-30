@@ -20,6 +20,44 @@
     "Five sprint12-* workflows are branch-scoped historical transfers and never run for develop."
   ],
   "workflows": {
+    "mobile-packaging.yml": {
+      "triggers": ["pull_request", "workflow_dispatch"],
+      "jobs": {
+        "web": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Web diagnostics and regional checks",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "android": {
+          "owner": "Mobile packaging",
+          "location": "reusable:./.github/workflows/reusable-mobile-android.yml",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Android (${{ matrix.surface }})",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "ios": {
+          "owner": "Mobile packaging",
+          "location": "${{ github.run_attempt == 2 && 'macos-26-intel' || 'macos-26' }}",
+          "executes": "GitHub-hosted: macos-26, macos-26-intel on first retry",
+          "requiredOnFinalSha": false,
+          "checkName": "iOS simulator (${{ matrix.surface }})",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
     "auth-lifecycle.yml": {
       "triggers": ["pull_request", "push", "workflow_dispatch"],
       "jobs": {
@@ -823,6 +861,49 @@
           "executes": "GitHub-hosted: ubuntu-latest",
           "requiredOnFinalSha": false,
           "notes": "Signed byte-bundle and publication controls only; no provider, hosted execution or release acceptance."
+        }
+      }
+    },
+    "reusable-mobile-android.yml": {
+      "triggers": ["workflow_call"],
+      "jobs": {
+        "verify": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Android install and integrity",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
+    "mobile-cloud.yml": {
+      "triggers": ["workflow_dispatch"],
+      "jobs": {
+        "build": {
+          "owner": "Mobile packaging",
+          "location": "reusable:./.github/workflows/reusable-mobile-android.yml",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "build",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        },
+        "farm": {
+          "owner": "Mobile packaging",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Cloud Android smoke",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
         }
       }
     }

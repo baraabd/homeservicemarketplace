@@ -1,0 +1,71 @@
+// The same gate protects Android Studio and direct Gradle invocations.
+// Keep credentials out of gradle.properties, command lines and task inputs.
+def keyPath = System.getenv('ANDROID_KEYSTORE_PATH')
+def alias = System.getenv('ANDROID_KEY_ALIAS')
+def storeSecret = System.getenv('ANDROID_STORE_PASSWORD')
+def keySecret = System.getenv('ANDROID_KEY_PASSWORD')
+def expected = System.getenv('ANDROID_UPLOAD_SHA256')?.replace(':', '')
+
+// Keep the direct Gradle path consistent with the packaging entry point,
+// including when the generated Android project is nested in a checkout.
+def checkout = rootDir.canonicalFile
+while (checkout && !new File(checkout, '.git').exists()) checkout = checkout.parentFile
+def protectedRoot = (checkout ?: rootDir.canonicalFile).toPath()
+
+android {
+    signingConfigs {
+        upload {
+            if (keyPath) storeFile = file(keyPath)
+            keyAlias = alias
+            storePassword = storeSecret
+            keyPassword = keySecret
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.upload
+            debuggable = false
+            jniDebuggable = false
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+def checkRelease = tasks.register('verifyStoreSigning') {
+    doLast {
+        def variant = android.buildTypes.release
+        if (variant.debuggable || variant.jniDebuggable || !variant.minifyEnabled ||
+            !variant.shrinkResources || variant.signingConfig != android.signingConfigs.upload ||
+            project.properties.keySet().any { it.startsWith('android.injected.signing.') }) {
+            throw new GradleException('Release requires the configured upload identity and optimized code and resources.')
+        }
+        if (!keyPath || !alias || !storeSecret || !keySecret || !(expected ==~ /[0-9a-fA-F]{64}/) ||
+            !new File(keyPath).isAbsolute() || !file(keyPath).isFile() ||
+            file(keyPath).canonicalFile.toPath().startsWith(protectedRoot) ||
+            file(keyPath).canonicalFile.name.equalsIgnoreCase('debug.keystore') ||
+            alias.trim().equalsIgnoreCase('androiddebugkey')) {
+            throw new GradleException('An external release keystore, passwords, alias and upload certificate fingerprint are required.')
+        }
+        if (!plugins.hasPlugin('com.google.gms.google-services')) {
+            throw new GradleException('Configure the Firebase client for this release.')
+        }
+        try {
+            def keys = java.security.KeyStore.getInstance(file(keyPath), storeSecret.toCharArray())
+            def certificate = keys.getCertificate(alias)
+            certificate.checkValidity()
+            def digest = java.security.MessageDigest.getInstance('SHA-256').digest(certificate.encoded).encodeHex().toString()
+            if (!(keys.getKey(alias, keySecret.toCharArray()) instanceof java.security.PrivateKey) ||
+                certificate.subjectX500Principal.name.toLowerCase(Locale.ROOT).contains('android debug') ||
+                !digest.equalsIgnoreCase(expected)) throw new IllegalArgumentException()
+        } catch (Exception ignored) {
+            throw new GradleException('A valid non-debug key matching the pinned upload certificate is required.')
+        }
+    }
+}
+tasks.configureEach {
+    if (name in ['preReleaseBuild', 'validateSigningRelease', 'packageReleaseBundle', 'signReleaseBundle']) {
+        dependsOn(checkRelease)
+    }
+}

@@ -488,7 +488,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
         sessionId: login.issued.session.id,
         jti: login.issued.access.jti,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(context.device.clientKind);
     await auth.updateAccount(account.id, { active: false }, adminId);
     await expect(
       validation.assertSessionActive({

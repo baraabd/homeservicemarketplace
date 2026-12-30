@@ -454,6 +454,34 @@ describe('Customer job links', () => {
     ).toHaveLength(1);
   });
 
+  it('restores a saved review directly from a completed booking URL without resubmitting it', async () => {
+    const bookingId = BOOKING_DETAIL.id;
+    const endpoint = `/v1/me/bookings/${bookingId}`;
+    mock.onGet(endpoint).reply(200, BOOKING_DETAIL);
+    mock.onGet(`${endpoint}/timeline`).reply(200, { items: [] });
+    mock.onGet(`${endpoint}/review`).reply(200, {
+      bookingId,
+      eligibility: 'ALREADY_REVIEWED',
+      review: {
+        id: 'review-1',
+        bookingId,
+        rating: 5,
+        comment: 'Fixed the leak',
+        state: 'PUBLISHED',
+        createdAt: '2026-05-01T10:00:00.000Z',
+      },
+    });
+
+    const url = `/home/bookings/${bookingId}`;
+    renderHome(url);
+    expect(await screen.findByTestId('booking-review-saved-comment')).toHaveTextContent(
+      'Fixed the leak',
+    );
+    expect(path()).toBe(url);
+    expect(screen.queryByTestId('booking-review-open')).toBeNull();
+    expect(mock.history.post.some((r) => r.url === `${endpoint}/review`)).toBe(false);
+  });
+
   it('loads a booking by ID on a cold visit, with a safe back destination', async () => {
     mock.onGet('/v1/me/bookings/bk-prog').reply(200, { ...BOOKING_DETAIL, status: 'IN_PROGRESS' });
     mock.onGet('/v1/me/bookings/bk-prog/timeline').reply(200, { items: [] });

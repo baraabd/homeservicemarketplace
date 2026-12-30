@@ -10,6 +10,7 @@ import { useLang } from '../../i18n/LanguageContext';
 import { adminProvidersQueryKeys } from '../../hooks/admin/useAdminProviders';
 import { useCursorHistory } from '../admin-directory/hooks/useCursorHistory';
 import { useDirectoryLocation } from '../admin-directory/hooks/useDirectoryLocation';
+import { AdminMapPreview } from '../admin-provider-review/components/AdminMapPreview';
 import { reviewQueryKey } from '../admin-provider-review/api';
 import {
   decideProviderWorkAreaChange,
@@ -331,13 +332,16 @@ function AreaSummary({
       <p>
         {copy.timezone}: <bdi>{area.timezone ?? '—'}</bdi>
       </p>
-      {area.lat !== null && area.lng !== null ? (
-        <p>
-          {copy.mapTitle}:{' '}
-          <bdi>
-            {area.lat.toFixed(5)}, {area.lng.toFixed(5)}
-          </bdi>
-        </p>
+      {typeof area.lat === 'number' && typeof area.lng === 'number' ? (
+        <div>
+          <p>
+            {copy.mapTitle}:{' '}
+            <bdi dir="ltr">
+              {area.lat.toFixed(5)}, {area.lng.toFixed(5)}
+            </bdi>
+          </p>
+          <AdminMapPreview lang={lang} title={title} lat={area.lat} lng={area.lng} />
+        </div>
       ) : null}
     </section>
   );

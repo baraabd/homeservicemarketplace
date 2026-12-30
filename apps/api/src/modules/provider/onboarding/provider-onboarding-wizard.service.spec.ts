@@ -700,6 +700,39 @@ describe('experience projection — explicit numeric years precede the start-dat
 });
 
 describe('review and submit — the enabled market must agree', () => {
+  it.each(['SE', null])(
+    'keeps draft and unrelated edits available during a registry outage for code %s',
+    async (serviceAreaCountryCode) => {
+      const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode }) });
+      const outage = new AppError('DEPENDENCY_UNAVAILABLE', 'Registry unavailable', 503, {
+        reason: 'MARKET_REGISTRY_MISSING',
+      });
+      h.markets.findEnabled.mockRejectedValue(outage);
+
+      const draft = await h.service.get('u-1');
+      expect(draft.data.serviceAreaCity).toBe('Gothenburg');
+      expect(draft.complete).toBe(false);
+      expect(draft.missing).toContainEqual({ field: 'serviceAreaCountry', code: 'OUT_OF_RANGE' });
+      expect(
+        (await h.service.hub('u-1')).tasks.find((task) => task.id === 'WORK_AREA')?.status,
+      ).toBe('AVAILABLE');
+      expect((await h.service.review('u-1', 'ar')).canSubmit).toBe(false);
+      await expect(
+        h.service.patchStep('u-1', 'EXPERIENCE', { version: 3, yearsOfExperience: 5 }),
+      ).resolves.toMatchObject({ complete: false });
+      await expect(h.service.submit('u-1', { version: 3 })).rejects.toBe(outage);
+      expect(h.trx.providerOnboardingSubmission.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('uses one live registry read for each readiness projection', async () => {
+    const h = build();
+    await h.service.hub('u-1');
+    expect(h.markets.findEnabled).toHaveBeenCalledTimes(1);
+    await h.service.review('u-1', 'en');
+    expect(h.markets.findEnabled).toHaveBeenCalledTimes(2);
+  });
+
   it('completes work area and submits with a saved enabled country code and no legacy label', async () => {
     const h = build({
       profile: makeCompleteProfile({ serviceAreaCountryCode: 'SY', serviceAreaCountry: null }),
@@ -1696,6 +1729,18 @@ describe('patchStep — against a real ValidationPipe instance', () => {
     });
   });
 
+  it.each([
+    'serviceAreaIds',
+    'primaryGroupIds',
+    'specialtyLeafIds',
+    'equipmentCodes',
+    'transportModes',
+    'availability',
+  ])('rejects null for %s but accepts an explicit empty list', async (field) => {
+    await expect(asDto({ version: 3, [field]: null })).rejects.toMatchObject({ status: 400 });
+    await expect(asDto({ version: 3, [field]: [] })).resolves.toMatchObject({ [field]: [] });
+  });
+
   it('accepts a full week on the AVAILABILITY step', async () => {
     const h = build({ profile: makeCompleteProfile({ serviceAreaCountryCode: null }) });
     const body = await asDto({
@@ -2272,6 +2317,60 @@ describe('patchStep — AVAILABILITY derives the timezone from the market', () =
     },
   );
 
+  it('asks for a work area without querying an uninitialized registry for a missing country', async () => {
+    const h = build({
+      profile: makeCompleteProfile({
+        serviceAreaCountryCode: null,
+        serviceAreaCountry: null,
+        serviceAreaCity: null,
+      }),
+      intervals: [],
+    });
+    h.markets.findEnabled.mockRejectedValue(new Error('Registry unavailable'));
+
+    await expect(
+      h.service.patchStep('u-1', 'AVAILABILITY', {
+        version: 3,
+        availability: week,
+        timezone: null,
+      }),
+    ).rejects.toMatchObject({ status: 400, details: { reason: 'TIMEZONE_MARKET_REQUIRED' } });
+    expect(h.markets.findEnabled).not.toHaveBeenCalled();
+    expect(h.drafts.replaceAvailability).not.toHaveBeenCalled();
+    expect(h.drafts.advanceIfVersion).not.toHaveBeenCalled();
+  });
+
+  it('refuses to write hours when the selected market cannot be checked', async () => {
+    const h = inMarket('SY');
+    const failure = new AppError('DEPENDENCY_UNAVAILABLE', 'Registry unavailable', 503);
+    h.markets.findEnabled.mockRejectedValue(failure);
+    await expect(
+      h.service.patchStep('u-1', 'AVAILABILITY', {
+        version: 3,
+        availability: week,
+        timezone: 'Asia/Damascus',
+      }),
+    ).rejects.toBe(failure);
+    expect(h.drafts.replaceAvailability).not.toHaveBeenCalled();
+    expect(h.drafts.advanceIfVersion).not.toHaveBeenCalled();
+  });
+
+  it('does not send a guessed zone back to the editor for a multi-zone market', async () => {
+    const h = inMarket('ES');
+    h.markets.findEnabled.mockResolvedValue({
+      countryCode: 'ES',
+      enabled: true,
+      displayNameKey: 'market.ES',
+      timezones: ['Europe/Madrid', 'Atlantic/Canary'],
+    });
+    const view = await h.service.get('u-1');
+    expect(view.data.resolvedTimezone).toEqual({
+      resolved: null,
+      display: null,
+      needsConfirmation: true,
+    });
+  });
+
   it('asks — with an actionable reason — when there is no market yet', async () => {
     // Distinguished from the ambiguous case so the screen can say "choose your
     // work area" rather than showing a raw zone list.
@@ -2298,9 +2397,7 @@ describe('patchStep — AVAILABILITY derives the timezone from the market', () =
     ).resolves.toBeDefined();
   });
 
-  it('does not consult the market when the provider already has a timezone', async () => {
-    // An existing valid zone wins outright, so no market lookup is needed and
-    // none is made — the never-overwrite rule, observable from the outside.
+  it('replaces a stale timezone from a previous country with the current market default', async () => {
     const h = build({
       profile: { ...makeCompleteProfile(), serviceAreaCountryCode: 'SE' },
       intervals: [
@@ -2311,6 +2408,11 @@ describe('patchStep — AVAILABILITY derives the timezone from the market', () =
     await expect(
       h.service.patchStep('u-1', 'AVAILABILITY', { version: 3, availability: week }),
     ).resolves.toBeDefined();
+    expect(h.drafts.replaceAvailability).toHaveBeenCalledWith(
+      'pp-1',
+      [{ ...week[0], timezone: 'Europe/Stockholm' }],
+      h.trx,
+    );
   });
 });
 

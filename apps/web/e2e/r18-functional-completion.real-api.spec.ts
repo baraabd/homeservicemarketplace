@@ -7,7 +7,11 @@ import { seedLanguage } from './fixtures';
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { adminJar, api, loginViaUi, REAL_API, registerProvider, type Account } from './real-api';
 import { registerSeeker, withDb, type Seeker } from './booking-fixtures';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 import { serveVendoredAssets } from './prototype-assets';
 
 // R18 — the primary cross-role journey, end to end in real browsers.
@@ -241,9 +245,8 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     await expect(
       seekerPage.getByRole('button', { name: 'Review request description', exact: true }),
     ).toHaveCount(0);
-    await seekerPage
-      .getByLabel('What would you like done?', { exact: true })
-      .selectOption('inspect');
+    await chooseWorkType(seekerPage, 'inspect');
+    await openIntakeSection(seekerPage, 'intake-notes');
     await seekerPage
       .locator('#intake-description')
       .fill('Please inspect a dripping kitchen tap and confirm the work required.');
@@ -632,10 +635,13 @@ test.describe.serial('R18 cross-role lifecycle — real browsers, API and Postgr
     expect(reputation.reviewCount).toBe(1);
     expect(Number(reputation.ratingAvg)).toBe(5);
 
-    // Reload closes the in-memory detail overlay. Reopen it from the persisted
-    // Completed Posts list and assert fresh HTTP data as well as the rendered
-    // review and rating, instead of requiring overlay state to survive reload.
+    // A completed booking now owns its URL. Verify both reload and profile re-entry.
+    await expect(seekerPage).toHaveURL(BASE_URL + '/home/bookings/' + bookingId);
     await seekerPage.reload();
+    await expect(seekerPage.getByTestId('booking-review-saved-comment')).toHaveText(
+      'R18: punctual and tidy',
+    );
+    await seekerPage.goto(BASE_URL + '/home/profile');
     await openReviewedBooking(seekerPage, bookingId, provider.profileId);
 
     // Fresh browser contexts, fresh real logins: everything is the server's.

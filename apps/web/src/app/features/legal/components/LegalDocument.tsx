@@ -3,6 +3,7 @@ import {
   isApprovedLegalDocument,
 } from '@homeservicemarketplace/contracts';
 import { Link } from 'react-router';
+import { PrivacyGuide } from './PrivacyGuide';
 
 import {
   ACCEPTED_DOCUMENTS,
@@ -70,6 +71,7 @@ export function LegalDocument({
           </p>
         ) : null}
       </header>
+      {id === 'privacy' && <PrivacyGuide lang={lang} showLinks={showNav} />}
       {page.sections.map((section) => (
         <section key={section.heading} className="flex flex-col gap-2">
           <Section

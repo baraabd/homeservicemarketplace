@@ -54,6 +54,9 @@ vi.mock('react-leaflet', () => ({
     flyTo: () => {},
     stop: () => {},
     getZoom: () => 15,
+    getCenter: () => [36.2012, 37.1612],
+    getSize: () => ({ x: 400, y: 250 }),
+    project: () => ({ distanceTo: () => 0 }),
     invalidateSize: () => {},
     getContainer: () => document.createElement('div'),
   }),
@@ -277,9 +280,7 @@ describe('JobWizardModal — structured publication', () => {
         }),
     );
     renderWizard({ onClose });
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const start = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
@@ -320,7 +321,7 @@ describe('JobWizardModal — structured publication', () => {
     expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     fireEvent.click(back);
-    expect(screen.queryByLabelText('What would you like done?')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Repair a fault' })).toBeNull();
     expect(mock.history.patch).toHaveLength(0);
     const payload = JSON.parse(
       mock.history.post.find((item) => item.url === '/v1/me/requests')!.data as string,
@@ -360,9 +361,7 @@ describe('JobWizardModal — structured publication', () => {
     mock.onPatch(`${intakeRoot}/intake-owned`).reply(403, { error: { code: 'FORBIDDEN' } });
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard({ onClose });
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const start = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
@@ -378,26 +377,6 @@ describe('JobWizardModal — structured publication', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(mock.history.patch).toHaveLength(1);
     expect(mock.history.post.some((item) => item.url?.endsWith('/discard'))).toBe(false);
-  });
-
-  it('allows geolocation to be retried after publication fails while a location callback was pending', async () => {
-    const getCurrentPosition = vi.fn();
-    Object.defineProperty(navigator, 'geolocation', {
-      configurable: true,
-      value: { getCurrentPosition },
-    });
-    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
-    mock.onPost('/v1/me/requests').reply(503, {});
-    renderWizard();
-    await advanceToLocation();
-    await awaitDefaultAddressFilled();
-    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
-    expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
-    await screen.findByText("We couldn't post this request. Please try again.");
-    expect(screen.getByTestId('job-wizard-locate-me')).not.toBeDisabled();
-    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
-    expect(getCurrentPosition).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -711,7 +690,7 @@ describe('JobWizardModal — geolocation', () => {
     globalThis.fetch = ORIGINAL_FETCH_GEO;
   });
 
-  it('retains the captured pin and publication coordinates while a later GPS attempt is pending or fails', async () => {
+  function deferLocationRequests() {
     const callbacks: { success: PositionCallback; error?: PositionErrorCallback | null }[] = [];
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -720,6 +699,166 @@ describe('JobWizardModal — geolocation', () => {
           callbacks.push({ success, error }),
       },
     });
+    return callbacks;
+  }
+
+  function resolvedDefaultAddress() {
+    return Response.json({
+      display_name: COMPOSED_DEFAULT,
+      address: { city: DEFAULT_ADDRESS.city, country: DEFAULT_ADDRESS.country },
+    });
+  }
+
+  it('blocks submission while GPS is pending, then allows a manual address and GPS retry after a failed post', async () => {
+    const callbacks = deferLocationRequests();
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/me/requests').reply(503, {});
+    renderWizard();
+    await advanceToLocation();
+    await awaitDefaultAddressFilled();
+    const locate = screen.getByTestId('job-wizard-locate-me');
+    const post = screen.getByRole('button', { name: /confirm job/i });
+    fireEvent.click(locate);
+    expect(locate).toBeDisabled();
+    expect(post).toBeDisabled();
+    fireEvent.click(post);
+    expect(mock.history.post).toHaveLength(0);
+
+    const manual = '15 Main Road, Aleppo, Syria';
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: manual } });
+    expect(post).toBeEnabled();
+    fireEvent.click(post);
+    await screen.findByText("We couldn't post this request. Please try again.");
+    expect(locate).toBeEnabled();
+    await act(async () =>
+      callbacks[0].success({
+        coords: { latitude: 24.7136, longitude: 46.6753 },
+      } as GeolocationPosition),
+    );
+    expect(screen.getByLabelText('Address')).toHaveValue(manual);
+    expect(locate).toHaveAccessibleName(/use my current location/i);
+    fireEvent.click(locate);
+    expect(callbacks).toHaveLength(2);
+  });
+
+  it('times out a silent GPS prompt and ignores a late success without changing the saved address', async () => {
+    const callbacks = deferLocationRequests();
+    globalThis.fetch = vi.fn(globalThis.fetch);
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    renderWizard();
+    await advanceToLocation();
+    await awaitDefaultAddressFilled();
+    const locate = screen.getByTestId('job-wizard-locate-me');
+    const post = screen.getByRole('button', { name: /confirm job/i });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(locate);
+      expect(post).toBeDisabled();
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(screen.getByRole('alert')).toHaveTextContent(/couldn't get your location/i);
+      expect(locate).toBeEnabled();
+      expect(post).toBeEnabled();
+      await act(async () =>
+        callbacks[0].success({
+          coords: { latitude: 36.2, longitude: 37.16 },
+        } as GeolocationPosition),
+      );
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Address')).toHaveValue(COMPOSED_DEFAULT);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['HTTP error', 'timeout'])(
+    'clears the saved address for a new pin and keeps its coordinates after a lookup %s',
+    async (failure) => {
+      const callbacks = deferLocationRequests();
+      let finish!: (response: Response) => void;
+      globalThis.fetch = () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
+      mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+      mock.onPost('/v1/me/requests').reply(201, { id: 'req-manual-pin', status: 'PENDING' });
+      renderWizard();
+      await advanceToLocation();
+      await awaitDefaultAddressFilled();
+      const address = screen.getByLabelText('Address');
+      const post = screen.getByRole('button', { name: /confirm job/i });
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+        act(() => {
+          callbacks[0].success({
+            coords: { latitude: 36.2, longitude: 37.16 },
+          } as GeolocationPosition);
+        });
+        expect(address).toHaveValue('');
+        expect(post).toBeDisabled();
+        if (failure === 'timeout') {
+          act(() => {
+            vi.advanceTimersByTime(8_000);
+          });
+          await act(async () => finish(resolvedDefaultAddress()));
+        } else {
+          await act(async () => finish(new Response(null, { status: 503 })));
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(screen.getByRole('alert')).toHaveTextContent(/enter the street, city and country/i);
+      expect(address).toHaveValue('');
+      expect(await screen.findByTestId('leaflet-marker')).toHaveAttribute(
+        'data-position',
+        '[36.2,37.16]',
+      );
+      fireEvent.click(post);
+      expect(mock.history.post).toHaveLength(0);
+      fireEvent.change(address, { target: { value: 'Gate 2, Aleppo, Syria' } });
+      expect(post).toBeEnabled();
+      fireEvent.click(post);
+      await screen.findByRole('heading', { name: /job posted/i });
+      expect(JSON.parse(mock.history.post[0].data as string)).toMatchObject({
+        addressId: null,
+        manualAddress: { line1: 'Gate 2', city: 'Aleppo', country: 'Syria', lat: 36.2, lng: 37.16 },
+      });
+    },
+  );
+
+  it('uses the newly captured coordinates even when the resolved text matches the saved address', async () => {
+    const callbacks = deferLocationRequests();
+    globalThis.fetch = async () => resolvedDefaultAddress();
+    mock.onGet('/v1/me/addresses').reply(200, { items: [DEFAULT_ADDRESS] });
+    mock.onPost('/v1/me/requests').reply(201, { id: 'req-new-pin', status: 'PENDING' });
+    renderWizard();
+    await advanceToLocation();
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByTestId('job-wizard-locate-me'));
+    await act(async () =>
+      callbacks[0].success({
+        coords: { latitude: 24.7136, longitude: 46.6753 },
+      } as GeolocationPosition),
+    );
+    fireEvent.focus(screen.getByLabelText('Address'));
+    await awaitDefaultAddressFilled();
+    fireEvent.click(screen.getByRole('button', { name: /confirm job/i }));
+    await screen.findByRole('heading', { name: /job posted/i });
+    expect(JSON.parse(mock.history.post[0].data as string)).toMatchObject({
+      addressId: null,
+      manualAddress: {
+        line1: DEFAULT_ADDRESS.line1,
+        city: DEFAULT_ADDRESS.city,
+        lat: 24.7136,
+        lng: 46.6753,
+      },
+    });
+  });
+
+  it('retains the captured pin and publication coordinates while a later GPS attempt is pending or fails', async () => {
+    const callbacks = deferLocationRequests();
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     let postedBody: Record<string, unknown> = {};
     mock.onPost('/v1/me/requests').reply((config) => {
@@ -1390,6 +1529,9 @@ describe('JobWizardModal — optional media step', () => {
     expect(camera.accept).toBe('image/*');
     expect(camera.multiple).toBe(false);
     expect(camera).toHaveAttribute('capture', 'environment');
+    expect(screen.getByRole('button', { name: 'Take a photo' })).toHaveAccessibleDescription(
+      /show professionals/,
+    );
     const capture = vi.spyOn(camera, 'click');
     const browse = vi.spyOn(gallery, 'click');
     fireEvent.click(screen.getByRole('button', { name: 'Take a photo' }));
@@ -1403,7 +1545,7 @@ describe('JobWizardModal — optional media step', () => {
     await finishMedia();
     expect(screen.queryByTestId('job-wizard-media-input')).toBeNull();
     expect(screen.queryByTestId('job-wizard-camera-input')).toBeNull();
-    expect(screen.getByTestId('job-wizard-locate-me')).toBeInTheDocument();
+    expect(screen.getByTestId('job-wizard-locate-me')).toHaveAccessibleDescription(/OpenStreetMap/);
   });
 
   it('keeps camera and gallery previews on back navigation and preserves the entered location', async () => {

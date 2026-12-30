@@ -1,10 +1,14 @@
-import { useEffect } from 'react';
+import { lazy, useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { LangToggle, useLang } from '../../../i18n/LanguageContext';
+import { AsyncBoundary } from '../../../AsyncBoundary';
+import { deletionCopy, deletionPath } from '../copy/data-use';
 import { LegalDocument } from '../components/LegalDocument';
 import { LEGAL_CHROME, LEGAL_PAGES, isLegalPageId } from '../copy/legal-documents.copy';
+
+const AccountDeletionPage = lazy(() => import('./AccountDeletionPage'));
 
 // K02 — public, unauthenticated policy page: /legal/:page. Works on a direct
 // visit, a reload and a new tab. "Back" returns to the previous in-app page
@@ -16,11 +20,16 @@ export function LegalPage() {
   const navigate = useNavigate();
   const chrome = LEGAL_CHROME[lang];
   const id = isLegalPageId(page) ? page : null;
+  const deleting = '/legal/' + page === deletionPath;
 
   useEffect(() => {
-    const title = id ? LEGAL_PAGES[id][lang].title : chrome.notFound;
+    const title = deleting
+      ? deletionCopy[lang].title
+      : id
+        ? LEGAL_PAGES[id][lang].title
+        : chrome.notFound;
     document.title = `${title} · ${t('appName')}`;
-  }, [id, lang, chrome.notFound, t]);
+  }, [deleting, id, lang, chrome.notFound, t]);
 
   const hasHistory =
     typeof window !== 'undefined' &&
@@ -52,7 +61,11 @@ export function LegalPage() {
         className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10"
         style={{ overflowWrap: 'anywhere' }}
       >
-        {id ? (
+        {deleting ? (
+          <AsyncBoundary>
+            <AccountDeletionPage />
+          </AsyncBoundary>
+        ) : id ? (
           <LegalDocument id={id} lang={lang} />
         ) : (
           <h1 style={{ fontSize: '22px', fontWeight: 800 }}>{chrome.notFound}</h1>

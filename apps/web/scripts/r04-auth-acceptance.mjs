@@ -146,7 +146,7 @@ async function signIn(page, address, password = pwd, returnTo = '') {
   if (returnTo) {
     await expect(
       page.getByRole('heading', {
-        name: returnTo === '/admin' ? 'FixNow Admin' : 'FixNow Pro',
+        name: returnTo === '/admin' ? 'BAmrak Admin' : 'BAmrak Pro',
         exact: true,
       }),
     ).toBeVisible();
@@ -357,7 +357,7 @@ try {
     const pendingUser = await ownUser(address);
     await code(address);
     await b.page.goto(`${WEB}/login?returnTo=%2Fadmin`);
-    await expect(b.page.getByRole('heading', { name: 'FixNow Admin', exact: true })).toBeVisible();
+    await expect(b.page.getByRole('heading', { name: 'BAmrak Admin', exact: true })).toBeVisible();
     await b.page.getByLabel('Email Address', { exact: true }).fill(address);
     await b.page.getByLabel('Password', { exact: true }).fill(`${pwd}-incorrect`);
     let loginRequests = 0;

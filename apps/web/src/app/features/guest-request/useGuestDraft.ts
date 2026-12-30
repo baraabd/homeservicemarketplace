@@ -10,18 +10,33 @@ export function useGuestDraft(enabled: boolean) {
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const dirty = useRef(false);
 
+  const persist = useCallback(async (current: GuestDraft) => {
+    try {
+      const saved = await writeDraft(current);
+      setFailed(!saved);
+      return Boolean(saved) && latest.current === current;
+    } catch {
+      setFailed(true);
+      return false;
+    }
+  }, []);
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
     const current = latest.current;
     if (!current || !dirty.current) return;
     dirty.current = false;
-    try {
-      if (!(await writeDraft(current))) throw new Error('Draft changed');
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
-  }, []);
+    await persist(current);
+  }, [persist]);
+
+  // A background flush can still be in flight. Require a completed transaction
+  // for this exact snapshot before leaving the document on explicit recovery.
+  const saveForReload = useCallback(async () => {
+    const current = latest.current;
+    if (!current?.form || current.ownerId) return false;
+    clearTimeout(timer.current);
+    dirty.current = false;
+    return persist(current);
+  }, [persist]);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -93,5 +108,16 @@ export function useGuestDraft(enabled: boolean) {
     setSeed(latest.current);
     void flush();
   };
-  return { seed, storageFailed, save, flush, discard, start, pause, bind, rememberAttempt };
+  return {
+    seed,
+    storageFailed,
+    save,
+    flush,
+    saveForReload,
+    discard,
+    start,
+    pause,
+    bind,
+    rememberAttempt,
+  };
 }

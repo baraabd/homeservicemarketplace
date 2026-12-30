@@ -1878,7 +1878,11 @@ test('runtime requests follow served assets and never transmit an unreferenced p
   const api = 'https://api.example.invalid';
   const web = 'https://web.example.invalid';
   const entry = Buffer.from('<script src="/assets/app.js"></script>');
-  const script = Buffer.from('const api="' + api + '"; const dependencies=["assets/chunk.js"];');
+  const script = Buffer.from(
+    'const api="' + api + '"; const dependencies=["assets/chunk.js"]; navigator.serviceWorker.register("/sw.js");',
+  );
+  const worker = Buffer.from('importScripts("/push-worker.js");');
+  const pushWorker = Buffer.from('self.addEventListener("push", () => {});');
   const chunk = Buffer.from('export const loaded=true;');
   const data = new Map([
     [api + '/health/live', JSON.stringify({ status: 'ok', sourceSha: source.head })],
@@ -1895,11 +1899,15 @@ test('runtime requests follow served assets and never transmit an unreferenced p
     [web + '/index.html', entry],
     [web + '/assets/app.js', script],
     [web + '/assets/chunk.js', chunk],
+    [web + '/sw.js', worker],
+    [web + '/push-worker.js', pushWorker],
   ]);
   const files = [
     ['/index.html', entry],
     ['/assets/app.js', script],
     ['/assets/chunk.js', chunk],
+    ['/sw.js', worker],
+    ['/push-worker.js', pushWorker],
   ].map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha(bytes) }));
   const requests = [];
   const request = async (url) => {
@@ -1907,7 +1915,10 @@ test('runtime requests follow served assets and never transmit an unreferenced p
     assert(data.has(url));
     return new Response(data.get(url));
   };
-  assert.equal((await verifyRuntime(api, web, files, source, request)).web.files.length, 3);
+  assert.equal((await verifyRuntime(api, web, files, source, request)).web.files.length, 5);
+  data.set(web + '/push-worker.js', Buffer.from('unexpected worker'));
+  await assert.rejects(verifyRuntime(api, web, files, source, request), /reviewed bytes/u);
+  data.set(web + '/push-worker.js', pushWorker);
   requests.length = 0;
   for (const extension of ['js', 'mjs'])
     await assert.rejects(

@@ -1,3 +1,4 @@
+import { ServiceArtwork } from './ServiceArtwork';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { useQueryClient } from '@tanstack/react-query';
@@ -12,11 +13,6 @@ import {
   PhoneOff,
   ListChecks,
   Wrench,
-  Zap,
-  Wind,
-  Sparkles,
-  Hammer,
-  PaintBucket,
   Shield,
   XCircle,
   Loader2,
@@ -46,6 +42,7 @@ import {
 import { mapLeadStatus } from '../../../lib/seeker/request-status-map';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
 import { RequestMediaGallery } from '../ds/RequestMediaGallery';
+import { TechnicianTracking } from '../ds/TechnicianTracking';
 import { RequestNotes } from '../ds/RequestNotes';
 import { BidNote } from '../ds/BidNote';
 import { formatPrivacyDisplayName } from '../../../lib/privacy-name';
@@ -76,15 +73,6 @@ import { formatOffer } from '../provider/bookings/booking-copy';
 export type JobDetailSource = { kind: 'request'; id: string } | { kind: 'booking'; id: string };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-const SERVICE_ICON: Record<string, React.ReactNode> = {
-  Plumbing: <Wrench size={20} />,
-  Electrical: <Zap size={20} />,
-  'AC Repair': <Wind size={20} />,
-  Cleaning: <Sparkles size={20} />,
-  Carpentry: <Hammer size={20} />,
-  Painting: <PaintBucket size={20} />,
-  General: <Wrench size={20} />,
-};
 
 const SERVICE_COLOR: Record<string, { bg: string; icon: string }> = {
   Plumbing: { bg: 'bg-blue-100', icon: 'text-blue-600' },
@@ -485,6 +473,7 @@ interface JobDetailViewProps {
 // detail endpoint.
 interface RenderState {
   jobId: string;
+  categorySlug?: string | null;
   service: string; // SERVICE_ICON key (Plumbing / Electrical / …)
   serviceLabel: string;
   serviceLabelAr: string;
@@ -571,6 +560,7 @@ export function JobDetailView({
       );
       return {
         jobId: r.id,
+        categorySlug: r.category?.slug,
         service: serviceKeyFromSlug(r.category?.slug ?? null, labelEn),
         serviceLabel: labelEn,
         serviceLabelAr: labelAr,
@@ -610,6 +600,7 @@ export function JobDetailView({
     );
     return {
       jobId: b.id,
+      categorySlug: b.service.categorySlug,
       service: serviceKeyFromSlug(b.service.categorySlug, labelEn),
       serviceLabel: labelEn,
       serviceLabelAr: labelAr,
@@ -638,7 +629,7 @@ export function JobDetailView({
   ]);
 
   const svc = SERVICE_COLOR[render?.service ?? 'General'] ?? SERVICE_COLOR.General;
-  const ico = SERVICE_ICON[render?.service ?? 'General'] ?? SERVICE_ICON.General;
+  const ico = <ServiceArtwork slug={render?.categorySlug} size={32} />;
 
   const displayService = render
     ? langKey === 'ar'
@@ -1192,6 +1183,10 @@ export function JobDetailView({
                     </div>
                   ))}
                 </div>
+              )}
+
+              {isVisible && source.kind === 'booking' && bookingDetail.data && (
+                <TechnicianTracking booking={bookingDetail.data} viewer="seeker" lang={langKey} />
               )}
 
               {source.kind === 'booking' && bookingDetail.data?.execution && (

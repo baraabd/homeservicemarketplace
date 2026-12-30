@@ -13,7 +13,7 @@ import {
 } from '../src/app/features/request-intake/testFixtures';
 import { expectNoHorizontalPageOverflow, seedLanguage, stubApi } from './fixtures';
 import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
-import { completeMediaStep } from './request-intake-helpers';
+import { chooseWorkType, completeMediaStep, openIntakeSection } from './request-intake-helpers';
 
 const ROOT = '/v1/me/request-intakes';
 const DRAFT_ID = 'private-draft-identifier';
@@ -135,7 +135,7 @@ async function prepareRequestDiagnostics(page: Page) {
       },
     },
   });
-  await page.route('https://*.tile.openstreetmap.org/**', (route) =>
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: PNG }),
   );
   await page.route('**/v1/**', async (route) => {
@@ -312,7 +312,8 @@ test('Arabic mobile: request faults report safe application diagnostics once and
   const copy = intakeCopy.ar;
   await page.goto('/home');
   await page.getByTestId('service-categories-grid').getByRole('button').first().click();
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
+  await openIntakeSection(page, 'intake-notes');
   await page.getByLabel(copy.intakeDescriptionRepair, { exact: true }).fill(PRIVATE_DESCRIPTION);
   await expect(page.getByTestId('job-wizard-media-input')).toHaveCount(0);
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();

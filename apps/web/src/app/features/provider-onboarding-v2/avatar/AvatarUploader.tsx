@@ -36,7 +36,7 @@ type UploadState =
   | { kind: 'processing' }
   | { kind: 'uploading'; fraction: number }
   | { kind: 'finalizing' }
-  | { kind: 'failed'; code: string; retry: () => void };
+  | { kind: 'failed'; code: string; retry: () => void; localOnly?: boolean };
 
 interface AvatarUploaderProps {
   /** The stored photo, from the server. Null when there is none. */
@@ -47,6 +47,7 @@ interface AvatarUploaderProps {
   /** Called with the complete draft view returned by finalize/remove, so the
    *  caller can seed its cache rather than refetch. */
   onSaved: (view: unknown) => void;
+  onDiscard?: () => void;
   disabled?: boolean;
   /**
    * Register the whole upload with the onboarding exit contract.
@@ -68,6 +69,7 @@ export function AvatarUploader({
   version,
   lang,
   onSaved,
+  onDiscard,
   disabled = false,
   trackWork,
 }: AvatarUploaderProps) {
@@ -161,6 +163,7 @@ export function AvatarUploader({
       const controller = new AbortController();
       abort.current = controller;
       const report = watchClientAction('avatar_upload');
+      let finalizeStarted = false;
 
       try {
         setState({ kind: 'processing' });
@@ -187,6 +190,7 @@ export function AvatarUploader({
         if (controller.signal.aborted) return;
         // The bytes are stored. They are not yet a photo.
         setState({ kind: 'finalizing' });
+        finalizeStarted = true;
         const view = await finalizeAvatar({
           key: keyFromUploadUrl(presigned.uploadUrl),
           version: versionRef.current,
@@ -198,14 +202,21 @@ export function AvatarUploader({
       } catch (err) {
         if (controller.signal.aborted) return;
         if (!(err instanceof ImageProcessingError) || err.code === 'ENCODE_FAILED') report(err);
+        const response = (
+          err as {
+            response?: { status?: number; data?: { error?: { details?: { reason?: string } } } };
+          }
+        )?.response;
         const code =
           err instanceof ImageProcessingError
             ? err.code
-            : ((err as { response?: { data?: { error?: { details?: { reason?: string } } } } })
-                ?.response?.data?.error?.details?.reason ?? 'UPLOAD_FAILED');
+            : response?.status === 503
+              ? 'UPLOAD_UNAVAILABLE'
+              : (response?.data?.error?.details?.reason ?? 'UPLOAD_FAILED');
         setState({
           kind: 'failed',
           code,
+          localOnly: !finalizeStarted,
           // Retry re-runs the WHOLE pipeline from the original file, because a
           // presigned URL expires and a half-finished upload is not resumable.
           retry: () => runRef.current?.(file, quarterTurns),
@@ -278,6 +289,18 @@ export function AvatarUploader({
     state.kind === 'processing' || state.kind === 'uploading' || state.kind === 'finalizing';
   const shown = preview ?? imageUrl;
   const hasPhoto = Boolean(shown);
+  const unsavedPreview = state.kind === 'failed' && state.localOnly;
+
+  // Before finalize, the server still owns the previous photo. Discard only
+  // this selection and its own exit blocker, leaving identity work intact.
+  const discardPreview = () => {
+    original.current = null;
+    setHasPicked(false);
+    setTurns(0);
+    setPreviewUrl(null);
+    setState({ kind: 'idle' });
+    onDiscard?.();
+  };
 
   return (
     <ProviderCard
@@ -334,11 +357,11 @@ export function AvatarUploader({
             tone="ghost"
             className="text-pv-danger"
             data-testid="avatar-remove"
-            onClick={() => track(onRemove())}
+            onClick={unsavedPreview ? discardPreview : () => track(onRemove())}
             disabled={disabled || busy}
           >
             <Trash2 size={16} aria-hidden="true" />
-            {copy.remove}
+            {unsavedPreview ? copy.discard : copy.remove}
           </ProviderButton>
         </div>
       ) : null}

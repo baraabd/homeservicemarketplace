@@ -1,3 +1,4 @@
+import { currentAccessToken } from '../../runtime/session';
 import { useSessionRenewal } from '../use-session-renewal';
 import { useNotificationArrivalWatcher } from './notification-arrival-watcher';
 import { readRealtimeRuntime } from './runtime';
@@ -17,7 +18,7 @@ export default function SessionRealtime({ userId, technicalOnly }: Props) {
     ...identity,
     loadRuntime: readRealtimeRuntime,
     // The browser supplies the HttpOnly access cookie during the handshake.
-    getToken: () => null,
+    getToken: currentAccessToken,
   });
   useNotificationArrivalWatcher({ ...identity, experience: 'seeker' });
   useNotificationArrivalWatcher({ ...identity, experience: 'provider' });

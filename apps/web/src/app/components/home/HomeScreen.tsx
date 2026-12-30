@@ -1,3 +1,4 @@
+import { BrandMark } from '../BrandMark';
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { LAUNCH_MARKET } from '@homeservicemarketplace/contracts';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router';
@@ -20,8 +21,6 @@ import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
 import { flattenNotificationPages } from '../../../lib/notification-pages';
-import { ConversationInbox } from '../chat/ConversationInbox';
-import { ChatScreen } from '../chat/ChatScreen';
 import { Snackbar } from '../ds/Snackbar';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { TabSkeleton } from '../ui/SkeletonLoader';
@@ -56,6 +55,15 @@ import { setNotificationTargetHandler } from '../../../lib/realtime/notification
 // home path. Tab navigation and notification state stay in the mounted shell.
 const ProfileTab = lazy(() =>
   import('../profile/ProfileTab').then((module) => ({ default: module.ProfileTab })),
+);
+
+// Keep unread counts live on every tab. Load the inbox and the chat
+// composer only when their respective routes are opened.
+const ConversationInbox = lazy(() =>
+  import('../chat/ConversationInbox').then((module) => ({ default: module.ConversationInbox })),
+);
+const ChatScreen = lazy(() =>
+  import('../chat/ChatScreen').then((module) => ({ default: module.ChatScreen })),
 );
 
 // Fetch the offer and request journeys only when the customer opens one.
@@ -103,6 +111,7 @@ interface BookingItem {
 function toLead(row: ServiceRequestSummary, lang: 'ar' | 'en'): LeadCardProps {
   return {
     id: row.id,
+    categorySlug: row.category?.slug,
     service:
       (lang === 'ar' ? row.category?.labelAr : row.category?.labelEn) ??
       row.customServiceText ??
@@ -889,12 +898,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
       case 'messages':
         return (
           <div key="messages" className="absolute inset-0" hidden={Boolean(conversationId)}>
-            <ConversationInbox
-              query={conversationsQuery}
-              viewer="seeker"
-              activeId={conversationId}
-              onOpen={openConversation}
-            />
+            <AsyncBoundary loading={<TabSkeleton tab="messages" />}>
+              <ConversationInbox
+                query={conversationsQuery}
+                viewer="seeker"
+                activeId={conversationId}
+                onOpen={openConversation}
+              />
+            </AsyncBoundary>
           </div>
         );
 
@@ -935,23 +946,13 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   return (
     <div
       className="flex flex-col bg-slate-50 dark:bg-slate-900"
-      style={{ height: activeTab === 'messages' ? '100dvh' : '100svh' }}
+      style={{ height: activeTab === 'messages' ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)' }}
     >
       {/* ══ TOP BAR ══════════════════════════════════════════════════════════ */}
       <div className="flex-shrink-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-700 shadow-sm z-30 relative">
         <div className="flex items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="relative">
-              <div
-                className="w-10 h-10 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-sm shadow-amber-200"
-                data-testid="home-header-avatar"
-              >
-                <span className="text-white" style={{ fontSize: '13px', fontWeight: 800 }}>
-                  {identity.initials ?? ''}
-                </span>
-              </div>
-              <div className="absolute -bottom-0.5 -end-0.5 w-3.5 h-3.5 rounded-full bg-green-400 border-2 border-white dark:border-slate-800" />
-            </div>
+            <BrandMark status testId="home-header-avatar" />
             <div>
               <p
                 className="text-slate-600 dark:text-slate-300"
@@ -1132,13 +1133,14 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
 
         {/* Chat Screen */}
         {conversationId && (
-          <ChatScreen
-            key={conversationId}
-            conversationId={conversationId}
-            participant={activeConversation?.otherParticipant}
-            onBack={() => navigate(TAB_PATHS.messages, { replace: true })}
-            isVisible
-          />
+          <AsyncBoundary key={conversationId} loading={<TabSkeleton tab="messages" />}>
+            <ChatScreen
+              conversationId={conversationId}
+              participant={activeConversation?.otherParticipant}
+              onBack={() => navigate(TAB_PATHS.messages, { replace: true })}
+              isVisible
+            />
+          </AsyncBoundary>
         )}
 
         {/* Notification Drawer */}

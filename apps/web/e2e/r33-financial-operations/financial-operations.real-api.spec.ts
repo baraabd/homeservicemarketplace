@@ -522,6 +522,7 @@ test('revoking current permission hides cached values and a fresh OTP login rema
     page.getByRole('button', { name: 'Refresh financial records', exact: true }),
   ).toBeEnabled();
   await page.context().setOffline(true);
+  await page.getByTestId('offline-continue').click();
   await page.getByRole('button', { name: 'Refresh financial records', exact: true }).click();
   await expect(
     page.getByText(

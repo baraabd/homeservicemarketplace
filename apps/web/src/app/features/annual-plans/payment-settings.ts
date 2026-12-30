@@ -1,6 +1,6 @@
 import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { Lang } from './display';
-import { validAnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import { acceptsAccountMethod, validAnnualPaymentMethod } from '@homeservicemarketplace/contracts';
 
 export type PaymentKind = AnnualPaymentMethod['kind'];
 
@@ -19,6 +19,10 @@ export function kindLabel(kind: PaymentKind, lang: Lang) {
 
 export function isCountryMethod(config: ShamCashConfig): config is AnnualPaymentMethod {
   return 'kind' in config;
+}
+
+export function isShamCash(method: AnnualPaymentMethod) {
+  return method.id === 'shamcash' && method.countryCode === 'SY' && method.kind === 'QR';
 }
 
 export function methodName(method: ShamCashConfig, lang: Lang) {
@@ -57,6 +61,7 @@ export function newMethod(
 
 export function validDestination(config: ShamCashConfig, qrValid: boolean) {
   return isCountryMethod(config)
-    ? validAnnualPaymentMethod(config, qrValid)
+    ? validAnnualPaymentMethod(config, qrValid) &&
+        (!config.enabled || acceptsAccountMethod(config, config.countryCode))
     : !config.enabled || Boolean(config.recipientLabel.trim() && qrValid);
 }

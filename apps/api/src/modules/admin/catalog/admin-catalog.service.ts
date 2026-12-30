@@ -165,6 +165,38 @@ export class AdminCatalogService {
     return { category: toNode(created, 0) };
   }
 
+  // Unlike a reversible pause, archive also removes the specialty from
+  // management lists. Never cascade to provider approvals or old requests.
+  async archiveCategory(adminUserId: string, id: string) {
+    return this.tx.run(async (trx) => {
+      const row = await this.requireCategory(id, trx);
+      if (
+        !row.isLeaf ||
+        (await trx.serviceCategory.count({ where: { parentId: id, deletedAt: null } }))
+      ) {
+        throw new AppError('CONFLICT', 'Only specialties without children can be archived.', 409);
+      }
+      const deletedAt = new Date();
+      await trx.serviceCategory.update({
+        where: { id, deletedAt: null, isLeaf: true },
+        data: { isActive: false, deletedAt },
+      });
+      await this.audit.record(
+        {
+          adminUserId,
+          type: 'ADMIN_CATEGORY_UPDATED' as AuditEventType,
+          metadata: {
+            categoryId: id,
+            before: { isActive: row.isActive, deletedAt: null },
+            after: { isActive: false, deletedAt: deletedAt.toISOString() },
+          },
+        },
+        trx,
+      );
+      return { id };
+    });
+  }
+
   async updateCategory(
     adminUserId: string,
     id: string,
@@ -211,7 +243,7 @@ export class AdminCatalogService {
       }
 
       const updated = await trx.serviceCategory.update({
-        where: { id },
+        where: { id, deletedAt: null },
         data: {
           ...(input.labelEn !== undefined ? { labelEn: input.labelEn.trim() } : {}),
           ...(input.labelAr !== undefined ? { labelAr: input.labelAr.trim() } : {}),

@@ -671,6 +671,39 @@ describe('BasicsTaskScreen — private identity photo', () => {
     expect(screen.queryByTestId('identity-input-gallery')).toBeNull();
   });
 
+  it.each(['NO_POLICY_IN_FORCE', 'AMBIGUOUS_POLICY', 'INVALID_POLICY'])(
+    'explains a verification policy outage (%s) before any identity bytes are sent',
+    async (reason) => {
+      mock.onPost(caseUrl).replyOnce(503, {
+        error: {
+          code: 'DEPENDENCY_UNAVAILABLE',
+          message: 'private configuration detail',
+          details: { reason },
+        },
+      });
+      renderScreen(DRAFT(), 'ar');
+      await screen.findByTestId('identity-input-gallery');
+      pick();
+      expect(await screen.findByRole('alert')).toHaveTextContent(UI_COPY.ar.policyUnavailable);
+      expect(document.body.textContent).not.toContain('private configuration detail');
+      expect(document.body.textContent).not.toContain(photo.name);
+      expect(mock.history.post.map((request) => request.url)).toEqual([caseUrl]);
+      expect(mock.history.get.filter((request) => request.url === caseUrl)).toHaveLength(1);
+      expect(mock.history.put).toHaveLength(0);
+
+      mock.onPost(caseUrl).reply(201, { case: draftCase, created: true });
+      mock.onPost(`${evidence}/private/finalize`).reply(() => {
+        const document = { ...identity, id: 'saved', scanState: 'PENDING', superseded: false };
+        mock.onGet(caseUrl).reply(200, { case: { ...draftCase, documents: [document] } });
+        return [201, { documentId: document.id, scanState: 'PENDING' }];
+      });
+      fireEvent.click(screen.getByTestId('identity-retry'));
+      expect(await screen.findByText(SCAN_STATE_LABELS.ar.PENDING)).toBeInTheDocument();
+      expect(mock.history.put).toHaveLength(1);
+      expect(mock.history.post.filter((request) => request.url === caseUrl)).toHaveLength(2);
+    },
+  );
+
   it('keeps failure visible until a successful retry and never presents a clean scan as approval', async () => {
     mock.onGet(caseUrl).reply(200, { case: draftCase });
     mock.onPost(`${evidence}/private/finalize`).replyOnce(503);

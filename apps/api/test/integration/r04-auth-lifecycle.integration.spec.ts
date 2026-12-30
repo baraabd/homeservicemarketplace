@@ -3,10 +3,12 @@
 // Faults are injected only at named boundaries to prove rollback. This suite's
 // mail adapter is in-memory; the separate browser workflow proves real SMTP.
 export {};
+import { MARKETPLACE_EVENT } from '../../src/modules/notifications/marketplace/events';
+import { clearRegistrationEvents } from '../support/marketplace-outbox';
 import { randomInt, randomUUID } from 'node:crypto';
 import type { OtpDeliveryInput } from '../../src/infrastructure/auth-channel/otp-delivery.service';
 import type { PrismaTx } from '@homeservicemarketplace/database';
-import { withAdvisoryLock } from '../support/db-isolation';
+import { withAdvisoryLock, acquireAdvisoryLock, type HeldLock } from '../support/db-isolation';
 import { makeTestSecret } from '../support/test-secrets';
 import { currentLegalAcceptance, legalAcceptanceServiceFor } from '../support/legal-acceptance';
 import { emailAuthenticationServices } from '../support/auth-channel';
@@ -49,6 +51,10 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     createdUserIds.add(user.id);
     return { address, challenge, user, code: mailCode(address) };
   }
+  const welcomeCount = (userId: string) =>
+    prisma.outboxEvent.count({
+      where: { eventType: MARKETPLACE_EVENT, aggregateType: 'User', aggregateId: userId },
+    });
   async function verified() {
     const fixture = await register();
     const login = await s.auth.verifyOtp(fixture.challenge.challengeId, fixture.code, ctx);
@@ -60,6 +66,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     if (!raw) throw new Error('Expected fixture recovery link');
     return raw;
   }
+  let outboxLock: HeldLock | undefined;
   beforeAll(async () => {
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
@@ -68,6 +75,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     // seed() upserts a fixed set of shared rows, and two concurrent upserts of
     // the same row race. The hold is only as long as the seed itself.
     await withAdvisoryLock('seed', 'exclusive', () => db.seed());
+    outboxLock = await acquireAdvisoryLock('outbox', 'shared');
 
     const { JwtService } = require('@nestjs/jwt');
     const { TransactionRunner } = require('../../src/infrastructure/prisma/transaction.runner');
@@ -203,6 +211,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
   afterEach(async () => {
     jest.restoreAllMocks();
     for (const userId of createdUserIds) {
+      await clearRegistrationEvents(prisma, userId);
       await prisma.auditEvent.deleteMany({ where: { userId } });
       await prisma.session.deleteMany({ where: { userId } });
       await prisma.verificationToken.deleteMany({ where: { userId } });
@@ -213,6 +222,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     s.mail.clear();
   });
   afterAll(async () => {
+    await outboxLock?.release();
     await prisma?.$disconnect();
   });
 
@@ -273,6 +283,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const user = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
     expect(user.status).toBe('PENDING_VERIFICATION');
     expect(user.emailVerifiedAt).toBeNull();
+    expect(await welcomeCount(f.user.id)).toBe(0);
     expect(
       (
         await prisma.verificationToken.findUniqueOrThrow({
@@ -289,6 +300,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       'Injected fixture session failure',
     );
     failure.mockRestore();
+    expect(await welcomeCount(f.user.id)).toBe(0);
     await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).resolves.toHaveProperty(
       'issued.session.id',
     );
@@ -304,6 +316,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     expect(results.filter((value) => value.status === 'rejected')).toHaveLength(1);
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(1);
     await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).rejects.toBeDefined();
+    expect(await welcomeCount(f.user.id)).toBe(1);
   });
 
   it.each(['SUSPENDED', 'INACTIVE', 'DELETED'])(
@@ -608,32 +621,41 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     ).toBe(0);
   });
 
-  it('logout ends a rotated device lineage but leaves an independent device usable', async () => {
-    const f = await verified();
-    const challenge = await s.auth.login({ email: f.address, password }, ctx);
-    const second = await s.auth.verifyOtp(challenge.challengeId, mailCode(f.address), ctx);
-    const rotated = await s.auth.refresh({
-      refreshTokenRaw: f.login.issued.refresh.raw,
-      device: ctx.device,
-      requestId: ctx.requestId,
-    });
-    await s.auth.logout(f.user.id, f.login.issued.session.id, ctx);
-    expect(
-      (await prisma.session.findUniqueOrThrow({ where: { id: rotated.issued.session.id } }))
-        .revokedAt,
-    ).not.toBeNull();
-    expect(
-      (await prisma.session.findUniqueOrThrow({ where: { id: second.issued.session.id } }))
-        .revokedAt,
-    ).toBeNull();
-    await expect(
-      s.auth.refresh({
-        refreshTokenRaw: second.issued.refresh.raw,
+  it.each(['access', 'refresh'])(
+    'logout via %s ends only the rotated device lineage',
+    async (via) => {
+      const f = await verified();
+      const challenge = await s.auth.login({ email: f.address, password }, ctx);
+      const second = await s.auth.verifyOtp(challenge.challengeId, mailCode(f.address), ctx);
+      const rotated = await s.auth.refresh({
+        refreshTokenRaw: f.login.issued.refresh.raw,
         device: ctx.device,
         requestId: ctx.requestId,
-      }),
-    ).resolves.toHaveProperty('issued');
-  });
+      });
+      if (via === 'access') {
+        await s.auth.logout(f.user.id, f.login.issued.session.id, ctx);
+      } else {
+        const cookies = { access: null, refresh: f.login.issued.refresh.raw };
+        await s.auth.logoutBrowser(cookies, ctx);
+        await s.auth.logoutBrowser(cookies, ctx);
+      }
+      expect(
+        (await prisma.session.findUniqueOrThrow({ where: { id: rotated.issued.session.id } }))
+          .revokedAt,
+      ).not.toBeNull();
+      expect(
+        (await prisma.session.findUniqueOrThrow({ where: { id: second.issued.session.id } }))
+          .revokedAt,
+      ).toBeNull();
+      await expect(
+        s.auth.refresh({
+          refreshTokenRaw: second.issued.refresh.raw,
+          device: ctx.device,
+          requestId: ctx.requestId,
+        }),
+      ).resolves.toHaveProperty('issued');
+    },
+  );
 
   it('a link verification and an unfinished-registration login never create a session', async () => {
     const f = await register();

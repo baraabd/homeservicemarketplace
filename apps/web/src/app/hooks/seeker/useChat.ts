@@ -1,3 +1,4 @@
+import type { ChatSend } from '../../../lib/chat/payload';
 import {
   useInfiniteQuery,
   useMutation,
@@ -87,16 +88,14 @@ export function useGetOrCreateConversation() {
 // We rely on the server-issued message id + createdAt for the final
 // row; the optimistic-pending state in the ChatScreen is reconciled
 // against the response.
-export function useSendMessage(conversationId: string | null | undefined) {
+export function useSendMessage() {
   const qc = useQueryClient();
-  return useMutation<SendMessageResponse, Error, { body: string; idempotencyKey: string }>({
-    mutationFn: (input) => {
-      if (!conversationId)
-        throw new Error('useSendMessage: conversationId is required to send a message.');
-      return sendMessage(conversationId, input);
-    },
-    onSuccess: (data) => {
-      if (!conversationId) return;
+  return useMutation<SendMessageResponse, Error, ChatSend>({
+    // Explicit sends wait in this session's mutation cache with their original key.
+    networkMode: 'online',
+    mutationFn: ({ conversationId, draft, options }: ChatSend) =>
+      sendMessage(conversationId, draft, options),
+    onSuccess: (data, { conversationId }) => {
       // R12 — the acknowledged message is the server's row; put it in place by
       // its id (a replayed send returns the row already there).
       qc.setQueryData<InfiniteData<MessageListResponse>>(

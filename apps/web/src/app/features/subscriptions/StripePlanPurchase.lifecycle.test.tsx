@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MoneyPlanVersionWireV1 } from '@homeservicemarketplace/contracts';
+import { canUseApplePay } from '../../../runtime/wallet';
 import { observeHandledFailures } from '../../../lib/technical/technical-handled';
 import { StripePlanPurchase } from './StripePlanPurchase';
 import * as requests from './stripe-purchase.api';
 
+vi.mock('../../../runtime/wallet', () => ({ canUseApplePay: vi.fn() }));
 const loader = vi.hoisted(() => ({ loadStripe: vi.fn() }));
 vi.mock('@stripe/stripe-js/pure', () => loader);
 vi.mock('./stripe-purchase.api', async (actual) => ({
@@ -87,6 +89,27 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('G3 Payment Element readiness and asynchronous lifecycle', () => {
+  it.each([
+    ['SY', true, 'never'],
+    [null, true, 'never'],
+    ['SA', false, 'never'],
+    ['SA', true, 'auto'],
+  ] as const)(
+    'restricts Apple Pay for country %s and device readiness %s',
+    async (country, ready, availability) => {
+      vi.mocked(canUseApplePay).mockReturnValue(ready);
+      const gateway = stripeDouble();
+      loader.loadStripe.mockResolvedValueOnce(gateway.stripe);
+      render(<StripePlanPurchase plan={plan} userId={owner} lang="en" country={country} />);
+      await openPayment();
+      await waitFor(() =>
+        expect(gateway.elements.create).toHaveBeenCalledWith('payment', {
+          wallets: { applePay: availability },
+        }),
+      );
+    },
+  );
+
   it.each(['en', 'ar'] as const)(
     'waits for the replacement element after leaving %s and ignores events from the old element',
     async (initialLang) => {

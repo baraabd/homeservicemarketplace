@@ -33,7 +33,27 @@ describe('technical incident privacy and deferral policy', () => {
   });
   it.each([
     ['/v1/guest-funnel', '/v1/guest-funnel'],
+    ['/v1/me/account', '/v1/me/account'],
+    ['/v1/me/push', '/v1/me/push'],
+    ['/v1/auth/mobile/logout', '/v1/auth/mobile/logout'],
+    ['/v1/provider/bookings/private-trip/location/stop', '/v1/provider/bookings/:id/location/stop'],
+    [
+      '/v1/me/conversations/private-room/messages/private-message/photo',
+      '/v1/me/conversations/:id/messages/:id/photo',
+    ],
+    [
+      '/v1/provider/conversations/private-room/messages/private-message/photo',
+      '/v1/provider/conversations/:id/messages/:id/photo',
+    ],
+    [
+      '/v1/admin/catalog/categories/private-category/archive',
+      '/v1/admin/catalog/categories/:id/archive',
+    ],
     ['/v1/admin/analytics/guest-funnel', '/v1/admin/analytics/guest-funnel'],
+    ['/v1/admin/marketplace/requests/private-request', '/v1/admin/marketplace/requests/:id'],
+    ['/v1/admin/marketplace/bids/private-bid', '/v1/admin/marketplace/bids/:id'],
+    ['/v1/admin/marketplace/bookings/private-booking', '/v1/admin/marketplace/bookings/:id'],
+    ['/v1/admin/marketplace/private-kind/private-value', '/v1/admin/marketplace/:id/:id'],
     ['/v1/admin/verification/scan-settings', '/v1/admin/verification/scan-settings'],
     ['/v1/admin/verification/scan-settings/test', '/v1/admin/verification/scan-settings/test'],
     [
@@ -112,6 +132,29 @@ describe('technical incident privacy and deferral policy', () => {
     };
     expect(canDeferFromOccurrence('PORTFOLIO', failure, route, 'NETWORK_ERROR')).toBe(false);
   });
+
+  it.each([
+    ['/v1/me/provider/onboarding/markets', 'MARKET_REGISTRY_MISSING'],
+    ['/v1/me/provider/verification/case', 'NO_POLICY_IN_FORCE'],
+  ])(
+    'retains the onboarding diagnosis for %s only from trusted server events',
+    (route, diagnosticCode) => {
+      const event = { route, code: 'DEPENDENCY_UNAVAILABLE', statusCode: 503, diagnosticCode };
+      expect(sanitizeFailure({ ...event, source: 'SERVER' })).toMatchObject({
+        route,
+        application: 'PROVIDER',
+        diagnosticCode,
+      });
+      expect(sanitizeFailure({ ...event, source: 'FRONTEND' })?.diagnosticCode).toBeNull();
+      expect(
+        sanitizeFailure({
+          ...event,
+          source: 'SERVER',
+          diagnosticCode: diagnosticCode + '_private',
+        })?.diagnosticCode,
+      ).toBeNull();
+    },
+  );
 
   it('allows only known codes, steps, operations, trace identities and source-bound diagnostics', () => {
     const safe = sanitizeFailure({

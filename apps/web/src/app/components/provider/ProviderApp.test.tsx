@@ -317,7 +317,7 @@ describe('ProviderApp — provider with profile', () => {
     await openProfileTab();
 
     await waitFor(() => expect(screen.getAllByText('Grace Hopper').length).toBeGreaterThan(0));
-    expect(screen.getAllByText('GH').length).toBeGreaterThan(0);
+    expect(screen.getAllByAltText('BAmrak')[0]).toHaveAttribute('src', '/bamrak/mark.svg');
     // Real stats from the backend.
     expect(await screen.findByText('540')).toBeInTheDocument();
     expect(screen.getByText('4.9★')).toBeInTheDocument();
@@ -592,7 +592,7 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     let logoutHits = 0;
     mock.onPost('/v1/auth/logout').reply(() => {
       logoutHits += 1;
-      return [200, {}];
+      return [204];
     });
 
     renderProvider();

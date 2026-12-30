@@ -1,5 +1,6 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
 import type {
+  CurrentVerificationCaseResponse,
   ProviderOnboardingDraftView,
   ProviderOnboardingHubView,
   ProviderOnboardingReview,
@@ -89,6 +90,71 @@ async function applyCustomWorkingHours(page: Page, account: Account) {
   await expect(page.getByTestId('availability-summary-day-2')).toContainText('10:30–18:45');
   expect((await draftOf(account)).data.availability).toMatchObject(expected);
 }
+
+test('Arabic mobile: a new provider saves an avatar and private identity before choosing a market', async ({
+  page,
+  context,
+}) => {
+  const account = await registerProvider();
+  await useProviderSession(context, account);
+  await seedLanguage(page, 'ar');
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('/provider/onboarding/BASICS_IDENTITY');
+
+  // Use two synthetic files and verify that only the profile photo takes
+  // the public presign path. A pending scan must never grant approval.
+  const publicUploads: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url() === REAL_API + '/v1/media/presigned-url') {
+      publicUploads.push(request.url());
+    }
+  });
+  async function photo(name: string, color: string) {
+    const png = await page.evaluate((fill) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = fill;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    }, color);
+    return { name, mimeType: 'image/png', buffer: Buffer.from(png, 'base64') };
+  }
+  const avatar = page.waitForResponse(
+    (response) =>
+      response.url() === REAL_API + '/v1/me/provider/onboarding/avatar' &&
+      response.request().method() === 'POST',
+  );
+  await page
+    .getByTestId('avatar-input-gallery')
+    .setInputFiles(await photo('avatar.png', '#1253ac'));
+  expect((await avatar).status()).toBe(200);
+  const savedPhoto = (await draftOf(account)).data.profileImageUrl;
+  expect(savedPhoto).toBeTruthy();
+
+  const evidence = page.waitForResponse(
+    (response) =>
+      response.url().startsWith(REAL_API + '/v1/me/provider/verification/evidence/') &&
+      response.url().endsWith('/finalize') &&
+      response.request().method() === 'POST',
+  );
+  await page
+    .getByTestId('identity-input-gallery')
+    .setInputFiles(await photo('identity.png', '#125e45'));
+  expect((await evidence).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByTestId('avatar-preview-image')).toBeVisible();
+  expect((await draftOf(account)).data.profileImageUrl).toBe(savedPhoto);
+  const result = await api<CurrentVerificationCaseResponse>(
+    account.jar,
+    '/v1/me/provider/verification/case',
+  );
+  expect(result.status).toBe(200);
+  expect(result.body.case?.documents).toMatchObject([
+    { kind: 'INDIVIDUAL_IDENTITY', superseded: false },
+  ]);
+  expect(publicUploads).toHaveLength(1);
+});
 
 test('Arabic: two consecutive portfolio uploads persist and a provider can submit while moderation is pending', async ({
   page,

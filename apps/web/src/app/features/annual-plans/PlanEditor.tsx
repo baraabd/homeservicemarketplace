@@ -6,6 +6,7 @@ import { saveGateway, savePaymentMethod, savePlan } from './annual-plans.api';
 import { describeError, directoryLabels, planName } from './display';
 import { PlanCard } from './PlanCard';
 import { GatewayFields } from './GatewayFields';
+import { walletCode } from './shamcash-wallet';
 import { isCountryMethod, methodName, validDestination } from './payment-settings';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 
@@ -293,6 +294,13 @@ export function PlanEditor({
   const [draft, setDraft] = useState(initial);
   const [reason, setReason] = useState('');
   const [qrValid, setQrValid] = useState(false);
+  const [walletConfirmed, setWalletConfirmed] = useState(false);
+  const walletChanged =
+    !('code' in initial) &&
+    !('code' in draft) &&
+    !isCountryMethod(draft) &&
+    walletCode.test(draft.recipientLabel) &&
+    (draft.recipientLabel !== initial.recipientLabel || draft.qrImageUrl !== initial.qrImageUrl);
   const save = useMutation({
     mutationFn: async () => {
       if ('code' in draft) await savePlan(draft, reason.trim());
@@ -304,6 +312,7 @@ export function PlanEditor({
   });
   const invalid =
     reason.trim().length < 3 ||
+    (walletChanged && (!walletConfirmed || !qrValid)) ||
     ('code' in draft
       ? !draft.nameAr.trim() || !draft.nameEn.trim()
       : !validDestination(draft, qrValid));
@@ -350,9 +359,26 @@ export function PlanEditor({
         ) : (
           <GatewayFields
             config={draft}
-            patch={(values) => setDraft((current) => ({ ...current, ...values }))}
+            patch={(values) => {
+              if ('recipientLabel' in values || 'qrImageUrl' in values) setWalletConfirmed(false);
+              setDraft((current) => ({ ...current, ...values }));
+            }}
             onValidityChange={setQrValid}
           />
+        )}
+        {walletChanged && (
+          <label className="ap-check">
+            <input
+              type="checkbox"
+              required
+              disabled={!qrValid}
+              checked={walletConfirmed}
+              onChange={(event) => setWalletConfirmed(event.target.checked)}
+            />
+            {ar
+              ? 'تحقّقت من حساب المستلم في شام كاش وأعتمد هذه المحفظة.'
+              : 'I verified the recipient in ShamCash and approve this wallet.'}
+          </label>
         )}
         <label>
           {ar ? 'سبب التعديل' : 'Reason for change'}

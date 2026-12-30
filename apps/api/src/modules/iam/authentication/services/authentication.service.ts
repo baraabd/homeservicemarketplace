@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../../../notifications/marketplace/events';
 import {
   BadRequestException,
   ForbiddenException,
@@ -47,7 +48,12 @@ import {
   type ConsumedOtp,
 } from './otp.service';
 import { PasswordService } from './password.service';
-import { SessionService, type DeviceMetadata, type IssuedSession } from './session.service';
+import {
+  SessionService,
+  type BrowserLogoutCookies,
+  type DeviceMetadata,
+  type IssuedSession,
+} from './session.service';
 import { VerificationService } from './verification.service';
 
 export interface RegistrationInput extends ContactIdentityInput {
@@ -196,6 +202,7 @@ export class AuthenticationService {
               where: { id: user.id },
               data: { ...verifiedContactData(contact), status: 'ACTIVE' },
             });
+            await notifyCustomerActivation(trx, user);
             await this.audit.record(
               {
                 type: 'USER_REGISTERED',
@@ -293,6 +300,7 @@ export class AuthenticationService {
       });
       if (activated.count !== 1)
         throw new BadRequestException({ code: 'AUTH_INVALID_CREDENTIALS' });
+      await notifyCustomerActivation(trx, user);
       await this.audit.record(
         {
           type: 'EMAIL_VERIFIED',
@@ -617,6 +625,7 @@ export class AuthenticationService {
         });
         if (activated.count !== 1)
           throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+        await notifyCustomerActivation(trx, user);
         await this.audit.record(
           {
             type: contact.channel === 'whatsapp' ? 'PHONE_VERIFIED' : 'EMAIL_VERIFIED',
@@ -779,12 +788,23 @@ export class AuthenticationService {
     return { issued, roles, userId: issued.session.userId };
   }
 
+  async logoutMobile(raw: string, ctx: ClientContext): Promise<void> {
+    const session = await this.sessions.peekByRefreshRaw(raw);
+    if (session?.clientKind === 'MOBILE') await this.logout(session.userId, session.id, ctx);
+  }
+
+  async logoutBrowser(cookies: BrowserLogoutCookies, ctx: ClientContext): Promise<void> {
+    const session = await this.sessions.findBrowserLogoutSession(cookies);
+    if (session) await this.logout(session.userId, session.id, ctx);
+  }
+
   // Logout ends only this device's refresh lineage, not other devices. The
   // lineage lock closes a concurrent refresh/logout race. Revocation + audit
   // commit together; every affected socket is notified only after commit.
   async logout(userId: string, sessionId: string, ctx: ClientContext): Promise<void> {
     const revokedIds = await this.tx.run(async (trx) => {
       const revoked = await this.sessions.revokeById(sessionId, trx);
+      if (!revoked.length) return revoked;
       await this.audit.record(
         {
           type: 'LOGOUT',
@@ -1328,6 +1348,17 @@ export class AuthenticationService {
     if (!floor || floor <= 0) return;
     const remaining = floor - (Date.now() - startedAt);
     if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+  }
+}
+
+// Existing users can verify a second contact. Only first activation is a signup.
+async function notifyCustomerActivation(tx: PrismaTx, original: User) {
+  if (original.status === 'PENDING_VERIFICATION') {
+    await enqueueMarketplaceEvent(tx, {
+      event: 'registered',
+      userId: original.id,
+      registeredAs: 'customer',
+    });
   }
 }
 

@@ -9,19 +9,10 @@ import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { activityBoundary, activitySections } from './provider-activity.policy';
+import { marketplaceRecord, marketplaceSelect } from '../marketplace/marketplace-record';
 
 const PAGE_SIZE = 20;
-const category = { select: { labelAr: true, labelEn: true } };
-const request = { select: { category } };
 const facts = { id: true, createdAt: true } as const;
-const job = {
-  ...facts,
-  requestId: true,
-  status: true,
-  currency: true,
-  amountScale: true,
-  request,
-} as const;
 const plan = { ...facts, status: true, planVersion: { select: { planKey: true } } } as const;
 
 function page<T extends { id: string; createdAt: Date }>(
@@ -38,31 +29,6 @@ function page<T extends { id: string; createdAt: Date }>(
 
 function base({ id, createdAt }: { id: string; createdAt: Date }) {
   return { id, createdAt: createdAt.toISOString() };
-}
-
-function jobRecord(
-  row: {
-    id: string;
-    createdAt: Date;
-    requestId: string;
-    request: { category: { labelAr: string; labelEn: string } | null };
-    status: string;
-    currency: string;
-    amountScale: number | null;
-  },
-  kind: 'bookings' | 'bids',
-  amount: number,
-): ProviderActivityRecord {
-  return {
-    ...base(row),
-    kind,
-    requestId: row.requestId,
-    category: row.request.category,
-    status: row.status,
-    currency: row.currency,
-    amountScale: row.amountScale,
-    amount,
-  };
 }
 
 @Injectable()
@@ -116,31 +82,25 @@ export class ProviderActivityService {
               },
             ],
           },
-          select: { ...facts, status: true, category },
+          select: marketplaceSelect.requests,
         });
-        return page(rows, (r) => ({
-          ...base(r),
-          kind,
-          requestId: r.id,
-          status: r.status,
-          category: r.category,
-        }));
+        return page(rows, marketplaceRecord);
       }
       case 'bookings': {
         const rows = await db.booking.findMany({
           ...paging,
           where: { ...visibleJob, ...boundary },
-          select: { ...job, priceAmount: true },
+          select: marketplaceSelect.bookings,
         });
-        return page(rows, (r) => jobRecord(r, kind, r.priceAmount));
+        return page(rows, marketplaceRecord);
       }
       case 'bids': {
         const rows = await db.bid.findMany({
           ...paging,
           where: { ...visibleJob, ...boundary },
-          select: { ...job, amount: true },
+          select: marketplaceSelect.bids,
         });
-        return page(rows, (r) => jobRecord(r, kind, r.amount));
+        return page(rows, marketplaceRecord);
       }
       case 'reviews': {
         const rows = await db.bookingReview.findMany({

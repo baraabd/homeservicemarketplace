@@ -1,3 +1,5 @@
+import { nativeRuntime } from '../../../../runtime/environment';
+import { AppLinks } from '../../AppLinks';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // The provider’s own profile, portfolio, verification and availability.
@@ -86,7 +88,7 @@ export function ProviderProfileScreen() {
   const location = useLocation();
   const auth = useAuth();
   const profileQuery = useProviderProfile();
-  const moneyAccess = useMoneyAccess();
+  const moneyAccess = useMoneyAccess(!nativeRuntime);
   const upgradeMut = useUpgradeToProvider();
   const availabilityMut = useUpdateProviderAvailability();
 
@@ -395,6 +397,7 @@ export function ProviderProfileScreen() {
           ))}
         </div>
       </header>
+      <AppLinks current="provider" />
 
       <div className="px-4 -mt-3 z-10 relative">
         {/* Availability toggle */}
@@ -512,7 +515,7 @@ export function ProviderProfileScreen() {
               onClick: () => navigate('/provider/profile/tile-calculator'),
               testId: 'provider-menu-tile-calculator',
             },
-            ...(profile.status === 'ACTIVE' && annualPaymentCountry(profile)
+            ...(profile.status === 'ACTIVE' && (nativeRuntime || annualPaymentCountry(profile))
               ? [
                   {
                     icon: <Award size={16} />,
@@ -522,7 +525,7 @@ export function ProviderProfileScreen() {
                   },
                 ]
               : []),
-            ...(moneyAccess.canReadSelf
+            ...(!nativeRuntime && moneyAccess.canReadSelf
               ? [
                   {
                     icon: <CreditCard size={16} />,

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SYRIAN_REQUEST } from './provider-market-fixtures';
 import { intakeCopy } from '../src/app/features/request-intake/copy';
-import { seedLanguage, stubApi } from './fixtures';
+import { expectNoHorizontalPageOverflow, seedLanguage, stubApi } from './fixtures';
+import { chooseWorkType } from './request-intake-helpers';
 
 const services = [
   {
@@ -141,18 +142,54 @@ test('guest draft survives reload, returns from OTP, and replays a lost response
 test('Arabic guest can navigate dependent questions without a private API request', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const { restricted } = await prepare(page);
   await seedLanguage(page, 'ar');
   await page.goto('/explore');
   await page.getByText('سباكة', { exact: true }).click();
   const dialog = page.getByRole('dialog');
   const copy = intakeCopy.ar;
-  await expect(dialog.locator('textarea').first()).toBeVisible();
-  await dialog.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  const sheet = dialog.getByTestId('job-wizard-sheet');
+  const workTypes = sheet.getByRole('group', { name: copy.intakeWorkType, exact: true });
+  await expect(workTypes.getByRole('radio')).toHaveCount(7);
+  const clipped = await sheet.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    return Array.from(node.querySelectorAll('#intake-work-type label'))
+      .filter((card) => {
+        const { left, right } = card.getBoundingClientRect();
+        return (
+          left < bounds.left - 1 ||
+          right > bounds.right + 1 ||
+          card.scrollWidth > card.clientWidth + 1
+        );
+      })
+      .map((card) => card.textContent);
+  });
+  expect(clipped).toEqual([]);
+  const project = workTypes.getByRole('radio', { name: 'مشروع أو تجهيز كامل', exact: true });
+  await project.press('Space');
+  await expect(project).toBeChecked();
+  await expectNoHorizontalPageOverflow(page);
+  await chooseWorkType(page, 'repair');
+  await expect(project).not.toBeChecked();
   await dialog.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   const faucet = dialog.getByRole('checkbox', { name: 'حنفية أو خلاط', exact: true });
   const mixer = dialog.getByRole('radio', { name: 'خلاط مطبخ', exact: true });
   const back = dialog.getByRole('button', { name: copy.intakePrevious, exact: true });
+  await expect(faucet).toBeInViewport();
+  await expect(sheet.locator('[data-question-id]')).toHaveCount(1);
+  await expect(sheet.locator('[data-question-id]')).toHaveCSS('animation-name', 'none');
+  await expect(sheet.locator('#intake-description')).toBeHidden();
+  await expect(sheet.locator('#intake-work-type')).toBeHidden();
+  await expect
+    .poll(() =>
+      dialog.evaluate((node) => {
+        const sheet = node.querySelector('[data-testid="job-wizard-sheet"]')!;
+        return Math.abs(node.clientHeight - sheet.clientHeight);
+      }),
+    )
+    .toBeLessThanOrEqual(1);
   await faucet.check();
   await dialog.getByRole('button', { name: copy.intakeNext, exact: true }).click();
   await mixer.click();
@@ -182,8 +219,7 @@ test('guest can leave inline signup, return to the same draft and delete it', as
   expect(restricted).toEqual([]);
 });
 
-test('with storage disabled the form stays usable and reports the limitation', async ({ page }) => {
-  await prepare(page);
+async function disableStorage(page: Page) {
   await page.addInitScript(() =>
     Object.defineProperty(window, 'indexedDB', {
       get() {
@@ -191,6 +227,11 @@ test('with storage disabled the form stays usable and reports the limitation', a
       },
     }),
   );
+}
+
+test('with storage disabled the form stays usable and reports the limitation', async ({ page }) => {
+  await prepare(page);
+  await disableStorage(page);
   await page.goto('/explore');
   await page.getByText('Custom furniture', { exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -201,13 +242,184 @@ test('with storage disabled the form stays usable and reports the limitation', a
   await expect(dialog.locator('textarea')).toHaveValue('A new desk');
 });
 
-async function startRegistration(page: Page) {
+async function openGuestLocation(page: Page) {
   await page.goto('/explore');
   await page.getByText('Custom furniture', { exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.locator('textarea').fill('Corner shelves');
   await dialog.getByRole('button', { name: /Next Step/i }).click();
   await dialog.getByTestId('job-wizard-next-location').click();
+  return dialog;
+}
+
+const mapChunk = '**/assets/JobLocationMap-*.js';
+const verificationChunk = '**/assets/GuestCheckout-*.js';
+const reverseLookup = 'https://nominatim.openstreetmap.org/reverse?**';
+
+// Hold the request until the user can interact with the loading UI. On
+// release, serve the unmodified production JS or the geocoder fixture.
+async function holdRequest(page: Page, pattern: string) {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requested = false;
+  await page.route(pattern, async (route) => {
+    requested = true;
+    await pending;
+    await route.fallback();
+  });
+  return { release, requested: () => requested };
+}
+
+async function prepareGuestGPS(page: Page) {
+  const state = await prepare(page);
+  const context = page.context();
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 36.2, longitude: 37.16 });
+  await page.route(reverseLookup, (route) =>
+    route.fulfill({
+      json: {
+        display_name: '12 Fixture Street, Aleppo, Syria',
+        address: { city: 'Aleppo', country: 'Syria' },
+      },
+    }),
+  );
+  return state;
+}
+
+test('guest retains GPS and can go back while the map and verification load slowly', async ({
+  page,
+}) => {
+  const { restricted, posts } = await prepareGuestGPS(page);
+  await page.setViewportSize({ width: 393, height: 647 });
+  const map = await holdRequest(page, mapChunk);
+  const lookup = await holdRequest(page, reverseLookup);
+  const verification = await holdRequest(page, verificationChunk);
+  try {
+    const dialog = await openGuestLocation(page);
+    const locate = dialog.getByTestId('job-wizard-locate-me');
+    const address = dialog.getByRole('textbox', { name: 'Address', exact: true });
+    const next = dialog.getByRole('button', { name: 'Continue to verification' });
+    await expect.poll(map.requested).toBe(true);
+    await address.fill('Previous address, Damascus, Syria');
+    await locate.click();
+    await expect.poll(lookup.requested).toBe(true);
+    await expect(address).toHaveValue('');
+    await expect(next).toBeDisabled();
+    lookup.release();
+    await expect(address).toHaveValue(/Fixture Street/);
+    map.release();
+    await expect(dialog.locator('.job-wizard-pin')).toBeVisible();
+    await next.click();
+    await expect.poll(verification.requested).toBe(true);
+    await expect(dialog.getByText('Loading the page…')).toHaveCount(0);
+    const back = dialog.getByRole('button', { name: 'Back to request', exact: true });
+    await expect(back).toBeInViewport();
+    await back.click();
+    await expect(address).toHaveValue(/Fixture Street/);
+    await expect(locate).toHaveAccessibleName('Location captured');
+    verification.release();
+    await next.click();
+    await expect(page.getByTestId('guest-checkout')).toBeVisible();
+    expect(posts).toEqual([]);
+    expect(restricted).toEqual([]);
+  } finally {
+    map.release();
+    lookup.release();
+    verification.release();
+  }
+});
+
+test('a failed map download still allows GPS and manual address entry', async ({ page }) => {
+  const { restricted, posts } = await prepareGuestGPS(page);
+  await page.route(mapChunk, (route) => route.abort('failed'), { times: 1 });
+  const dialog = await openGuestLocation(page);
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  await dialog.getByTestId('job-wizard-locate-me').click();
+  const address = dialog.getByRole('textbox', { name: 'Address', exact: true });
+  await expect(address).toHaveValue(/Fixture Street/);
+  // The geocoded label expands to its full editable value on focus.
+  await address.focus();
+  await expect(address).toHaveValue('12 Fixture Street, Aleppo, Syria');
+  await address.fill('Building 5, Aleppo, Syria');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.locator('.job-wizard-pin')).toBeVisible();
+  await address.focus();
+  await expect(address).toHaveValue('Building 5, Aleppo, Syria');
+  await dialog.getByRole('button', { name: 'Continue to verification' }).click();
+  await expect(page.getByTestId('guest-checkout')).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+test('a failed verification download leaves a way back to the guest address', async ({ page }) => {
+  const { restricted, posts } = await prepare(page);
+  await page.route(verificationChunk, (route) => route.abort('failed'), { times: 1 });
+  const dialog = await openGuestLocation(page);
+  const address = dialog.getByRole('textbox', { name: 'Address', exact: true });
+  await address.fill('Building 5, Aleppo, Syria');
+  await dialog.getByRole('button', { name: 'Continue to verification' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to request', exact: true }).click();
+  await expect(address).toHaveValue('Building 5, Aleppo, Syria');
+  await dialog.getByRole('button', { name: 'Continue to verification' }).click();
+  // Some engines cache a failed import until the document is reloaded.
+  const retry = dialog.getByRole('button', { name: 'Try again' });
+  const checkout = page.getByTestId('guest-checkout');
+  await expect(retry.or(checkout)).toBeVisible();
+  if (await retry.isVisible()) await retry.click();
+  await expect(checkout).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+test('after two failed verification downloads a reload restores the saved pin and address', async ({
+  page,
+}) => {
+  const { restricted, posts } = await prepareGuestGPS(page);
+  await page.route(verificationChunk, (route) => route.abort('failed'), { times: 2 });
+  const dialog = await openGuestLocation(page);
+  const address = dialog.getByRole('textbox', { name: 'Address', exact: true });
+  const next = dialog.getByRole('button', { name: 'Continue to verification' });
+  await dialog.getByTestId('job-wizard-locate-me').click();
+  await expect(address).toHaveValue(/Fixture Street/);
+  await next.click();
+  const retry = dialog.getByRole('button', { name: 'Try again' });
+  await retry.click();
+  const reload = dialog.getByRole('button', { name: 'Save draft and reload' });
+  await expect(reload).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await reload.click();
+  await page.getByTestId('resume-guest-request').click();
+  await expect(address).toHaveValue(/Fixture Street/);
+  await expect(dialog.getByTestId('job-wizard-locate-me')).toHaveAccessibleName(
+    'Location captured',
+  );
+  await next.click();
+  await expect(page.getByTestId('guest-checkout')).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+test('failed signup retries cannot reload an unsaved guest request', async ({ page }) => {
+  const { restricted, posts } = await prepare(page);
+  await disableStorage(page);
+  await page.route('**/assets/SignUpFlow-*.js', (route) => route.abort('failed'), { times: 2 });
+  const dialog = await startRegistration(page);
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByRole('button', { name: 'Save draft and reload' }).click();
+  await expect(dialog.getByText(/Could not save your draft/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to sign in' }).click();
+  await dialog.getByRole('button', { name: 'Back to request', exact: true }).click();
+  await expect(dialog.getByRole('textbox').first()).toHaveValue('Building 5, Aleppo, Syria');
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+async function startRegistration(page: Page) {
+  const dialog = await openGuestLocation(page);
   await dialog.getByRole('textbox').first().fill('Building 5, Aleppo, Syria');
   await dialog.getByRole('button', { name: 'Continue to verification' }).click();
   await dialog.getByRole('button', { name: /New to BAmrak/ }).click();

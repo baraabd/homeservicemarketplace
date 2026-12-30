@@ -13,6 +13,7 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      '**/.native/**',
       '**/build/**',
       '**/coverage/**',
       '**/.turbo/**',

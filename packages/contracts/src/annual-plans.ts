@@ -57,6 +57,7 @@ export interface ShamCashConfig {
 /** Public checkout instructions only. Gateway secrets never belong in the catalogue. */
 export interface AnnualPaymentMethod extends ShamCashConfig {
   rail?: 'SYRIATEL_CASH';
+  instrument?: 'APPLE_PAY';
   id: string;
   countryCode: string;
   nameAr: string;

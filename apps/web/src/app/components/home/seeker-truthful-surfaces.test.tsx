@@ -138,11 +138,17 @@ describe('seeker surfaces show only what the server holds', () => {
     const container = await screen.findByTestId('service-categories-grid');
     expect(container).toHaveClass('grid-cols-2');
     const grid = within(container);
-    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(24));
+    await waitFor(() => expect(grid.getAllByRole('button')).toHaveLength(10));
     const artwork = new Set<string>();
     for (const item of launchCatalog) {
       const label = lang === 'ar' ? item.labelAr : item.labelEn;
       if (item.isLeaf) {
+        if (artwork.size === 10 || artwork.size === 20)
+          fireEvent.click(
+            screen.getByRole('button', {
+              name: (lang === 'ar' ? 'صفحة ' : 'Page ') + (artwork.size / 10 + 1),
+            }),
+          );
         const button = grid.getByRole('button', { name: label });
         expect(button.textContent).toBe(label);
         const icon = button.querySelector<HTMLElement>('[aria-hidden="true"]');
@@ -276,10 +282,16 @@ describe('settings, launcher and admin bell', () => {
       </AuthProvider>,
     );
     expect(await screen.findByTestId('service-plumbing')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'All services' }));
+    const allTiles = new Map<string, string | null>();
+    for (const page of [1, 2, 3]) {
+      if (page !== 1) fireEvent.click(screen.getByRole('link', { name: 'Page ' + page }));
+      for (const tile of screen.getAllByTestId(/^service-/))
+        allTiles.set(tile.dataset.testid!, tile.textContent);
+    }
+    expect(allTiles.size).toBe(24);
     for (const item of launchCatalog) {
-      const tile = screen.queryByTestId('service-' + item.slug);
-      if (item.isLeaf) expect(tile?.textContent).toBe(item.labelEn);
+      const tile = allTiles.get('service-' + item.slug) ?? null;
+      if (item.isLeaf) expect(tile).toBe(item.labelEn);
       else expect(tile).toBeNull();
     }
     for (const literal of ['Track Pro', 'Payments', 'Analytics']) {

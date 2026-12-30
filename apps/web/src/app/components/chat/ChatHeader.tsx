@@ -66,17 +66,17 @@ export function ChatHeader({
           testId="chat-call"
           label={voice.label}
           note={voice.note}
-          noteId={voice.reason ? noteId : undefined}
+          noteId={noteId}
           disabled={!!voice.reason}
           onCall={() => voice.call(callConversationId, participant)}
         />
       )}
-      {callConversationId && voice.reason && (
+      {callConversationId && (
         <p
           id={noteId}
           className="w-full text-center text-xs leading-relaxed text-slate-600 dark:text-slate-300"
         >
-          {voice.reason}
+          {voice.note}
         </p>
       )}
     </header>

@@ -1,0 +1,402 @@
+# Retain the existing Coolify application UUID and volumes. No Docker host ports.
+# Supply only runtime secrets via Coolify, never via Docker build arguments.
+services:
+  tlsinit:
+    build:
+      context: .
+      dockerfile: infra/bamrak/tls/Dockerfile
+    networks: [bootstrap]
+    restart: "no"
+    exclude_from_hc: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=4m,mode=1777
+    volumes:
+      - pgcert:/pg
+      - rediscert:/redis
+      - trust:/trust
+
+  pg:
+    depends_on:
+      tlsinit:
+        condition: service_completed_successfully
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/cert/server.crt
+      - -c
+      - ssl_key_file=/cert/server.key
+      - -c
+      - hba_file=/cert/pg_hba.conf
+      - -c
+      - shared_buffers=96MB
+      - -c
+      - max_connections=50
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bamrak
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_64_ADMIN}
+    volumes:
+      - pgcert:/cert:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bamrak"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  roles:
+    image: postgres:16-alpine
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      pg:
+        condition: service_healthy
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /trust/ca.crt
+      PGHOST: pg
+      PGUSER: postgres
+      PGDATABASE: bamrak
+      PGPASSWORD: ${SERVICE_PASSWORD_64_ADMIN}
+      MIGPW: ${SERVICE_PASSWORD_64_MIG}
+      APIPW: ${SERVICE_PASSWORD_64_APIROLE}
+    volumes:
+      - trust:/trust:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 <<'SQL'
+        \getenv mp MIGPW
+        \getenv ap APIPW
+        BEGIN;
+        SELECT format('CREATE ROLE hsm_migrator LOGIN PASSWORD %L', :'mp')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='hsm_migrator') \gexec
+        SELECT format('CREATE ROLE hsm_api LOGIN PASSWORD %L', :'ap')
+          WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname='hsm_api') \gexec
+        REVOKE ALL ON DATABASE bamrak FROM PUBLIC;
+        GRANT CONNECT ON DATABASE bamrak TO hsm_migrator, hsm_api;
+        REVOKE ALL ON SCHEMA public FROM PUBLIC;
+        GRANT USAGE, CREATE ON SCHEMA public TO hsm_migrator;
+        GRANT USAGE ON SCHEMA public TO hsm_api;
+        ALTER DEFAULT PRIVILEGES FOR ROLE hsm_migrator IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO hsm_api;
+        ALTER DEFAULT PRIVILEGES FOR ROLE hsm_migrator IN SCHEMA public
+          GRANT USAGE, SELECT ON SEQUENCES TO hsm_api;
+        COMMIT;
+        SQL
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrator
+      args:
+        SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
+    restart: "no"
+    exclude_from_hc: true
+    volumes:
+      - trust:/trust:ro
+    depends_on:
+      roles:
+        condition: service_completed_successfully
+    environment:
+      # Initialize missing reference data only. Existing administrator decisions win.
+      BAMRAK_SERVICE_CATALOG: "if-empty"
+      BAMRAK_ONBOARDING_MARKETS: "SY"
+      BAMRAK_IDENTITY_POLICY: "identity-v1"
+      DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt
+
+  grants:
+    image: postgres:16-alpine
+    restart: "no"
+    exclude_from_hc: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /trust/ca.crt
+      PGHOST: pg
+      PGUSER: hsm_migrator
+      PGDATABASE: bamrak
+      PGPASSWORD: ${SERVICE_PASSWORD_64_MIG}
+    volumes:
+      - trust:/trust:ro
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        psql -X -v ON_ERROR_STOP=1 <<'SQL'
+        REVOKE ALL ON TABLE public._prisma_migrations FROM hsm_api;
+        REVOKE TRUNCATE, TRIGGER, REFERENCES ON ALL TABLES IN SCHEMA public FROM hsm_api, PUBLIC;
+        SQL
+
+  redis:
+    depends_on:
+      tlsinit:
+        condition: service_completed_successfully
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${SERVICE_PASSWORD_64_REDIS}
+    command: ["sh", "-ec", 'exec docker-entrypoint.sh redis-server --port 0 --tls-port 6379 --tls-cert-file /cert/server.crt --tls-key-file /cert/server.key --tls-ca-cert-file /trust/ca.crt --tls-auth-clients no --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 192mb --maxmemory-policy noeviction']
+    volumes:
+      - rediscert:/cert:ro
+      - trust:/trust:ro
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /trust/ca.crt -h redis ping | grep -q PONG"]
+      interval: 10s
+      timeout: 4s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: "100"
+
+  api:
+    command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
+    networks: [default, scanner]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runner
+      args:
+        BAMRAK_MEDIA_UID: "100"
+        SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
+    restart: unless-stopped
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      PORT: "4000"
+      NODE_ENV: production
+      APP_ENV: ${BAMRAK_ENV:-staging}
+      FRONTEND_URL: https://bamrak.com
+      PUBLIC_API_URL: https://api.bamrak.com
+      CORS_ORIGINS: https://bamrak.com,https://localhost,capacitor://localhost
+      COOKIE_DOMAIN: .bamrak.com
+      # Exactly one trusted proxy (Coolify). The API has no published host port.
+      TRUST_PROXY_HOPS: "1"
+      COOKIE_SECURE: "true"
+      COOKIE_SAMESITE: lax
+      DATABASE_URL: postgresql://hsm_api:${SERVICE_PASSWORD_64_APIROLE}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt&connection_limit=5
+      NODE_EXTRA_CA_CERTS: /trust/ca.crt
+      REDIS_TLS: "true"
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${SERVICE_PASSWORD_64_REDIS}
+      JWT_ACCESS_SECRET: ${SERVICE_PASSWORD_64_JWT}
+      MEDIA_SIGNING_SECRET: ${SERVICE_PASSWORD_64_MEDIA}
+      MAIL_INTENT_ENCRYPTION_KEY: ${SERVICE_REALBASE64_32_MAIL}
+      AUTH_REQUIRE_EMAIL_VERIFICATION: "true"
+      WHATSAPP_PROVIDER: "${WHATSAPP_PROVIDER:-greenapi}"
+      GREEN_API_URL: "${GREEN_API_URL:-}"
+      GREEN_API_ID_INSTANCE: "${GREEN_API_ID_INSTANCE:-}"
+      GREEN_API_TOKEN: "${GREEN_API_TOKEN:-}"
+      GREEN_API_AUTH_TEMPLATE_ID: "${GREEN_API_AUTH_TEMPLATE_ID:-}"
+      GREEN_API_NOTIFICATION_TEMPLATE_ID: "${GREEN_API_NOTIFICATION_TEMPLATE_ID:-}"
+      WHATSAPP_REQUEST_TIMEOUT_MS: "${WHATSAPP_REQUEST_TIMEOUT_MS:-10000}"
+      REALTIME_SOCKET_IO: "true"
+      STORAGE_DRIVER: ${BAMRAK_STORAGE:-local}
+      S3_ENDPOINT: "${BAMRAK_S3_ENDPOINT:-}"
+      S3_REGION: "${BAMRAK_S3_REGION:-us-east-1}"
+      S3_BUCKET: "${BAMRAK_S3_PUBLIC:-}"
+      S3_RESTRICTED_BUCKET: "${BAMRAK_S3_RESTRICTED:-}"
+      S3_PORTFOLIO_BUCKET: "${BAMRAK_S3_PORTFOLIO:-}"
+      S3_ACCESS_KEY_ID: "${BAMRAK_S3_ID:-}"
+      S3_SECRET_ACCESS_KEY: "${BAMRAK_S3_SECRET:-}"
+      S3_FORCE_PATH_STYLE: "true"
+      S3_UPLOAD_TRANSPORT: api
+      S3_PUBLIC_BASE_URL: https://api.bamrak.com/v1/media/files
+      S3_PORTFOLIO_PRIVACY_MODE: "${BAMRAK_S3_PRIVACY_MODE:-aws}"
+      SMTP_HOST: ${BAMRAK_SMTP_HOST:-mailpit}
+      SMTP_PORT: "${BAMRAK_SMTP_PORT:-1025}"
+      SMTP_USER: "${BAMRAK_SMTP_USER:-}"
+      SMTP_PASS: "${BAMRAK_SMTP_PASS:-}"
+      SMTP_FROM: "${BAMRAK_SMTP_FROM:-noreply@homeservicemarketplace.local}"
+      SMTP_SECURE: "false"
+      EVIDENCE_SCANNER_DRIVER: clamav
+      EVIDENCE_SCAN_WORKER_ENABLED: "true"
+      EVIDENCE_SCAN_INTERVAL_MS: "15000"
+      EVIDENCE_SCAN_BATCH_SIZE: "1"
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      CLAMAV_TIMEOUT_MS: "60000"
+      MAIL_DISPATCHER_ENABLED: "true"
+      OUTBOX_WORKER_ENABLED: "true"
+    volumes:
+      - trust:/trust:ro
+      - media:/var/lib/hsm/media
+      - restricted:/var/lib/hsm/restricted
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+  updates:
+    image: clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    restart: unless-stopped
+    networks: [updates]
+    mem_limit: 1152m
+    cpus: "0.45"
+    pids_limit: 32
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - signatures:/var/lib/clamav
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        cat > /tmp/bamrak-freshclam.conf <<'CONF'
+        DatabaseDirectory /var/lib/clamav
+        DatabaseOwner clamav
+        DatabaseMirror database.clamav.net
+        Checks 12
+        TestDatabases yes
+        ScriptedUpdates yes
+        CONF
+        chown clamav:clamav /var/lib/clamav
+        exec freshclam --config-file=/tmp/bamrak-freshclam.conf --daemon --foreground
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          (test -s /var/lib/clamav/daily.cvd || test -s /var/lib/clamav/daily.cld) &&
+          (test -s /var/lib/clamav/main.cvd || test -s /var/lib/clamav/main.cld)
+      interval: 30s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  clamav:
+    image: clamav/clamav:stable@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56
+    restart: unless-stopped
+    depends_on:
+      updates:
+        condition: service_healthy
+    networks: [scanner]
+    user: clamav
+    read_only: true
+    mem_limit: 1900m
+    memswap_limit: 1900m
+    cpus: "0.70"
+    pids_limit: 48
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: none
+    volumes:
+      - signatures:/var/lib/clamav:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        cat > /tmp/bamrak-clamd.conf <<'CONF'
+        Foreground yes
+        DatabaseDirectory /var/lib/clamav
+        TemporaryDirectory /tmp
+        LeaveTemporaryFiles no
+        LocalSocket /tmp/clamd.sock
+        LocalSocketMode 600
+        FixStaleSocket yes
+        TCPSocket 3310
+        TCPAddr 0.0.0.0
+        ConcurrentDatabaseReload no
+        MaxThreads 1
+        MaxQueue 4
+        CommandReadTimeout 10
+        ReadTimeout 15
+        StreamMaxLength 25M
+        MaxFileSize 25M
+        MaxScanSize 100M
+        AlertExceedsMax yes
+        AlertEncrypted yes
+        SelfCheck 300
+        FailIfCvdOlderThan 7
+        LogSyslog no
+        LogClean no
+        CONF
+        exec clamd --config-file=/tmp/bamrak-clamd.conf
+    healthcheck:
+      test: ["CMD", "clamdscan", "--config-file=/tmp/bamrak-clamd.conf", "--ping=1"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 180s
+
+
+  backup:
+    build:
+      context: .
+      dockerfile: infra/bamrak/backup/Dockerfile
+      args:
+        BAMRAK_MEDIA_UID: "100"
+    restart: unless-stopped
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: pg
+      PGPORT: "5432"
+      PGDATABASE: bamrak
+      PGUSER: hsm_migrator
+      PGPASSWORD: ${SERVICE_PASSWORD_64_MIG}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /trust/ca.crt
+      PGCONNECT_TIMEOUT: "12"
+      RESTIC_PASSWORD: ${SERVICE_PASSWORD_64_BACKUPS}
+      BACKUP_B2_ENDPOINT: ${BACKUP_B2_ENDPOINT:-}
+      BACKUP_B2_BUCKET: ${BACKUP_B2_BUCKET:-}
+      BACKUP_B2_KEY_ID: ${BACKUP_B2_KEY_ID:-}
+      BACKUP_B2_APPLICATION_KEY: ${BACKUP_B2_APPLICATION_KEY:-}
+    volumes:
+      - backups:/store
+      - trust:/trust:ro
+      - media:/source/media:ro
+      - restricted:/source/restricted:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m,mode=1777
+    mem_limit: 480m
+    cpus: 0.5
+    pids_limit: 64
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "backup", "health"]
+      start_period: 5m
+      interval: 5m
+      timeout: 10s
+      retries: 2
+
+
+networks:
+  bootstrap:
+    internal: true
+  default: {}
+  scanner:
+    internal: true
+  updates: {}
+volumes:
+  pgcert: {}
+  rediscert: {}
+  trust: {}
+  signatures: {}
+  backups: {}
+  pgdata: {}
+  redisdata: {}
+  media: {}
+  restricted: {}

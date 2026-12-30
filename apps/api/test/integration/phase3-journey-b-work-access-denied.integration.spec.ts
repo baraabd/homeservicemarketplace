@@ -5,6 +5,7 @@
 
 export {};
 
+import { clearRegistrationEvents } from '../support/marketplace-outbox';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, Reflector } from '@nestjs/core';
 import {
@@ -210,6 +211,7 @@ d('Phase 3 Journey B — pending moderation denies work access (real Postgres)',
     await prisma.providerWorkAccessGrant.deleteMany({ where: { providerProfileId: { in: ids } } });
     await prisma.providerProfile.deleteMany({ where: { userId: { startsWith: P } } });
     await prisma.userRole.deleteMany({ where: { userId: { startsWith: P } } });
+    await clearRegistrationEvents(prisma, { startsWith: P });
     await prisma.user.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.serviceCategory.deleteMany({ where: { id: { in: [LEAF, ROOT] } } });
   }
@@ -227,6 +229,7 @@ d('Phase 3 Journey B — pending moderation denies work access (real Postgres)',
     // order written here cannot be wrong.
     locks = await acquireAdvisoryLocks([
       { resource: 'providerLifecycle' as const, mode: 'shared' as const },
+      { resource: 'outbox', mode: 'shared' },
       { resource: 'serviceRequests' as const, mode: 'shared' as const },
     ]);
 

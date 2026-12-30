@@ -48,7 +48,7 @@ gated('Annual finance REST round trip', () => {
           const req = ctx.switchToHttp().getRequest();
           const id = req.headers['x-test-actor'];
           req.authTransport = 'cookie';
-          req.user = { id, roles: [id === 'revoked' ? 'admin' : id] };
+          req.user = { id, clientKind: 'WEB', roles: [id === 'revoked' ? 'admin' : id] };
           return Boolean(id);
         },
       })

@@ -23,7 +23,8 @@ import {
   type MailTicket,
 } from './mail.port';
 import { MAIL_ENVELOPE_CIPHER } from './mail.tokens';
-import type { MailRenderContext } from './templates/mail-templates';
+import { mayDeliverMarketplace } from './marketplace-recipient';
+import type { MailRenderContext, RenderedMail } from './templates/mail-templates';
 import {
   isMailTemplateId,
   renderMail,
@@ -98,7 +99,11 @@ export class DurableMailService extends MailPort {
 
   override async enqueue(intent: MailIntent, tx?: PrismaTx): Promise<MailTicket> {
     const vars = validateTemplateVars(intent.template, intent.vars);
-    if (intent.channel === 'whatsapp' && !isOtpTemplate(intent.template))
+    if (
+      intent.channel === 'whatsapp' &&
+      intent.template !== 'marketplace.activity' &&
+      !isOtpTemplate(intent.template)
+    )
       throw new WhatsAppDeliveryError('EENVELOPE');
     const category = templateCategory(intent.template);
     const hash = recipientHash(intent.channel === 'whatsapp' ? `whatsapp:${intent.to}` : intent.to);
@@ -205,10 +210,9 @@ export class DurableMailService extends MailPort {
       return close('SUPPRESSED', 'suppressed', row.attempts);
     }
 
-    let message: MailMessage;
+    let rendered: RenderedMail;
     try {
-      const rendered = renderMail(row.template, envelope.vars as never, this.renderContext());
-      message = { to: envelope.to, ...rendered, messageId: this.messageIdFor(row.id) };
+      rendered = renderMail(row.template, envelope.vars as never, this.renderContext());
     } catch {
       return close('FAILED', 'invalid_vars', row.attempts);
     }
@@ -217,18 +221,43 @@ export class DurableMailService extends MailPort {
     try {
       let result: MailSendResult | void = undefined;
       let whatsappAcceptance: WhatsAppProviderAcceptance | undefined;
+      if (row.template === 'marketplace.activity') {
+        const vars = validateTemplateVars(row.template, envelope.vars);
+        const eligible =
+          row.userId &&
+          category === 'NOTIFICATION' &&
+          (await mayDeliverMarketplace(
+            this.prisma.client,
+            row.userId,
+            vars,
+            envelope.channel ?? 'email',
+            envelope.to,
+          ));
+        if (!eligible) return close('SUPPRESSED', 'no_longer_eligible', row.attempts);
+      }
       if (envelope.channel === 'whatsapp') {
         if (!this.whatsapp)
           throw new WhatsAppDeliveryError('EAUTH', {
             operation: 'configuration',
             reason: 'not_configured',
           });
-        if (!isOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
-        const vars = validateTemplateVars(row.template, envelope.vars);
-        if (!('code' in vars)) throw new WhatsAppDeliveryError('EENVELOPE');
-        whatsappAcceptance = await this.whatsapp.sendCode(envelope.to, vars.code);
+        if (row.template === 'marketplace.activity' && rendered.notice) {
+          whatsappAcceptance = await this.whatsapp.sendNotice(envelope.to, rendered.notice);
+        } else {
+          if (!isOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
+          const vars = validateTemplateVars(row.template, envelope.vars);
+          if (!('code' in vars)) throw new WhatsAppDeliveryError('EENVELOPE');
+          whatsappAcceptance = await this.whatsapp.sendCode(envelope.to, vars.code);
+        }
       } else {
-        result = await this.transport.send(message);
+        const { subject, text, html } = rendered;
+        result = await this.transport.send({
+          to: envelope.to,
+          subject,
+          text,
+          html,
+          messageId: this.messageIdFor(row.id),
+        });
       }
       const smtpCode = (result && result.smtpCode) ?? null;
       await this.repo.markAccepted(row.id, workerId, attempts, smtpCode);

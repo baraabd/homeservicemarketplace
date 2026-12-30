@@ -1,3 +1,4 @@
+import { usePhotoCapture } from '@/runtime/media';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { ArrowRight, Camera, Images, Info, Video, X } from 'lucide-react';
 import { isSupportedRequestMedia } from '../../../lib/media-api';
@@ -58,15 +59,19 @@ export function JobMediaStep({
   const [rejected, setRejected] = useState(false);
   const remaining = MAX_REQUEST_MEDIA_ITEMS - attachments.length;
   const maxSize = MAX_REQUEST_UPLOAD_BYTES / (1024 * 1024);
-  const pick = (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = '';
+  function addFiles(files: File[]) {
     if (!files.length) return;
     const valid = files.filter(isSupportedRequestMedia).slice(0, remaining);
     setRejected(valid.length < files.length);
     const lastId = attachments[attachments.length - 1]?.id ?? 0;
     onChange([...attachments, ...valid.map((file, i) => ({ file, id: lastId + i + 1 }))]);
+  }
+  const pick = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    addFiles(files);
   };
+  const capture = usePhotoCapture(lang, (file) => addFiles([file]));
   return (
     <>
       <section className={`${stageClass} px-5 pb-5 pt-4`} aria-labelledby="job-media-heading">
@@ -78,12 +83,18 @@ export function JobMediaStep({
             {t('wizardOptional')}
           </span>
         </div>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">{t('wizardMediaHint')}</p>
+        <p id="request-photo-use" className="mt-2 text-sm leading-relaxed text-slate-600">
+          {lang === 'ar'
+            ? 'استخدم الكاميرا أو اختر صورة محفوظة لتوضيح العمل للمهنيين. يمكنك المتابعة من دون صور.'
+            : 'Use the camera or choose a saved photo to show professionals the work. You can continue without photos.'}
+        </p>
+        {capture.notice && <p role="alert">{capture.notice}</p>}
         <input
           ref={camera}
           type="file"
           accept="image/*"
           capture="environment"
+          onClick={capture.onClick}
           onChange={pick}
           hidden
           data-testid="job-wizard-camera-input"
@@ -105,6 +116,7 @@ export function JobMediaStep({
             <button
               type="button"
               key={label}
+              aria-describedby="request-photo-use"
               disabled={!remaining}
               onClick={() => ref.current?.click()}
               className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-2xl border border-amber-300 bg-amber-50/60 p-3 text-sm font-bold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-amber-700 disabled:opacity-50 motion-safe:transition motion-safe:active:scale-95"

@@ -15,7 +15,7 @@ import {
 } from '../src/app/features/request-intake/testFixtures';
 import { seedLanguage, stubApi, expectNoHorizontalPageOverflow } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
-import { completeMediaStep } from './request-intake-helpers';
+import { chooseWorkType, completeMediaStep, openIntakeSection } from './request-intake-helpers';
 
 const ROOT = '/v1/me/request-intakes';
 const PNG = Buffer.from(
@@ -78,7 +78,15 @@ async function intakeFixture(
                 : text('Electrical socket', 'مقبس كهربائي'),
           },
           ...(specialty === 'carpentry'
-            ? [{ value: 'shelves', label: text('Shelves', 'رفوف') }]
+            ? [
+                { value: 'shelves', label: text('Shelves', 'رفوف') },
+                { value: 'door', label: text('Door', 'باب خشبي') },
+                { value: 'desk', label: text('Desk', 'مكتب') },
+                {
+                  value: 'cabinets',
+                  label: text('Kitchen cabinets', 'خزائن المطبخ العلوية والسفلية'),
+                },
+              ]
             : []),
         ],
       },
@@ -230,7 +238,7 @@ async function intakeFixture(
       },
     },
   });
-  await page.route('https://*.tile.openstreetmap.org/**', (route) =>
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: PNG }),
   );
   await page.route('**/v1/me/request-intakes**', async (route) => {
@@ -369,6 +377,17 @@ async function intakeFixture(
   return record;
 }
 
+// Inspect the entering question at the same point regardless of the browser's frame rate.
+async function pauseSlide(page: Page) {
+  const pause = await page.addStyleTag({
+    content: '#intake-fields fieldset { animation-play-state: paused; animation-delay: -50ms; }',
+  });
+  return () =>
+    pause.evaluate((style) => {
+      style.parentNode?.removeChild(style);
+    });
+}
+
 test('Arabic mobile: automatic questions, unknown, reviewed scope and retained upload retry', async ({
   page,
 }, testInfo) => {
@@ -377,7 +396,8 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
   page.on('pageerror', (error) => errors.push(error.message));
   const record = await intakeFixture(page, 'ar');
   const copy = intakeCopy.ar;
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('install');
+  await chooseWorkType(page, 'install');
+  await openIntakeSection(page, 'intake-notes');
   await expect(page.getByLabel(copy.intakeDescriptionInstall, { exact: true })).toHaveValue('');
   await expect(page.getByTestId('job-wizard-media-input')).toHaveCount(0);
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
@@ -397,14 +417,57 @@ test('Arabic mobile: automatic questions, unknown, reviewed scope and retained u
     .toBe(true);
   await expect(page.getByTestId('intake-error-alert')).toHaveCount(0);
   await expect(page.getByRole('button', { name: copy.intakeNext, exact: true })).toBeEnabled();
+  await page.setViewportSize({ width: 342, height: 620 });
+  const sheet = page.getByTestId('job-wizard-sheet');
+  const header = sheet.locator('header');
+  const resume = await pauseSlide(page);
   await page.getByRole('button', { name: copy.intakeNext, exact: true }).click();
   const asset = page.locator('fieldset[data-question-id="asset"]');
-  await expect(asset).toBeVisible();
+  await expect(asset.locator('legend')).toBeInViewport();
+  await expect(header).toBeInViewport({ ratio: 0.99 });
+  await resume();
   await asset.getByLabel('خزانة ملابس', { exact: true }).check();
   await expect(page.getByTestId('intake-save-status')).toHaveText(copy.intakeSaved);
   await page.getByRole('button', { name: copy.intakeReview, exact: true }).click();
-  await expect(page.getByTestId('intake-review')).toContainText('تركيب خزانة ملابس');
-  await expect(page.getByTestId('intake-review')).toContainText(copy.intakeUnknowns);
+  const currentStep = page.getByRole('dialog').locator('[aria-current="step"]');
+  await expect(currentStep).toContainText(copy.wizardReview);
+  const review = page.getByTestId('intake-review');
+  const title = review.getByRole('heading', { name: copy.intakeReviewTitle, level: 2 });
+  await expect(title).toBeVisible();
+  // scrollIntoView during a translated entrance can hide the first line once it settles.
+  await sheet.evaluate(async (node) => {
+    const transitions = node
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.effect?.getTiming().iterations !== Infinity);
+    await Promise.allSettled(transitions.map((animation) => animation.finished));
+  });
+  await expect(header).toBeInViewport({ ratio: 0.99 });
+  await expect(title).toBeInViewport({ ratio: 0.99 });
+  const headerBottom = await header.evaluate((node) => node.getBoundingClientRect().bottom);
+  expect(await title.evaluate((node) => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(
+    headerBottom - 1,
+  );
+  await expect(review).toContainText('تركيب خزانة ملابس');
+  await expect(review).toContainText(copy.intakeUnknowns);
+  await expect(review.locator('dt')).toHaveText([
+    'ما القطعة التي تريد تركيبها؟',
+    'كم قطعة تريد تركيبها؟',
+  ]);
+  await expect(review.locator('dd')).toHaveText(['خزانة ملابس', copy.intakeUnknown]);
+  await expect(page.getByTestId('intake-questions')).toHaveCount(0);
+  await review.getByTestId('edit-answer-quantity').click();
+  await expect(currentStep).toContainText(copy.wizardDetails);
+  await expect(quantity).toBeInViewport();
+  await expect(asset).toHaveCount(0);
+  await quantity.getByRole('spinbutton').fill('2');
+  await expect.poll(() => record.view?.answers.quantity).toBe(2);
+  await page.getByRole('button', { name: copy.intakeReview, exact: true }).click();
+  await expect(currentStep).toContainText(copy.wizardReview);
+  await expect(review.locator('dd')).toHaveText(['خزانة ملابس', '2']);
+  await expect(review).not.toContainText(copy.intakeUnknowns);
+  await expectNoHorizontalPageOverflow(page);
+  expect(record.publications).toHaveLength(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: copy.intakeReviewConfirm, exact: true }).click();
   await completeMediaStep(page, [{ name: 'installation.png', mimeType: 'image/png', buffer: PNG }]);
   const publish = page.getByRole('button', { name: 'تأكيد الطلب · نشر الآن', exact: true });
@@ -451,7 +514,7 @@ test('guided repair waits for Next on checkboxes, advances on a radio choice and
 }) => {
   const record = await intakeFixture(page, 'ar', 'carpentry', 'asset');
   const copy = intakeCopy.ar;
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   const asset = page.locator('fieldset[data-question-id="asset"]');
   const fault = page.getByRole('radio', { name: 'قطعة مرتخية', exact: true });
@@ -464,18 +527,21 @@ test('guided repair waits for Next on checkboxes, advances on a radio choice and
   await expect(asset.getByRole('checkbox', { checked: true })).toHaveCount(2);
   await expect(fault).toHaveCount(0);
   await expectNoHorizontalPageOverflow(page);
-  // Sample the slide before it settles, regardless of the browser's frame rate.
-  const pause = await page.addStyleTag({
-    content: '#intake-fields fieldset { animation-play-state: paused; animation-delay: -50ms; }',
-  });
+  const resume = await pauseSlide(page);
   await page.getByRole('button', { name: copy.intakeNext, exact: true }).click();
   await expect(fault).toBeInViewport();
+  const motion = await page.locator('fieldset[data-question-id="symptom"]').evaluate((node) => {
+    const style = getComputedStyle(node);
+    const transform = new DOMMatrixReadOnly(style.transform);
+    return { x: transform.m41, y: transform.m42, duration: parseFloat(style.animationDuration) };
+  });
+  expect(motion.x).toBe(0);
+  expect(motion.y).toBeGreaterThan(0);
+  expect(motion.duration).toBeGreaterThan(0.2);
   const overflow = await page
     .getByTestId('intake-questions')
     .evaluate((node) => node.scrollWidth - node.clientWidth);
-  await pause.evaluate((style) => {
-    style.parentNode?.removeChild(style);
-  });
+  await resume();
   expect(overflow).toBeLessThanOrEqual(1);
   await fault.click();
   await expect(quantity.getByRole('spinbutton')).toBeInViewport();
@@ -496,7 +562,7 @@ test('Arabic repair keeps several selections and replaces them with an explicit 
   await page.setViewportSize({ width: 320, height: 700 });
   const record = await intakeFixture(page, 'ar');
   const copy = intakeCopy.ar;
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   await page.getByRole('button', { name: copy.intakeShowAll, exact: true }).click();
   const field = page.locator('fieldset[data-question-id="asset"]');
@@ -524,7 +590,8 @@ test('English desktop: changing installation to repair changes labels and projec
   await page.setViewportSize({ width: 1440, height: 900 });
   const record = await intakeFixture(page, 'en');
   const copy = intakeCopy.en;
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('install');
+  await chooseWorkType(page, 'install');
+  await openIntakeSection(page, 'intake-notes');
   await expect(page.getByLabel(copy.intakeDescriptionInstall, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   await expect.poll(() => record.assists.length).toBeGreaterThan(0);
@@ -533,7 +600,7 @@ test('English desktop: changing installation to repair changes labels and projec
     'What would you like installed?',
   );
   await expect(page.locator('fieldset[data-question-id="symptom"]')).toHaveCount(0);
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
   await expect(page.getByTestId('intake-save-status')).toHaveText(copy.intakeSaved);
   await expect(page.getByLabel(copy.intakeDescriptionRepair, { exact: true })).toBeVisible();
   await expect(page.locator('fieldset[data-question-id="asset"]')).toContainText(
@@ -556,10 +623,11 @@ test('English desktop: new relevant safety question takes priority over an earli
   await page.setViewportSize({ width: 1440, height: 900 });
   const record = await intakeFixture(page, 'en', 'electrical');
   const copy = intakeCopy.en;
-  await page.getByLabel(copy.intakeWorkType, { exact: true }).selectOption('repair');
+  await chooseWorkType(page, 'repair');
   await page.getByRole('button', { name: copy.intakeStart, exact: true }).click();
   await expect.poll(() => record.assists.length).toBeGreaterThan(0);
   await expect(page.locator('fieldset[data-question-id="quantity"]')).toBeVisible();
+  await openIntakeSection(page, 'intake-options');
   await page
     .getByLabel(copy.intakeDescriptionRepair, { exact: true })
     .fill('I am unsure whether there are exposed wires.');

@@ -1,3 +1,4 @@
+import { usePhotoCapture } from '@/runtime/media';
 import { Camera, ImagePlus } from 'lucide-react';
 import { normalizeDecimalDigits } from '../../../lib/normalize-decimal-digits';
 import { RequestMediaGallery } from '../../components/ds/RequestMediaGallery';
@@ -25,6 +26,7 @@ export function ReceiptFields({
   office,
 }: ReceiptFieldsProps) {
   const { lang } = useLang();
+  const capture = usePhotoCapture(lang, onFile);
   const ar = lang === 'ar';
   return (
     <>
@@ -54,6 +56,7 @@ export function ReceiptFields({
             : 'Use 3–100 English letters, digits or . / _ -'}
         </p>
       )}
+      {capture.notice && <p role="alert">{capture.notice}</p>}
       <div className="ap-attachments">
         {([false, true] as const).map((camera) => (
           <label key={String(camera)} className="ap-button ap-file">
@@ -68,6 +71,7 @@ export function ReceiptFields({
             <input
               type="file"
               accept="image/png,image/jpeg"
+              onClick={camera ? capture.onClick : undefined}
               capture={camera ? 'environment' : undefined}
               onChange={(event) => {
                 const attachment = event.target.files?.[0];

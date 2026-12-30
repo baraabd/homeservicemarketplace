@@ -50,7 +50,8 @@ function harness() {
     'money:refund:review',
   ]);
   const db = {
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'provider-user-a' }]),
+    storeMembership: { findFirst: jest.fn().mockResolvedValue(null) },
     $executeRaw: jest.fn().mockResolvedValue(1),
     user: {
       findFirst: jest.fn(

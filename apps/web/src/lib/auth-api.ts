@@ -1,3 +1,5 @@
+import { nativeRuntime } from '../runtime/environment';
+import { beginDeviceLogout, mobileLogout, forgetSession } from '../runtime/session';
 import type {
   LegalAcceptanceInput,
   LegalDocumentsResponse,
@@ -5,13 +7,14 @@ import type {
   SessionStatusResponse,
   OtpChallengeResponse,
 } from '@homeservicemarketplace/contracts';
-import { api } from './api';
+import { api, BROWSER_LOGOUT_PATH } from './api';
+import { extractAuthError } from './auth-error-code';
 import { authRequestScope, recordSessionEnded, recordVerifiedLogin } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 
 // ─── Auth API functions ──────────────────────────────────────────────────────
 // Every function is a thin typed wrapper around the Axios client.
-// Auth state is cookie-managed; we never read tokens from response bodies.
+// The transport owns session material. Login and account UI receive no tokens.
 //
 // OTP flow (email-otp phase): both register() and login() return an OTP
 // challenge envelope instead of a session. The session cookies are only
@@ -114,10 +117,32 @@ export async function getSession(signal?: AbortSignal): Promise<SessionStatusRes
   return data;
 }
 
-export async function logout(): Promise<void> {
-  await withAuthCookieLock(authRequestScope(), () =>
-    api.post('/v1/auth/logout', undefined, { timeout: 10_000 }).then(() => undefined),
-  );
+export async function logout(mode: 'normal' | 'recovery' = 'normal'): Promise<void> {
+  const scope = authRequestScope();
+  // Disable restoration before the cookie lock, network or remote sign-out
+  // can fail. The same operation also handles an explicit retry after restart.
+  if (nativeRuntime) await beginDeviceLogout();
+  await withAuthCookieLock(scope, async () => {
+    // Keep both requests under one cookie lock. A rejected access token says
+    // nothing about the refresh cookie, which is scoped to /v1/auth/refresh.
+    const options = { timeout: 10_000, validateStatus: (status: number) => status === 204 };
+    if (nativeRuntime) {
+      await api.post(mobileLogout, undefined, options);
+      await forgetSession();
+      return;
+    }
+    if (mode === 'normal') {
+      try {
+        await api.post('/v1/auth/logout', undefined, options);
+        return;
+      } catch (error) {
+        const { status, code } = extractAuthError(error);
+        if (scope !== authRequestScope() || status !== 401 || code !== 'AUTH_INVALID_CREDENTIALS')
+          throw error;
+      }
+    }
+    await api.post(BROWSER_LOGOUT_PATH, undefined, options);
+  });
 }
 
 export async function refresh(): Promise<void> {

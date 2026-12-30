@@ -52,7 +52,7 @@ export default function CheckEmailPage() {
     }
   }, [email, validEmail, lang]);
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: '100svh' }}>
+    <div className="flex flex-col bg-white" style={{ minHeight: 'var(--app-height, 100svh)' }}>
       <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
         <div
           data-testid={`auth-page-${experience.id}`}

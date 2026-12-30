@@ -1,0 +1,132 @@
+.store-page {
+  --ink: #17233c;
+  --quiet: #495979;
+  --panel: white;
+  --accent: #4942c7;
+  --line: #d6deed;
+  background: #f5f7fc;
+  color: var(--ink);
+  /* The shared root reserves safe areas for standalone routes. */
+  min-height: var(--app-height, 100svh);
+  padding: 1rem 1rem 2rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.store-page.dark {
+  --ink: #f3f5ff;
+  --quiet: #bcc7dd;
+  --panel: #182038;
+  --accent: #b7b2ff;
+  --line: #394361;
+  background: #0e1426;
+}
+.store-content {
+  display: grid;
+  gap: 1rem;
+  max-width: 60rem;
+  margin: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+.store-content :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.store-content :is(h1, h2, h3) {
+  font-size: 1.28rem;
+  font-weight: 800;
+}
+.store-content h1,
+.store-current h2 {
+  font-size: clamp(1.65rem, 5vw, 2.1rem);
+}
+.store-content :is(nav, footer, dl div, .store-tools) {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.store-page .store-tools {
+  justify-content: start;
+}
+.store-content :is(a, button, .store-current span, .store-note) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-weight: 700;
+}
+.store-content :is(a, button) {
+  color: var(--accent);
+  min-height: 44px;
+}
+.store-content button {
+  border-radius: 1rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 0.6rem 1rem;
+  justify-content: center;
+  cursor: pointer;
+}
+.store-content button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.store-content :is(a, button):focus-visible {
+  outline: 3px solid #229bba;
+  outline-offset: 3px;
+}
+.store-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.store-option,
+.store-current {
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border-radius: 1.45rem;
+}
+.store-current {
+  color: white;
+  background:
+    radial-gradient(ellipse at 85% -25%, #7255e9, transparent 58%),
+    linear-gradient(125deg, #14295e, #3732a1);
+}
+.store-current a {
+  color: white;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.store-current h2 {
+  margin-block: 0.45rem;
+}
+.store-option {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+.store-option dl div {
+  padding-block: 0.65rem;
+  border-bottom: 1px solid var(--line);
+}
+.store-option dd {
+  font-weight: 800;
+}
+.store-option button {
+  margin-top: auto;
+  color: white;
+  background: #4942c7;
+  border: none;
+  flex-wrap: wrap;
+}
+.store-note,
+.store-option dt {
+  color: var(--quiet);
+  font-weight: 500;
+}
+.store-content svg {
+  flex-shrink: 0;
+}
+.store-content [role='status']:empty {
+  display: none;
+}

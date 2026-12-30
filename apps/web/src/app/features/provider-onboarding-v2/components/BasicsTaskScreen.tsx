@@ -35,7 +35,7 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
   // Sprint 09B.29 Phase 4 — the photo upload joins the exit contract, and
   // this screen is where the two meet: it already holds the coordinator, and
   // AvatarUploader stays a component that does not care where it is mounted.
-  const { trackExternalWork } = useOnboardingAutosave();
+  const { trackExternalWork, discardFailedUploads } = useOnboardingAutosave();
   const identityAutosave = useOnboardingStepAutosave('IDENTITY');
   const loginPhone = useVerifiedLoginPhone();
 
@@ -113,6 +113,7 @@ export function BasicsTaskScreen({ view, lang, editable }: BasicsTaskScreenProps
         version={view.version}
         lang={lang}
         onSaved={seed}
+        onDiscard={() => discardFailedUploads('onboarding-avatar')}
         trackWork={trackAvatar}
         disabled={!editable}
       />

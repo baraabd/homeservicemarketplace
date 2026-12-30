@@ -1,0 +1,119 @@
+name: Cloud device verification
+
+# A trusted dispatch builds a fresh QA package without credentials, then
+# verifies it independently before asking for two short-lived OIDC tokens.
+on:
+  workflow_dispatch:
+    inputs:
+      surface:
+        description: Application to test
+        type: choice
+        required: true
+        options: [seeker, provider]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/reusable-mobile-android.yml
+    with:
+      surface: ${{ inputs.surface }}
+      farm_apk: true
+  farm:
+    name: Cloud Android smoke
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: mobile-device-lab
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      SURFACE: ${{ inputs.surface }}
+    steps:
+      - name: Initialize farm log
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/results"
+          echo "Run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/results/verification.log"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: android-${{ inputs.surface }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/input
+      - name: Verify the build receipt, mapping, APK and signing chain
+        env:
+          MOBILE_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_digest }}
+        run: |
+          if [[ ! -f "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          node apps/web/scripts/verify-farm-input.mjs "$RUNNER_TEMP/input" "$SURFACE" 2>&1 | tee -a "$RUNNER_TEMP/results/verification.log"
+          cp "$RUNNER_TEMP/input/manifest.json" "$RUNNER_TEMP/results/build.json"
+      - name: Obtain short-lived submission token
+        id: submit
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.FTL_WIF_PROVIDER }}
+          service_account: ${{ vars.FTL_SUBMIT_ACCOUNT }}
+          project_id: ${{ vars.FTL_PROJECT_ID }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_lifetime: 1200s
+      - name: Obtain bucket reader token
+        id: reader
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: ${{ vars.FTL_WIF_PROVIDER }}
+          service_account: ${{ vars.FTL_RESULTS_ACCOUNT }}
+          project_id: ${{ vars.FTL_PROJECT_ID }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_lifetime: 1200s
+          access_token_scopes: https://www.googleapis.com/auth/devstorage.read_only
+      - name: Run test and collect results even on failure
+        id: devices
+        timeout-minutes: 16
+        env:
+          DEVICE_FARM_PROVIDER: firebase
+          FTL_PROJECT_ID: ${{ vars.FTL_PROJECT_ID }}
+          FTL_STAGING_BUCKET: ${{ vars.FTL_STAGING_BUCKET }}
+          FTL_RESULTS_BUCKET: ${{ vars.FTL_RESULTS_BUCKET }}
+          FTL_MODEL_ID: ${{ vars.FTL_MODEL_ID }}
+          FTL_VERSION_ID: ${{ vars.FTL_VERSION_ID }}
+          FTL_SUBMIT_TOKEN: ${{ steps.submit.outputs.access_token }}
+          FTL_RESULTS_TOKEN: ${{ steps.reader.outputs.access_token }}
+        run: |
+          node apps/web/scripts/device-farm.mjs "$RUNNER_TEMP/input/universal.apk" "$RUNNER_TEMP/results/farm" "$SURFACE" 2>&1 | tee -a "$RUNNER_TEMP/results/verification.log"
+      - name: Decode matching app failures without cloud credentials
+        if: always() && (steps.devices.outcome == 'success' || steps.devices.outcome == 'failure')
+        timeout-minutes: 3
+        env:
+          MOBILE_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_digest }}
+        run: |
+          node apps/web/scripts/mobile-diagnostics.mjs android "$SURFACE" "$RUNNER_TEMP/input" "$RUNNER_TEMP/results" --farm "$RUNNER_TEMP/results/farm"
+      - name: Preserve farm outputs and partial logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: farm-${{ inputs.surface }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/results/
+          retention-days: 7
+          if-no-files-found: error

@@ -1,3 +1,4 @@
+import type { ClientKind } from '@homeservicemarketplace/database';
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 
 import { SessionRepository } from '../../../../infrastructure/persistence/iam/session.repository';
@@ -63,15 +64,14 @@ export class SessionValidationService {
   constructor(private readonly sessions: SessionRepository) {}
 
   /**
-   * Authoritative per-request session check. Resolves silently when the
-   * presented token still corresponds to a live session held by a user in good
-   * standing; throws 401 otherwise.
+   * Return the stored client kind only for a live session held by a user in
+   * good standing. Throws 401 otherwise.
    *
    * Every rejection collapses to the SAME opaque code. The caller must not be
    * able to tell "that session was revoked" from "that session never existed"
    * from "that account is suspended" — each distinction is an oracle.
    */
-  async assertSessionActive(params: SessionIdentity): Promise<void> {
+  async assertSessionActive(params: SessionIdentity): Promise<ClientKind> {
     const { userId, sessionId, jti } = params;
 
     if (!isIdentifier(userId) || !isIdentifier(sessionId) || !isIdentifier(jti)) {
@@ -87,7 +87,8 @@ export class SessionValidationService {
       throw unauthorized();
     }
 
-    if (!isActiveSession(session, params)) throw unauthorized();
+    if (!session || !isActiveSession(session, params)) throw unauthorized();
+    return session.clientKind;
   }
 }
 

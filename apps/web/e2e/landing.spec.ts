@@ -128,13 +128,14 @@ test('the service catalog uses only active leaf rows and the calculator does not
   await page.getByTestId('lang-toggle').click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   await expectNoHorizontalPageOverflow(page);
-  await page.getByRole('button', { name: 'Open calculator' }).click();
+  await page.locator('footer').getByRole('link', { name: 'Useful tools' }).click();
   await page.getByRole('button', { name: 'Paint', exact: true }).click();
   await page.getByLabel('Area (m²)').fill('٣٠');
   await page.getByLabel('Coats').fill('٢');
   await page.getByLabel('Coverage (m²/L)').fill('١٠');
   await expect(page.locator('output')).toContainText('6');
   await expectNoHorizontalPageOverflow(page);
+  await page.goBack();
   await page.getByTestId('app-card-provider').click();
   await expect(page).toHaveURL(/\/explore\/pro$/);
   await expect(page.getByText('BAmrak for professionals')).toBeVisible();
@@ -156,3 +157,49 @@ for (const lang of ['ar', 'en'] as const) {
     ).toEqual([]);
   });
 }
+
+test('public specialty exposes its canonical URL and starts a guest draft', async ({ page }) => {
+  await seedLanguage(page, 'en');
+  await prepare(page);
+  await page.getByRole('link', { name: 'About Plumbing' }).click();
+  await expect(page).toHaveURL(/\/services\/plumbing$/);
+  await expect(page).toHaveTitle('Plumbing | BAmrak');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    'href',
+    /\/services\/plumbing$/,
+  );
+  const structured = await page.locator('script[type="application/ld+json"]').textContent();
+  expect(JSON.parse(structured ?? '{}')).toMatchObject({
+    '@type': 'Service',
+    name: 'Plumbing',
+    url: page.url(),
+  });
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: 'Request service' }).click();
+  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('dual-role session can reach shared tools and switch surfaces from profile', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'en');
+  await prepare(page, true);
+  await page.goto('/home/profile');
+  const apps = page.getByRole('navigation', { name: 'Switch apps' });
+  await expect(apps.getByRole('link', { name: 'Professional app' })).toHaveAttribute(
+    'href',
+    '/provider',
+  );
+  await apps.getByRole('link', { name: 'Useful tools' }).click();
+  await expect(page).toHaveURL(/\/tools$/);
+  await apps.getByRole('link', { name: 'Customer app' }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  const mark = page.getByTestId('home-header-avatar');
+  await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();
+  await page.context().setOffline(true);
+  await page.getByTestId('offline-continue').click();
+  await expect(mark.getByRole('img', { name: 'Offline' })).toBeVisible();
+  await page.context().setOffline(false);
+  await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();
+});

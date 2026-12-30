@@ -1,3 +1,4 @@
+import { ServiceArtwork } from '../../home/ServiceArtwork';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../../lib/write-capacity';
 import { Link } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -31,8 +32,7 @@ import { MapAccessBanner } from './MapAccessBanner';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { PullUpControl } from '../PullUpControl';
 import { X, Star, CheckCircle2, MapPin, Navigation, Send, LocateFixed } from 'lucide-react';
-import { MapContainer, TileLayer } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
+import { StreetMap } from '../../ds/StreetMap';
 import { hasMapPoint } from '../../../../lib/provider/job-clusters';
 import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
 import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
@@ -48,10 +48,6 @@ interface BidFormSubmission {
   workMinutes: number;
   note: string;
 }
-
-const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // ─── Bidding Modal ────────────────────────────────────────────────────────────
 const WORK_MINUTES = [30, 60, 120, 240, 360, 480] as const;
@@ -517,7 +513,9 @@ function JobDetailOverlay({
               className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 border-2 border-white shadow-md"
               style={{ background: color }}
             >
-              <span style={{ fontSize: '22px', lineHeight: 1 }}>{req.serviceIcon}</span>
+              <span style={{ fontSize: '22px', lineHeight: 1 }}>
+                <ServiceArtwork slug={req.categorySlug} size={32} />
+              </span>
             </div>
             <div className="min-w-0">
               <p
@@ -1023,7 +1021,9 @@ export function LiveJobsScreen() {
             )}
           </div>
         ) : (
-          <MapContainer
+          <StreetMap
+            tileKey={tileKey}
+            tileEvents={tileEvents}
             center={dynamicCenter}
             zoom={DEFAULT_MAP_ZOOM}
             maxZoom={MAX_JOB_MAP_ZOOM}
@@ -1033,12 +1033,6 @@ export function LiveJobsScreen() {
             style={{ position: 'absolute', inset: 0, zIndex: 0 }}
             aria-label={lang === 'ar' ? 'خريطة الوظائف الحية' : 'Live jobs map'}
           >
-            <TileLayer
-              key={tileKey}
-              attribution={OSM_ATTRIBUTION}
-              url={OSM_TILE_URL}
-              eventHandlers={tileEvents}
-            />
             <JobMapLayer
               jobs={geolocatedReqs}
               center={dynamicCenter}
@@ -1060,7 +1054,7 @@ export function LiveJobsScreen() {
                 setSheetOpen(true);
               }}
             />
-          </MapContainer>
+          </StreetMap>
         )}
 
         {tileFailed && mapControlsVisible && (
@@ -1309,7 +1303,7 @@ export function LiveJobsScreen() {
                       >
                         <div className="flex items-start gap-3">
                           <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0 text-2xl">
-                            {req.serviceIcon}
+                            <ServiceArtwork slug={req.categorySlug} size={32} />
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap mb-0.5">

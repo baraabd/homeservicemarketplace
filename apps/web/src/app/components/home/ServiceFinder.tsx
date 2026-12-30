@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { CatalogPages } from '../CatalogPages';
+import { catalogPage } from '../catalog-page';
 import { useRequestEntry } from '../../features/landing/request-entry';
 import { Link } from 'react-router';
 import type { RootContext } from '../../Root';
@@ -39,6 +42,8 @@ export function ServiceFinder({
   const specialties = (catalog.data ?? []).filter((category) => category.isLeaf);
   const matches = matchServices(specialties, search);
   const results = matches.length > 0 ? matches : specialties;
+  const [page, go] = useState(1);
+  const view = catalogPage(results, page);
   const ar = lang === 'ar';
   return (
     <>
@@ -72,7 +77,10 @@ export function ServiceFinder({
             {!search && <Sparkles size={16} className="text-amber-500 shrink-0" aria-hidden />}
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                go(1);
+                setSearch(event.target.value);
+              }}
               placeholder={t('searchPlaceholder')}
               aria-label={t('whatDoYouNeed')}
               enterKeyHint="go"
@@ -82,7 +90,10 @@ export function ServiceFinder({
               <button
                 type="button"
                 aria-label={ar ? 'مسح البحث' : 'Clear search'}
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  go(1);
+                  setSearch('');
+                }}
                 className="flex size-11 shrink-0 items-center justify-center rounded-full text-slate-600"
               >
                 <X size={18} aria-hidden />
@@ -140,7 +151,7 @@ export function ServiceFinder({
           className="grid grid-cols-2 md:grid-cols-3 gap-3"
           data-testid="service-categories-grid"
         >
-          {results.map((c) => {
+          {view.items.map((c) => {
             const label = lang === 'ar' ? c.labelAr : c.labelEn;
             return (
               <ServiceCategoryCard
@@ -156,6 +167,7 @@ export function ServiceFinder({
             );
           })}
         </div>
+        <CatalogPages page={view.page} pages={view.pages} select={go} />
       </div>
     </>
   );

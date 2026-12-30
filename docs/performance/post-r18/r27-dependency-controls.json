@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "experiment": "web-axios-20261224",
-  "priorBaseline": "fb25cb9215e7d9a298c5e151a2837b0106a89d3a",
-  "originalPrBase": "a422d4d0c6f3af455e22dcbafb80fc2370d44fad",
+  "experiment": "shamcash-wallet-qr-20261230",
+  "priorBaseline": "d7de40b6970dd82cd194cac5bff6c08963802060",
+  "originalPrBase": "084bc5fdfb9999189848ca561d67e4df57b134d0",
   "dependencySha256": {
-    "apps/api/package.json": "2f0aed65a96226bf5b09b030dde71f8f6409b9a85cc31b4bb36e03c73a6c82c1",
-    "apps/web/package.json": "14ceb5e6f039aa6103e19f052c5ad2e647ab2c651ece77aac88cac0180b906aa",
-    "package.json": "7b531136bdaaddfb573cfd6082d48a7040e7ccfc159582366bedd7879ab43aa0",
+    "apps/api/package.json": "ec1be14b8c414a20b27703b74b29c0b1a60e84f255427de6edeb3a24f8790461",
+    "apps/web/package.json": "2b1f33f6b425bcedf1d64562f26172fad265ad6ea930aa0c16f396feec20ca60",
+    "package.json": "c990cc9dad11d9aa8cc7587d13dff9186e915f846b6b08f5b5c1305be831a4ce",
     "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
-    "pnpm-lock.yaml": "f9926f6f282e2af36819a2e5447819ed7d590b91429f73263209da6c3c250ecf",
+    "pnpm-lock.yaml": "53546b166a8373def8ef98b59c21a9147845f862a26f190c413e3e68c9907471",
     "vendor/deepmerge/index.cjs": "8b51276b1720fd68734add9e48cf000d36c15de1775d116fbc03c8bc2110dcf3",
     "vendor/deepmerge/index.d.ts": "d9fe3cb82c11b576a7ea5886ae5de649c8242b20d0a1418fb8203b42453ffd41",
     "vendor/deepmerge/license.txt": "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b",
@@ -32,13 +32,13 @@
     "vendor/picomatch-v4/posix.js": "5695ff5dfcd5a338a40630bd506056f2950bcb08fe1cc068519cbbfe60add480"
   },
   "baseline": {
-    "parent": "fb25cb9215e7d9a298c5e151a2837b0106a89d3a",
-    "tree": "9eb4b31a044ad70de41a3e00c3be8e6688b56059",
-    "commit": "821b7a82c55d484750bfa987542ee053d3a6ac78"
+    "parent": "d7de40b6970dd82cd194cac5bff6c08963802060",
+    "tree": "bf5218fae853e06214bbf50a5b6af9563c20b7ae",
+    "commit": "94b2d28f6138ec950383708977e9203a969335f3"
   },
   "repair": {
-    "parent": "a422d4d0c6f3af455e22dcbafb80fc2370d44fad",
-    "tree": "309a170d61e4aa9bf2efec3f0ca8d4a54fddad51",
-    "commit": "557773fb9a894cf320953a0ffda3010082e19e20"
+    "parent": "084bc5fdfb9999189848ca561d67e4df57b134d0",
+    "tree": "63578f14fd0afa3962743878e856a7b5a6fe9795",
+    "commit": "3f0ba0ac69cffa6f24c0f78cf9fb35aa88f7c3a6"
   }
 }

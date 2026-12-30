@@ -28,3 +28,33 @@ docs/provider-experience-v2/UX_UI_DESIGN_SYSTEM.md
 # already drifted along — and invalidate the SHA-256 recorded in the
 # verification document.
 .claude/rules/
+
+# Generated native projects, signing inputs and distribution archives
+**/.native
+**/.gradle
+**/*.keystore
+**/*.jks
+**/*.p12
+**/*.pfx
+**/*.p8
+**/*.cer
+**/*.key
+**/*.pem
+**/*.mobileprovision
+**/*.provisionprofile
+**/key.properties
+**/keystore.properties
+**/signing.properties
+**/release.properties
+**/gradle.properties
+**/local.properties
+**/GoogleService-Info.plist
+**/google-services.json
+**/*.aab
+**/*.apk
+**/*.apks
+**/*.ipa
+**/*.xcarchive
+**/*.dSYM
+**/*.mapping.txt
+**/*.dSYMs.zip

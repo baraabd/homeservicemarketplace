@@ -39,7 +39,7 @@ export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
+export async function annualProfile(tx: PrismaTx, userId: string, lock = false) {
   const read = () =>
     tx.providerProfile.findFirst({
       where: { ...activeAnnualProvider, userId },
@@ -54,7 +54,12 @@ export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
     if (!current || current.id !== owner.id) throw forbidden();
     profile = current;
   }
-  const countryCode = annualPaymentCountry(profile);
+  return { id: profile.id, countryCode: annualPaymentCountry(profile) ?? '' };
+}
+
+export async function annualOwner(tx: PrismaTx, userId: string, lock = false) {
+  const profile = await annualProfile(tx, userId, lock);
+  const { countryCode } = profile;
   if (!countryCode) throw forbidden();
   return { id: profile.id, countryCode };
 }
@@ -127,6 +132,19 @@ export async function simulationTerm(tx: PrismaTx, providerProfileId: string, no
   return simulation ? { planCode: current.code, expiresAt: new Date(simulation.endsAt) } : null;
 }
 
+export async function hasStoreCommitment(tx: PrismaTx, providerProfileId: string, now: Date) {
+  return Boolean(
+    await tx.storeMembership.findFirst({
+      where: {
+        providerProfileId,
+        mode: annualBindingScope().mode,
+        OR: [{ expiresAt: { gt: now } }, { checkoutUntil: { gt: now } }],
+      },
+      select: { id: true },
+    }),
+  );
+}
+
 export async function canChange(
   tx: PrismaTx,
   providerProfileId: string,
@@ -134,6 +152,8 @@ export async function canChange(
   allowTrialUpgrade = false,
 ) {
   const now = new Date();
+  if (await hasStoreCommitment(tx, providerProfileId, now))
+    throw conflict('STORE_MEMBERSHIP_ACTIVE');
   const trial = await simulationTerm(tx, providerProfileId, now);
   if (request?.simulationEndsAt) {
     if (

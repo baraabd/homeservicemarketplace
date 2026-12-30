@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../notifications/marketplace/events';
 import { isActiveBooking } from '../conversations/conversation-lifecycle';
 import { publicMarketplaceText } from '../../shared/identity/marketplace-contact';
 import { canAccessBidProvider } from './bid-provider-access';
@@ -308,6 +309,8 @@ export class BidsService {
         },
         tx,
       );
+
+      await enqueueMarketplaceEvent(tx, { event: 'bidAccepted', bookingId: booking.id });
 
       // 6c. Notification fan-out (slice 3.1; provider-side fan-out
       //     added in slice 5.5; Sprint 7.6 removed the seeker-side

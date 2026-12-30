@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../../../../lib/api';
 import { LanguageProvider } from '../../../i18n/LanguageContext';
 import { OnboardingTaskScreen } from './OnboardingTaskScreen';
+import { AVAILABILITY_COPY } from '../copy/availability-copy';
 import { ProviderOnboardingAutosaveProvider } from '../autosave/ProviderOnboardingAutosaveProvider';
 import { ProviderVerificationScreen } from '../../provider-verification/components/ProviderVerificationScreen';
 import { STATE_COPY, UI_COPY } from '../../provider-verification/copy/provider-verification-copy';
@@ -211,6 +212,49 @@ function stubIdentityCorrection(allowed = ['MANAGE_VERIFICATION', 'COMPLETE_ONBO
 }
 
 describe('OnboardingTaskScreen', () => {
+  it.each([
+    { lang: 'ar', country: null, reason: 'workAreaRequired' },
+    { lang: 'en', country: 'CA', reason: 'timezoneRequired' },
+    { lang: 'ar', country: 'SE', reason: 'countryUnavailable' },
+  ] as const)(
+    'guides the provider back to Work Area before an invalid hours write ($reason)',
+    async ({ lang, country, reason }) => {
+      mock.onGet(HUB_URL).reply(200, {
+        ...HUB,
+        tasks: ['WORK_AREA', 'WORKING_HOURS'].map((id) => ({
+          id,
+          group: 'COVERAGE',
+          status: 'AVAILABLE',
+        })),
+      });
+      const withdrawn = reason === 'countryUnavailable';
+      mock.onGet(DRAFT_URL).reply(200, {
+        ...DRAFT,
+        missing: withdrawn ? [{ field: 'serviceAreaCountry', code: 'OUT_OF_RANGE' }] : [],
+        data: {
+          ...DRAFT.data,
+          availability: [],
+          serviceAreaCountryCode: country,
+          timezone: withdrawn ? 'Europe/Stockholm' : null,
+          resolvedTimezone: {
+            resolved: null,
+            display: null,
+            needsConfirmation: !!country && !withdrawn,
+          },
+        },
+      });
+      renderTask('WORKING_HOURS', lang);
+      const toggle = await screen.findByTestId('day-toggle-1');
+      expect(toggle).toBeDisabled();
+      expect(screen.getByText(AVAILABILITY_COPY[lang][reason])).toBeInTheDocument();
+      fireEvent.click(toggle);
+      fireEvent.click(screen.getByTestId('apply-to-selected'));
+      fireEvent.click(screen.getByTestId('hours-open-work-area'));
+      expect(await screen.findByTestId('task-screen-WORK_AREA')).toBeInTheDocument();
+      expect(mock.history.patch).toHaveLength(0);
+    },
+  );
+
   it.each(['en', 'ar'] as const)(
     '%s: a returned Basics task clearly opens identity upload after saving pending profile edits',
     async (lang) => {

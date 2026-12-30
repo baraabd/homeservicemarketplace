@@ -122,6 +122,7 @@ export interface AvatarCopy {
   replace: string;
   rotate: string;
   remove: string;
+  discard: string;
   processing: string;
   uploading: string;
   checking: string;
@@ -141,6 +142,7 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
     replace: 'Replace',
     rotate: 'Rotate',
     remove: 'Remove',
+    discard: 'Discard selection',
     processing: 'Preparing your photo…',
     uploading: 'Uploading…',
     checking: 'Checking the photo…',
@@ -157,6 +159,8 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
       DISALLOWED_FORMAT: 'Use a JPEG, PNG or WebP image.',
       REMOVE_FAILED: 'Could not remove the photo.',
       UPLOAD_FAILED: 'Could not upload the photo.',
+      UPLOAD_UNAVAILABLE:
+        'Photo uploads are temporarily unavailable. Try again later with the same photo.',
     },
   },
   ar: {
@@ -168,6 +172,7 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
     replace: 'استبدال',
     rotate: 'تدوير',
     remove: 'إزالة',
+    discard: 'إلغاء اختيار الصورة',
     processing: 'جارٍ تجهيز الصورة…',
     uploading: 'جارٍ الرفع…',
     checking: 'جارٍ فحص الصورة…',
@@ -184,6 +189,7 @@ export const AVATAR_COPY: Record<Lang, AvatarCopy> = {
       DISALLOWED_FORMAT: 'استخدم صورة بصيغة JPEG أو PNG أو WebP.',
       REMOVE_FAILED: 'تعذّرت إزالة الصورة.',
       UPLOAD_FAILED: 'تعذّر رفع الصورة.',
+      UPLOAD_UNAVAILABLE: 'رفع الصور غير متاح حالياً. يمكنك إعادة المحاولة لاحقاً بالصورة نفسها.',
     },
   },
 };

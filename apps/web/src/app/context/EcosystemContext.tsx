@@ -25,6 +25,7 @@ export interface ServiceRequest {
   amountScale?: number;
   service: string;
   serviceAr: string;
+  categorySlug?: string | null;
   serviceIcon: string;
   description: string;
   descriptionAr: string;

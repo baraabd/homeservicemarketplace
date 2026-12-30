@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import type { ReactNode } from 'react';
 
 import { api } from '../../../lib/api';
+import { providerQueryKeys } from '../../../lib/provider/query-keys';
 import { useSupportedMarkets } from './useSupportedMarkets';
+import { useWorkAreaCities } from './useWorkAreaCities';
 
 // Sprint 09B.29 — the repeated markets request, bounded.
 //
@@ -106,5 +108,41 @@ describe('the supported-markets query, when the answer will not change', () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
 
     expect(result.current.data).toBeUndefined();
+  });
+
+  it('pauses both catalogs after repeated 5xx responses until the provider retries', async () => {
+    const cities = '/v1/me/provider/work-area-cities';
+    const client = newClient();
+    mock.onGet(MARKETS).reply(500);
+    mock.onGet(cities).reply(503);
+    const { result } = renderHook(
+      () => ({ markets: useSupportedMarkets(), cities: useWorkAreaCities('SY') }),
+      { wrapper: wrapper(client) },
+    );
+    await waitFor(() => {
+      expect(result.current.markets.isError).toBe(true);
+      expect(result.current.cities.isError).toBe(true);
+    });
+
+    // Realtime resync and foreground recovery both invalidate private queries.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['provider'] });
+      await client.refetchQueries({ type: 'active' });
+    });
+    expect(mock.history.get).toHaveLength(4);
+    mock.onGet(MARKETS).reply(200, { markets: [{ countryCode: 'SY' }] });
+    mock.onGet(cities).reply(200, { countryCode: 'SY', cities: [] });
+    await act(async () => {
+      await Promise.all([result.current.markets.refetch(), result.current.cities.refetch()]);
+    });
+    await waitFor(() => {
+      expect(result.current.markets.isSuccess).toBe(true);
+      expect(result.current.cities.isSuccess).toBe(true);
+    });
+    expect(mock.history.get).toHaveLength(6);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: providerQueryKeys.onboarding.markets() });
+    });
+    expect(mock.history.get).toHaveLength(7);
   });
 });

@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ProviderWorkAreaCity } from '@homeservicemarketplace/contracts';
 import { divIcon, DomEvent, type LatLngTuple, type Marker as LeafletMarker } from 'leaflet';
-import {
-  Circle,
-  CircleMarker,
-  MapContainer,
-  Marker,
-  TileLayer,
-  useMap,
-  useMapEvents,
-} from 'react-leaflet';
+import { Circle, CircleMarker, Marker, useMap, useMapEvents } from 'react-leaflet';
 import { Minus, Plus, Crosshair, Globe, MapPin } from 'lucide-react';
-import 'leaflet/dist/leaflet.css';
+import { StreetMap } from '../../../components/ds/StreetMap';
 import { ProviderButton } from '../../provider-ui';
 import { SERVICE_AREA_COPY, type Lang } from '../copy/service-area-copy';
 import { countryName } from '../copy/market-copy';
@@ -245,7 +237,11 @@ export default function ServiceAreaMap(props: Props) {
   const [tileError, setTileError] = useState(false);
   return (
     <div className="pv-service-area-map" data-testid="service-area-map">
-      <MapContainer
+      <StreetMap
+        tileEvents={{
+          tileerror: () => setTileError(true),
+          tileload: () => setTileError(false),
+        }}
         center={props.point ? [props.point.lat, props.point.lng] : WORLD}
         zoom={props.point ? 13 : 2}
         minZoom={2}
@@ -263,16 +259,8 @@ export default function ServiceAreaMap(props: Props) {
         maxBoundsViscosity={1}
         className="w-full"
       >
-        <TileLayer
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          eventHandlers={{
-            tileerror: () => setTileError(true),
-            tileload: () => setTileError(false),
-          }}
-        />
         <MapInteraction {...props} />
-      </MapContainer>
+      </StreetMap>
       {props.city && !props.point && !cityCenter(props.city, props.bounds) ? (
         <p role="status" className="px-3 py-2 text-pv-help text-pv-muted">
           {copy.cityCenterUnavailable}

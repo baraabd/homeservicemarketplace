@@ -1,3 +1,6 @@
+import { StorageModule } from '../../infrastructure/storage/storage.module';
+import { MessagePhotos } from './message-photos';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { Module } from '@nestjs/common';
 
 import { AuthenticationModule } from '../iam/authentication/authentication.module';
@@ -29,9 +32,15 @@ import { RequestInquiryPolicy } from './request-inquiry.policy';
 // service it needs. That module depends only on PrismaService, so this import
 // carries none of the cycle risk the original comment was avoiding.
 @Module({
-  imports: [AuthenticationModule, AuthorizationModule, ProviderCapabilityModule],
+  imports: [
+    StorageModule,
+    NotificationsModule,
+    AuthenticationModule,
+    AuthorizationModule,
+    ProviderCapabilityModule,
+  ],
   controllers: [ConversationsController, ProviderConversationsController],
-  providers: [ConversationsService, RequestInquiryPolicy],
+  providers: [MessagePhotos, ConversationsService, RequestInquiryPolicy],
   exports: [ConversationsService],
 })
 export class ConversationsModule {}

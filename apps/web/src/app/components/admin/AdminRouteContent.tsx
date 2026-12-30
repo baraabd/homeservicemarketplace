@@ -15,6 +15,8 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
 // Load each operational area only when selected.
+const MarketplaceRecord = lazy(() => import('./MarketplaceRecord'));
+const Catalog = lazy(() => import('./Catalog'));
 const SupportSection = lazy(() =>
   import('./SupportSection').then((module) => ({ default: module.SupportSection })),
 );
@@ -89,6 +91,12 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
   const { lang } = useLang();
   const location = useLocation();
   const navigate = useNavigate();
+  if (route.kind === 'marketplace')
+    return (
+      <AsyncBoundary>
+        <MarketplaceRecord route={route} />
+      </AsyncBoundary>
+    );
   if (route.kind === 'technicalAccounts')
     return (
       <div className="ar-stack">
@@ -166,6 +174,8 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       ) : (
         <WorkDashboard desk={desk} />
       );
+    case 'catalog':
+      return <Catalog />;
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':

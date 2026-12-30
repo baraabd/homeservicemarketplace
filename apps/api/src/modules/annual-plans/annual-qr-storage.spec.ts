@@ -64,6 +64,7 @@ function fixture(driver = 'b2', manual = false) {
   const db = {
     $queryRaw: jest.fn().mockResolvedValue([{ ready: true }]),
     userRole: { findFirst: jest.fn().mockResolvedValue({ roleId: 'admin' }) },
+    storeMembership: { findFirst: jest.fn().mockResolvedValue(null) },
     providerProfile: {
       findFirst: jest.fn().mockResolvedValue({ id: 'provider', serviceAreaCountryCode: 'SY' }),
     },
@@ -105,6 +106,18 @@ function fixture(driver = 'b2', manual = false) {
 }
 
 describe('private annual QR destinations', () => {
+  it('never hydrates external payment destinations during a store commitment', async () => {
+    const { service, db, objects } = fixture();
+    db.storeMembership.findFirst.mockResolvedValue({ id: 'store' });
+    expect(await service.providerCatalog('provider')).toMatchObject({
+      storeLocked: true,
+      methods: [],
+      shamCash: { enabled: false, qrImageUrl: '' },
+    });
+    expect(db.annualPaymentMethod.findMany).not.toHaveBeenCalled();
+    expect(objects.openReadStream).not.toHaveBeenCalled();
+  });
+
   it('scans and verifies a private image, redacts audits and reads only for entitled catalogs', async () => {
     const { service, db, objects, scanner } = fixture();
     const response = await service.updateGateway('admin', { config, reason });

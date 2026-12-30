@@ -19,3 +19,5 @@ export * from './admin-access';
 
 export * from './response/auth-channel.response';
 export * from './request/phone-auth.request';
+
+export type { DeleteAccountRequest } from './request/delete-account.request';

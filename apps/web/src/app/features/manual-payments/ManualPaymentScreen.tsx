@@ -1,6 +1,7 @@
+import { nativeRuntime } from '../../../runtime/environment';
 import { watchClientAction } from '../../../lib/technical/technical-handled';
 import { useCallback, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import type {
   ManualPaymentDetailV1,
   ManualReceiptVersionV1,
@@ -36,6 +37,7 @@ export function ManualPaymentPage() {
   );
 }
 export function ManualPaymentScreen({ paymentIntentId }: { paymentIntentId: string }) {
+  if (nativeRuntime) return <Navigate to="/provider/annual-plans" replace />;
   // Navigating to another obligation must not reuse an earlier receipt or command draft.
   return <ManualPaymentBody key={paymentIntentId} paymentIntentId={paymentIntentId} />;
 }

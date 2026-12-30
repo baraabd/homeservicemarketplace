@@ -1,15 +1,9 @@
+import { Link, useSearchParams } from 'react-router';
+import { CatalogPages } from '../../components/CatalogPages';
+import { catalogPage } from '../../components/catalog-page';
+import { usePublicPage } from './use-public-page';
 import { useRef, useState } from 'react';
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronDown,
-  Search,
-  Snowflake,
-  Wrench,
-  Zap,
-  PaintRoller,
-  X,
-} from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';
 import type { ServiceCategorySummary as Service } from '@homeservicemarketplace/contracts';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useLang } from '../../i18n/LanguageContext';
@@ -28,20 +22,7 @@ const highlights = [
   'appliance-repair',
   'flooring',
 ];
-// Long catalog labels stay on the service cards and in the editor.
-const chipLabels: Record<string, { ar: string; en: string }> = {
-  'ac-repair': { ar: 'تكييف', en: 'AC' },
-  plumbing: { ar: 'سباكة', en: 'Plumbing' },
-  electrical: { ar: 'كهرباء', en: 'Electrical' },
-  cleaning: { ar: 'تنظيف', en: 'Cleaning' },
-};
-const shortcuts = [
-  { slug: 'ac-repair', Icon: Snowflake },
-  { slug: 'electrical', Icon: Zap },
-  { slug: 'painting', Icon: PaintRoller },
-  { slug: 'plumbing', Icon: Wrench },
-];
-
+const shortcuts = ['ac-repair', 'electrical', 'painting', 'plumbing'];
 type Props = { signedIn: boolean; blocked: boolean; loading: boolean };
 
 export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
@@ -49,7 +30,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
   const ar = lang === 'ar';
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [params, setParams] = useSearchParams();
   const title = useRef<HTMLHeadingElement>(null);
   const catalog = useServiceCategories();
   const start = useStartRequest(signedIn);
@@ -65,13 +46,29 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
   const services = [...featured, ...leaves.filter((item) => !highlights.includes(item.slug))];
   const matches = text ? matchServices(services, text) : services;
   const results = matches.filter((item) => !group || item.parentId === group);
-  const displayed = expanded || text || group ? results : results.slice(0, 8);
+  const view = catalogPage(results, Number(params.get('page')));
+  const pagePath = (n: number) => (n === 1 ? '' : '?page=' + n);
+  const resetPage = () => {
+    if (params.has('page')) {
+      const next = new URLSearchParams(params);
+      next.delete('page');
+      setParams(next, { replace: true });
+    }
+  };
+  usePublicPage(
+    (ar ? 'خدمات منزلية | بأمرك' : 'Home services | BAmrak') +
+      (view.page > 1 ? ' · ' + view.page : ''),
+    ar
+      ? 'اختر الخدمة وقارن عروض المهنيين قبل الحجز.'
+      : 'Browse services and compare professional offers before booking.',
+    '/' + pagePath(view.page),
+  );
   const disabled = loading || blocked;
   const choose = (item: Service) => start(label(item), item.id, text);
   const updateQuery = (value: string) => {
     setQuery(value);
     setGroup('');
-    setExpanded(false);
+    resetPage();
   };
   const submit = () => {
     // When multiple specialties match, let the customer decide.
@@ -162,7 +159,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                   disabled={disabled}
                   onClick={() => choose(item)}
                 >
-                  {text ? label(item) : (chipLabels[item.slug]?.[lang] ?? label(item))}
+                  {label(item)}
                 </button>
               ))}
             </div>
@@ -170,7 +167,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
           <div className="bm-villa">
             <div className="bm-orbit" />
             <img alt="" src="/bamrak/villa.webp" width="980" height="980" />
-            {shortcuts.map(({ slug, Icon }, index) => {
+            {shortcuts.map((slug, index) => {
               const item = featured.find((row) => row.slug === slug);
               const className = 'bm-float bm-float-' + index;
               return item ? (
@@ -182,13 +179,9 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                   aria-label={label(item)}
                   onClick={() => choose(item)}
                 >
-                  <Icon aria-hidden />
+                  <ServiceArtwork slug={slug} size={32} />
                 </button>
-              ) : (
-                <span key={slug} className={className} aria-hidden>
-                  <Icon />
-                </span>
-              );
+              ) : null;
             })}
           </div>
         </div>
@@ -211,7 +204,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                 aria-pressed={!group}
                 onClick={() => {
                   setGroup('');
-                  setExpanded(true);
+                  resetPage();
                 }}
               >
                 {ar ? 'الكل' : 'All'}
@@ -221,7 +214,10 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                   type="button"
                   key={item.id}
                   aria-pressed={group === item.id}
-                  onClick={() => setGroup(item.id)}
+                  onClick={() => {
+                    resetPage();
+                    setGroup(item.id);
+                  }}
                 >
                   {label(item)}
                 </button>
@@ -259,19 +255,27 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
               </div>
             )}
             <div className="bm-grid">
-              {displayed.map((item) => (
-                <button
-                  className="bm-tile"
-                  type="button"
-                  key={item.id}
-                  data-testid={`service-${item.slug}`}
-                  disabled={disabled}
-                  onClick={() => choose(item)}
-                >
-                  <ArrowUpRight className="bm-arrow" size={17} aria-hidden />
-                  <ServiceArtwork slug={item.slug} />
-                  <strong>{label(item)}</strong>
-                </button>
+              {view.items.map((item) => (
+                <div key={item.id} className="grid gap-1 text-center">
+                  <button
+                    className="bm-tile"
+                    type="button"
+                    data-testid={`service-${item.slug}`}
+                    disabled={disabled}
+                    onClick={() => choose(item)}
+                  >
+                    <ArrowUpRight className="bm-arrow" size={17} aria-hidden />
+                    <ServiceArtwork slug={item.slug} />
+                    <strong>{label(item)}</strong>
+                  </button>
+                  <Link
+                    className="py-2 text-sm font-bold text-blue-800 underline"
+                    to={'/services/' + item.slug}
+                  >
+                    {ar ? 'تفاصيل ' : 'About '}
+                    {label(item)}
+                  </Link>
+                </div>
               ))}
             </div>
             {text && (
@@ -280,17 +284,11 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                 <X size={16} />
               </button>
             )}
-            {!text && !group && services.length > 8 && (
-              <button
-                type="button"
-                className="bm-more"
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? (ar ? 'عرض أقل' : 'Show less') : ar ? 'عرض كل الخدمات' : 'All services'}
-                <ChevronDown size={18} aria-hidden />
-              </button>
-            )}
+            <CatalogPages
+              page={view.page}
+              pages={view.pages}
+              href={(n) => (pagePath(n) || '?') + '#services'}
+            />
           </>
         )}
       </section>

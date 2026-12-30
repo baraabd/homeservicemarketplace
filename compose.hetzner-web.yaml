@@ -1,0 +1,23 @@
+# Coolify builds the web and API resources sequentially. No secrets in build args.
+services:
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
+        VITE_API_URL: https://api.bamrak.com
+        VITE_AUTH_COOKIE_PREFIX: hsm
+        VITE_PROVIDER_ONBOARDING_V2: "true"
+        VITE_STRIPE_SANDBOX_ENABLED: "false"
+        VITE_REALTIME_SOCKET_IO: "true"
+        VITE_REALTIME_TRANSPORTS: websocket
+        VITE_DISPUTE_INTAKE_V1: "false"
+        WEB_CONFIG_FINGERPRINT: "192c4244aaa38eb03c18dc0d2a0842e16200f0c6d7dcba797b61ad9589d51ebd"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 15s

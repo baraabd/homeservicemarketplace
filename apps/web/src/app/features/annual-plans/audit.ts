@@ -8,6 +8,7 @@ import { directoryLabels, usd, type Lang } from './display';
 
 type Field = Exclude<keyof AnnualPlan | keyof AnnualPaymentMethod, 'code' | 'version' | 'id'>;
 const labels: Record<Field, [string, string]> = {
+  instrument: ['المحفظة الرقمية', 'Digital wallet'],
   rail: ['شبكة الدفع', 'Payment network'],
   countryCode: ['البلد', 'Country'],
   kind: ['طريقة الدفع', 'Payment type'],

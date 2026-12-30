@@ -6,12 +6,7 @@
 }
 .pv-service-area-map .leaflet-container {
   height: clamp(280px, 40dvh, 360px);
-  background: var(--pv-surface-sunken);
   font: inherit;
-}
-.pv-service-area-map .leaflet-control-attribution {
-  max-width: 100%;
-  font-size: 11px;
 }
 .pv-service-area-pin {
   color: var(--pv-danger);

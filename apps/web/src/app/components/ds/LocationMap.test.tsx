@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { point } from 'leaflet';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,6 +8,10 @@ const map = vi.hoisted(() => ({
   flyTo: vi.fn(),
   setView: vi.fn(),
   getZoom: vi.fn(() => 15),
+  getCenter: () => [36.2012, 37.1612],
+  getSize: () => ({ x: 400, y: 250 }),
+  project: vi.fn(),
+  unproject: vi.fn(),
   invalidateSize: vi.fn(),
   getContainer: () => document.createElement('div'),
 }));
@@ -25,6 +30,7 @@ import { LocationMap } from './LocationMap';
 beforeEach(() => {
   vi.clearAllMocks();
   map.getZoom.mockReturnValue(15);
+  map.project.mockReturnValue(point(0, 0));
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: false })),
@@ -75,7 +81,19 @@ describe('LocationMap coordinate capture', () => {
   it('re-centers an explicit GPS recapture even when its coordinates have not changed', () => {
     const { rerender } = render(<LocationMap lat={57.7} lng={11.97} centerRequestId={1} />);
     rerender(<LocationMap lat={57.7} lng={11.97} centerRequestId={2} />);
+    expect(map.setView).toHaveBeenCalledWith([57.7, 11.97], 15, { animate: false });
+    expect(map.flyTo).not.toHaveBeenCalled();
+  });
+
+  it('limits a long GPS flight to the final viewport in the direction of travel', () => {
+    map.project.mockReturnValueOnce(point(3000, 4000)).mockReturnValueOnce(point(0, 0));
+    map.unproject.mockReturnValueOnce([57.71, 11.96]);
+    const { rerender } = render(<LocationMap lat={36.2} lng={37.16} />);
+    rerender(<LocationMap lat={57.7} lng={11.97} />);
+    expect(map.unproject).toHaveBeenCalledWith(point(2760, 3680), 15);
+    expect(map.setView).toHaveBeenCalledWith([57.71, 11.96], 15, { animate: false });
     expect(map.flyTo).toHaveBeenCalledWith([57.7, 11.97], 15, { animate: true, duration: 1 });
+    expect(map.setView).toHaveBeenCalledBefore(map.flyTo);
   });
 
   it('keeps a closer zoom and cancels the previous flight without touching a removed map', () => {

@@ -8,7 +8,11 @@ import type {
 import { api, completeDraft, acceptTerms } from '../real-api';
 import { supplyEvidence, submitVerificationCase, waitForEvidenceClean } from '../phase3-activation';
 import { openReviewTask } from '../admin-review-tabs';
-import { completeIntakeQuestions } from '../request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from '../request-intake-helpers';
 import { test, expect, request, refreshJar, isCall, command } from './fixtures';
 
 // Genuine published onboarding endpoints establish the prerequisites. The
@@ -123,7 +127,8 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   expect(category).toBeDefined();
   await s.getByRole('button', { name: /post\s+new job/i }).click();
   await s.getByTestId('job-service-category').selectOption(category!.id);
-  await s.getByLabel('What would you like done?', { exact: true }).selectOption('inspect');
+  await chooseWorkType(s, 'inspect');
+  await openIntakeSection(s, 'intake-notes');
   await s
     .locator('#intake-description')
     .fill(`R35 ${info.project.name}: inspect a dripping kitchen tap.`);
@@ -274,7 +279,10 @@ test('R35 marketplace: admin approval joins request bid booking completion and r
   await s.getByTestId('booking-review-submit').click();
   expect((await reviewed).status()).toBe(201);
   await expect(s.getByTestId('booking-review-saved')).toBeVisible();
+  await expect(s).toHaveURL('/home/bookings/' + bookingId);
   await s.reload();
+  await expect(s.getByTestId('booking-review-saved-comment')).toHaveText('R35: punctual and tidy');
+  await s.goto('/home/profile');
   await s.getByRole('button', { name: 'Completed Posts', exact: true }).click();
   const reopenedBooking = s.waitForResponse(isCall('GET', `/v1/me/bookings/${bookingId}`));
   await s.getByTestId('completed-post-' + bookingId).click();

@@ -67,7 +67,7 @@ export default function ResetPasswordPage() {
     return (
       <div
         className="flex flex-col items-center justify-center bg-white px-6 text-center"
-        style={{ minHeight: '100svh' }}
+        style={{ minHeight: 'var(--app-height, 100svh)' }}
       >
         <div className="w-24 h-24 rounded-full bg-green-100 flex items-center justify-center mb-4">
           <CheckCircle2 size={44} className="text-green-500" />
@@ -90,7 +90,7 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: '100svh' }}>
+    <div className="flex flex-col bg-white" style={{ minHeight: 'var(--app-height, 100svh)' }}>
       <div className="flex-1 px-6 py-10 max-w-md mx-auto w-full">
         <div className="flex justify-center mb-6">
           <div

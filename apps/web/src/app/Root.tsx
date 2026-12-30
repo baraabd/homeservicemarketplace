@@ -1,6 +1,8 @@
+import { RuntimeLinks } from '../runtime/RuntimeLinks';
+import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
 import { RequestEntryContext, createRequestEntryChannel } from './features/landing/request-entry';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
-import { lazy, useState, useEffect } from 'react';
+import { lazy, useState, useEffect, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   generatePath,
@@ -112,10 +114,11 @@ export function useRootContext() {
 
 // ─── Inner layout (needs lang context) ───────────────────────────────────────
 function RootInner() {
-  const { lang, dir, t, darkMode } = useLang();
+  const { lang, dir, darkMode } = useLang();
 
-  const [isOffline, setIsOffline] = useState(false);
-  const [offlineSnack, setOfflineSnack] = useState(false);
+  const isOffline = useSyncExternalStore(observeConnectivity, offlineSnapshot);
+  const [reconnected, setReconnected] = useState(false);
+  useEffect(() => observeConnectivity(() => setReconnected(!offlineSnapshot())), []);
   const { user, logoutState } = useAuth();
   // Legacy shared accounts may publish without a customer claim. Only an
   // explicit revocation closes the form and prevents draft recovery.
@@ -150,7 +153,11 @@ function RootInner() {
       handle.standalone === true,
   );
   const showRequestUI = canPost && location.pathname.startsWith('/home');
-  const isSelect = location.pathname === '/' || location.pathname === '/select';
+  const isSelect =
+    location.pathname === '/' ||
+    location.pathname === '/select' ||
+    location.pathname === '/tools' ||
+    location.pathname.startsWith('/services/');
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
   const isProvider =
@@ -185,20 +192,6 @@ function RootInner() {
   useEffect(() => {
     setRealtimeExperience(isProvider ? 'provider' : 'seeker');
   }, [isProvider]);
-
-  useEffect(() => {
-    const goOnline = () => setIsOffline(false);
-    const goOffline = () => {
-      setIsOffline(true);
-      setOfflineSnack(true);
-    };
-    window.addEventListener('online', goOnline);
-    window.addEventListener('offline', goOffline);
-    return () => {
-      window.removeEventListener('online', goOnline);
-      window.removeEventListener('offline', goOffline);
-    };
-  }, []);
 
   // Sprint 7.5.1 — bridge the active language into the framework-
   // independent realtime-i18n module so the side-effects dispatcher
@@ -329,7 +322,7 @@ function RootInner() {
           style={{
             maxWidth:
               location.pathname === '/explore' || location.pathname === '/home' ? '760px' : '430px',
-            minHeight: '100svh',
+            minHeight: 'var(--app-height, 100svh)',
             fontFamily,
             boxShadow: '0 0 0 1px rgba(255,255,255,0.08), 0 32px 80px rgba(0,0,0,0.6)',
           }}
@@ -392,16 +385,15 @@ function RootInner() {
               />
             </AsyncBoundary>
           )}
-
-          <Snackbar
-            visible={offlineSnack}
-            variant="offline"
-            message={t('offlineBanner')}
-            onDismiss={() => setOfflineSnack(false)}
-            duration={5000}
-          />
         </motion.div>
       </AnimatePresence>
+      <Snackbar
+        visible={reconnected && !isOffline}
+        variant="success"
+        message={lang === 'ar' ? 'عاد الاتصال بالإنترنت' : 'You’re back online'}
+        onDismiss={() => setReconnected(false)}
+        duration={5000}
+      />
       {/* Sprint 7.x — toast surface used for graceful error handling
           (e.g. 409 on duplicate bid). Mounted once at the Root so any
           screen can call sonner's `toast.*` helpers without per-screen
@@ -434,6 +426,7 @@ export function Root() {
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>
         <VoiceCallProvider enabled={!!user}>
           <RequestEntryContext.Provider value={entry}>
+            <RuntimeLinks />
             <RootInner />
           </RequestEntryContext.Provider>
         </VoiceCallProvider>

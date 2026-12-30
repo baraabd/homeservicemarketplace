@@ -56,6 +56,15 @@ describe('technical occurrence diagnostics', () => {
     },
   );
 
+  it.each([
+    ['MARKET_REGISTRY_MISSING', 'الدول المعتمدة', 'approved countries'],
+    ['NO_POLICY_IN_FORCE', 'سياسة التحقق', 'verification policy'],
+  ])('explains how to restore provider onboarding for %s', (diagnosticCode, ar, en) => {
+    const entry = { ...occurrence, diagnosticCode };
+    expect(diagnosticGuidance('DEPENDENCY_UNAVAILABLE', entry, 'ar')).toContain(ar);
+    expect(diagnosticGuidance('DEPENDENCY_UNAVAILABLE', entry, 'en')).toContain(en);
+  });
+
   it('distinguishes actionable operations on the same page in both languages', () => {
     expect(incidentTitle('CLIENT_RUNTIME_ERROR', '/admin/users', 'ar', 'query_load')).toBe(
       'تعذر تحميل بيانات الصفحة',

@@ -1,16 +1,6 @@
+import { ServiceArtwork } from './ServiceArtwork';
 import { useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Plus,
-  Wrench,
-  Zap,
-  Wind,
-  Sparkles,
-  Hammer,
-  PaintBucket,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock, Plus, Wrench } from 'lucide-react';
 import { LeadCardProps, LeadStatus } from './LeadCard';
 import { useLang } from '../../i18n/LanguageContext';
 import { useEcosystem } from '../../context/EcosystemContext';
@@ -25,16 +15,6 @@ const SVC_COLOR: Record<string, { bg: string; icon: string }> = {
   Carpentry: { bg: 'bg-orange-100', icon: 'text-orange-700' },
   Painting: { bg: 'bg-purple-100', icon: 'text-purple-600' },
   General: { bg: 'bg-slate-100', icon: 'text-slate-600' },
-};
-
-const SVC_ICON: Record<string, React.ReactNode> = {
-  Plumbing: <Wrench size={18} />,
-  Electrical: <Zap size={18} />,
-  'AC Repair': <Wind size={18} />,
-  Cleaning: <Sparkles size={18} />,
-  Carpentry: <Hammer size={18} />,
-  Painting: <PaintBucket size={18} />,
-  General: <Wrench size={18} />,
 };
 
 // ─── Status config ────────────────────────────────────────────────────────────
@@ -216,7 +196,7 @@ export function AllLeadsView({
           <div className="flex flex-col gap-3">
             {filtered.map((lead) => {
               const svc = SVC_COLOR[lead.service] ?? SVC_COLOR.General;
-              const ico = SVC_ICON[lead.service] ?? SVC_ICON.General;
+              const ico = <ServiceArtwork slug={lead.categorySlug} size={32} />;
               const st = STATUS_CONFIG[lead.status];
               return (
                 <button

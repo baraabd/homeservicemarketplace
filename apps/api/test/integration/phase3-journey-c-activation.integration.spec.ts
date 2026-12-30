@@ -403,6 +403,7 @@ d('Phase 3 Journey C (reopened) — complete canonical activation (real Postgres
     // order written here cannot be wrong.
     locks = await acquireAdvisoryLocks([
       { resource: 'providerLifecycle' as const, mode: 'shared' as const },
+      { resource: 'outbox', mode: 'exclusive' },
       { resource: 'serviceRequests' as const, mode: 'shared' as const },
       { resource: 'mediaAssets' as const, mode: 'exclusive' as const },
     ]);

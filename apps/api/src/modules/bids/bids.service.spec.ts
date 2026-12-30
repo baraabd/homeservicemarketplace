@@ -26,12 +26,11 @@ import type { RealtimeEventsPublisher } from '../realtime/realtime-events.publis
 import { AppError } from '../../shared/errors/app-error';
 import { BidsService } from './bids.service';
 
-// In-memory tx runner: just calls the supplied callback with `undefined`
-// — no real Prisma transaction is needed because every repository
-// method is mocked.
+const transaction = { outboxEvent: { createMany: jest.fn() } };
+
 function makeTx(): TransactionRunner {
   return {
-    run: <T>(fn: (tx: undefined) => Promise<T>) => fn(undefined),
+    run: <T>(fn: (tx: typeof transaction) => Promise<T>) => fn(transaction),
   } as unknown as TransactionRunner;
 }
 
@@ -504,25 +503,30 @@ describe('BidsService', () => {
         },
       });
       const out = await makeService(m).accept('user-1', 'req-1', 'bid-1');
+      expect(transaction.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      expect(transaction.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+        event: 'bidAccepted',
+        bookingId: 'bk-1',
+      });
       // R07 — the lifecycle lock is taken before the request is read and
       // before siblings are rejected: a bid submitted concurrently must either
       // be visible to that rejection or wait for it.
-      expect(m.requests.lockForLifecycle).toHaveBeenCalledWith('req-1', undefined);
+      expect(m.requests.lockForLifecycle).toHaveBeenCalledWith('req-1', transaction);
       const lock = m.requests.lockForLifecycle.mock.invocationCallOrder[0];
       expect(lock).toBeLessThan(m.requests.findOwned.mock.invocationCallOrder[0]);
       expect(lock).toBeLessThan(m.bids.rejectSiblings.mock.invocationCallOrder[0]);
       // Bid flip ordering pinned: setStatusIf called with the
       // PENDING → ACCEPTED transition.
-      expect(m.bids.setStatusIf).toHaveBeenCalledWith('bid-1', 'PENDING', 'ACCEPTED', undefined);
+      expect(m.bids.setStatusIf).toHaveBeenCalledWith('bid-1', 'PENDING', 'ACCEPTED', transaction);
       // Sibling rejection skipped the just-accepted bid.
-      expect(m.bids.rejectSiblings).toHaveBeenCalledWith('req-1', 'bid-1', undefined);
+      expect(m.bids.rejectSiblings).toHaveBeenCalledWith('req-1', 'bid-1', transaction);
       // Request flip: OPEN_FOR_BIDS → BID_ACCEPTED only.
       expect(m.requests.setStatusOwned).toHaveBeenCalledWith(
         'req-1',
         'user-1',
         ['OPEN_FOR_BIDS'],
         'BID_ACCEPTED',
-        undefined,
+        transaction,
       );
       // Booking row carries the snapshotted price + currency from the bid.
       const passed = m.bookings.create.mock.calls[0]?.[0];
@@ -541,7 +545,7 @@ describe('BidsService', () => {
           actorUserId: 'user-1',
           metadata: { acceptedBidId: 'bid-1', bookingId: 'bk-1' },
         }),
-        undefined,
+        transaction,
       );
       // Booking-side timeline event (slice 2.3) is written inside the
       // same tx so the booking timeline can never disagree with the
@@ -553,14 +557,14 @@ describe('BidsService', () => {
           type: 'BOOKING_CREATED',
           metadata: { requestId: 'req-1', bidId: 'bid-1', providerId: 'pp-1' },
         }),
-        undefined,
+        transaction,
       );
       // R17-E — the bidder's current authority was decided inside the
       // transaction, after the lifecycle lock and before the first write.
       expect(m.capabilities.canInTransaction).toHaveBeenCalledWith(
         'user-prov-1',
         'SUBMIT_BID',
-        undefined,
+        transaction,
       );
       const decided = m.capabilities.canInTransaction.mock.invocationCallOrder[0];
       expect(decided).toBeGreaterThan(lock);
@@ -609,7 +613,7 @@ describe('BidsService', () => {
           // actorUserId = seekerUserId.
           actorUserId: 'user-1',
         }),
-        undefined,
+        transaction,
       );
       expect(m.notifications.createForUser).toHaveBeenNthCalledWith(
         2,
@@ -619,7 +623,7 @@ describe('BidsService', () => {
           deepLink: '/provider/bookings/bk-1',
           actorUserId: 'user-1',
         }),
-        undefined,
+        transaction,
       );
       // CRITICAL anti-echo: no notification row was written to the
       // seeker. The seeker already saw the in-screen success overlay

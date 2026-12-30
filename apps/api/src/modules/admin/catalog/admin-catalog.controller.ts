@@ -38,10 +38,7 @@ import {
 // do and what a seeker can search for, so this whole surface is admin-only and
 // every mutation is audited with before/after values.
 //
-// NO DELETE ROUTE, deliberately. A category a provider holds cannot be removed
-// without silently revoking a competency an admin once approved, and an
-// equipment code a saved draft references cannot be removed without breaking
-// that draft. Retiring is `PATCH { isActive: false }`.
+// Archiving a specialty preserves all historical references.
 @UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard)
 @Roles('admin')
 @Controller({ path: 'admin/catalog', version: '1' })
@@ -64,6 +61,13 @@ export class AdminCatalogController {
     @Body() body: CreateAdminCategoryDto,
   ): Promise<AdminCategoryMutationResponse> {
     return this.catalog.createCategory(admin.id, body);
+  }
+
+  @UseGuards(CsrfGuard)
+  @Post('categories/:id/archive')
+  @HttpCode(HttpStatus.OK)
+  archiveCategory(@CurrentUser() admin: AuthenticatedUser, @Param('id') id: string) {
+    return this.catalog.archiveCategory(admin.id, id);
   }
 
   /** Rename, re-parent, retire, or change selectability.

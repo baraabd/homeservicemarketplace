@@ -1,4 +1,5 @@
 import { instantMapPlan } from '../support/instant-map-plan';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { hash as hashPassword } from 'argon2';
 
 import { RequestAvailableDispatchHandler } from '../../src/modules/requests/outbox/request-available.handler';
@@ -73,6 +74,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     await db.outboxHandlerRun.deleteMany({
       where: { eventId: { in: announces.map((e) => e.id) } },
     });
+    await clearOfferEvents(db, { id: ids });
     await db.outboxEvent.deleteMany({ where: { id: { in: announces.map((e) => e.id) } } });
     await db.notification.deleteMany({ where: notes });
     await db.bookingEvent.deleteMany({ where: { booking: { requestId: ids } } });

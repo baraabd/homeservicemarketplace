@@ -71,6 +71,7 @@ export function mapAvailableJobToLegacy(job: AdaptableJob): ServiceRequest {
     amountScale: 'amountScale' in job ? job.amountScale : undefined,
     service: serviceLabelEn,
     serviceAr: serviceLabelAr,
+    categorySlug: job.category?.slug,
     serviceIcon: icon,
     description,
     descriptionAr: description,

@@ -516,7 +516,10 @@ export function OnboardingTaskScreen() {
           ) : showsBody && task.id === 'WORK_AREA' ? (
             <ServiceAreaTask lang={lang} />
           ) : showsBody && task.id === 'WORKING_HOURS' ? (
-            <AvailabilityTask lang={lang} />
+            <AvailabilityTask
+              lang={lang}
+              onOpenWorkArea={() => exit.exit('/provider/onboarding/WORK_AREA')}
+            />
           ) : showsBody && task.id === 'PORTFOLIO' ? (
             <AsyncBoundary loading={<ProviderSkeleton label={local.loadingProfile} />}>
               <PublicProfileTask

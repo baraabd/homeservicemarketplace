@@ -25,7 +25,17 @@ function needsNewCase(current: Case) {
   return !current || current.state === 'REJECTED' || current.state === 'EXPIRED';
 }
 
+export function verificationPolicyUnavailable(error: unknown) {
+  if (!isAxiosError(error) || error.response?.status !== 503) return false;
+  const refusal = error.response.data?.error;
+  return (
+    refusal?.code === 'DEPENDENCY_UNAVAILABLE' &&
+    ['NO_POLICY_IN_FORCE', 'AMBIGUOUS_POLICY', 'INVALID_POLICY'].includes(refusal.details?.reason)
+  );
+}
+
 function uploadFailure(error: unknown) {
+  if (verificationPolicyUnavailable(error)) return 'policyUnavailable';
   const response = isAxiosError(error) ? error.response : undefined;
   const reason = response?.data?.error?.details?.reason;
   if (response?.status === 413 || reason === 'TOO_LARGE') return 'uploadTooLarge';
@@ -66,7 +76,10 @@ export function canPickIdentity(current: Case) {
 
 function retryable(reason?: ReturnType<typeof uploadFailure>) {
   return (
-    reason === 'uploadFailed' || reason === 'uploadUnavailable' || reason === 'uploadStorageBlocked'
+    reason === 'uploadFailed' ||
+    reason === 'uploadUnavailable' ||
+    reason === 'uploadStorageBlocked' ||
+    reason === 'policyUnavailable'
   );
 }
 
@@ -127,7 +140,9 @@ export function useEvidenceUpload({ current, enabled, track }: UploadOptions) {
     } catch (error) {
       reason = uploadFailure(error);
     } finally {
-      if (!signal.aborted) {
+      // A refused checklist is a definitive failure before any bytes or case
+      // changes. Save the private file for manual retry without extra reads.
+      if (!signal.aborted && reason !== 'policyUnavailable') {
         // Even a lost finalize response can mean a saved document. Read the
         // case before offering another upload or reporting a rejected save.
         await client.invalidateQueries({ queryKey: VERIFICATION_CASE_QUERY_KEY });

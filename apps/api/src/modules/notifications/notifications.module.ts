@@ -1,3 +1,8 @@
+import { MarketplaceNotificationHandler } from './marketplace/marketplace.handler';
+import { PushController } from './push/push.controller';
+import { PushService } from './push/push.service';
+import { PushTransport } from './push/push-transport';
+import { PushDeviceRepository } from '../../infrastructure/persistence/notifications/push-device.repository';
 import { SubscriptionActivatedHandler } from './subscription-activated.handler';
 import { Module } from '@nestjs/common';
 
@@ -18,8 +23,22 @@ import { NotificationsService } from './notifications.service';
 // in AppModule: it announces a notification only after it has committed.
 @Module({
   imports: [AuthenticationModule],
-  controllers: [NotificationsController],
-  providers: [SubscriptionActivatedHandler, NotificationsService, NotificationCreatedHandler],
-  exports: [SubscriptionActivatedHandler, NotificationsService, NotificationCreatedHandler],
+  controllers: [NotificationsController, PushController],
+  providers: [
+    PushDeviceRepository,
+    PushTransport,
+    PushService,
+    SubscriptionActivatedHandler,
+    NotificationsService,
+    NotificationCreatedHandler,
+    MarketplaceNotificationHandler,
+  ],
+  exports: [
+    PushService,
+    SubscriptionActivatedHandler,
+    NotificationsService,
+    NotificationCreatedHandler,
+    MarketplaceNotificationHandler,
+  ],
 })
 export class NotificationsModule {}

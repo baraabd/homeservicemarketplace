@@ -71,6 +71,7 @@ const authService = {
   verifyEmail: jest.fn(),
   login: jest.fn(),
   refresh: jest.fn(),
+  logoutBrowser: jest.fn(),
   logout: jest.fn(),
   logoutAll: jest.fn(),
   forgotPassword: jest.fn(),
@@ -838,6 +839,139 @@ describe('Authentication controller (e2e)', () => {
         .set('X-Refresh-Token', 'bad');
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('AUTH_REFRESH_INVALID');
+    });
+  });
+
+  describe('POST /v1/auth/refresh/logout', () => {
+    const path = '/v1/auth/refresh/logout';
+
+    it('receives the path-scoped cookies and makes a second logout a read-only no-op', async () => {
+      app = await bootApp();
+      const browser = request.agent(app.getHttpServer());
+      authService.verifyOtp.mockResolvedValueOnce(issuedSession());
+      const login = await browser
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: 'chal-16-plus-chars', code: '123456' })
+        .expect(200);
+      const cookies = login.headers['set-cookie'] as unknown as string[];
+      const csrf = cookies
+        .find((cookie) => cookie.startsWith('hsm_csrf='))
+        ?.split(';')[0]
+        .split('=')[1];
+      if (!csrf) throw new Error('Missing CSRF cookie after OTP verification');
+      const res = await browser.post(path).set('X-CSRF-Token', csrf).expect(204);
+      expect(res.text).toBe('');
+      expect(authService.logoutBrowser).toHaveBeenCalledWith(
+        { access: 'signed.jwt.token', refresh: 'refresh-raw-value' },
+        expect.objectContaining({ device: expect.objectContaining({ clientKind: 'WEB' }) }),
+      );
+      expect(authService.refresh).not.toHaveBeenCalled();
+      const again = await browser.post(path).expect(204);
+      expect(again.headers['set-cookie']).toBeUndefined();
+      expect(authService.logoutBrowser).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { cookie: 'hsm_rt=refresh', access: null, refresh: 'refresh' },
+      { cookie: 'hsm_at=access', access: 'access', refresh: null },
+      { cookie: 'unrelated=value', access: null, refresh: null },
+    ])('accepts $cookie with a matching CSRF token', async ({ cookie, access, refresh }) => {
+      app = await bootApp();
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', [cookie, 'hsm_csrf=marker'])
+        .set('X-CSRF-Token', 'marker')
+        .expect(204);
+      expect(authService.logoutBrowser).toHaveBeenCalledWith(
+        { access, refresh },
+        expect.any(Object),
+      );
+      const cleared = res.headers['set-cookie'] as unknown as string[];
+      expect(cleared).toHaveLength(3);
+      expect(cleared.every((value) => /^hsm_(at|rt|csrf)=;/.test(value))).toBe(true);
+    });
+
+    it('reads and clears only the configured cookie namespace', async () => {
+      app = await bootApp({ AUTH_COOKIE_PREFIX: 'hsm_staging' });
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', [
+          'hsm_at=production-access',
+          'hsm_rt=production-refresh',
+          'hsm_csrf=production-csrf',
+          'hsm_staging_rt=staging-refresh',
+          'hsm_staging_csrf=staging-csrf',
+        ])
+        .set('X-CSRF-Token', 'staging-csrf')
+        .expect(204);
+      expect(authService.logoutBrowser).toHaveBeenCalledWith(
+        { access: null, refresh: 'staging-refresh' },
+        expect.any(Object),
+      );
+      const cleared = res.headers['set-cookie'] as unknown as string[];
+      expect(cleared.map((value) => value.split('=')[0])).toEqual([
+        'hsm_staging_at',
+        'hsm_staging_rt',
+        'hsm_staging_csrf',
+      ]);
+    });
+
+    it.each(['hsm_rt=refresh', 'hsm_at=access', 'hsm_csrf=marker', 'hsm_rt='])(
+      'requires CSRF proof before acting on %s',
+      async (cookie) => {
+        app = await bootApp();
+        const res = await request(app.getHttpServer())
+          .post(path)
+          .set('Cookie', cookie)
+          .set('X-CSRF-Token', 'wrong')
+          .expect(400);
+        expect(res.body.error.code).toBe('AUTH_CSRF_FAILED');
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(authService.logoutBrowser).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['X-Client-Kind', 'mobile'],
+      ['Authorization', 'Bearer token'],
+      ['X-Refresh-Token', 'token'],
+    ])('rejects %s even with valid CSRF proof', async (header, value) => {
+      app = await bootApp();
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', ['hsm_rt=refresh', 'hsm_csrf=marker'])
+        .set('X-CSRF-Token', 'marker')
+        .set(header, value)
+        .expect(400);
+      expect(res.body.error.code).toBe('AUTH_AMBIGUOUS_TRANSPORT');
+      expect(res.headers['set-cookie']).toBeUndefined();
+      expect(authService.logoutBrowser).not.toHaveBeenCalled();
+    });
+
+    it('preserves cookies for a retry when revocation fails', async () => {
+      app = await bootApp();
+      authService.logoutBrowser.mockRejectedValueOnce(
+        new AppError('DEPENDENCY_UNAVAILABLE', 'Unavailable', 503),
+      );
+      const res = await request(app.getHttpServer())
+        .post(path)
+        .set('Cookie', ['hsm_rt=refresh', 'hsm_csrf=marker'])
+        .set('X-CSRF-Token', 'marker')
+        .expect(503);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    });
+
+    it('keeps GET disabled and the original POST endpoints authenticated', async () => {
+      app = await bootApp();
+      const api = request(app.getHttpServer());
+      await api.get(path).expect(404);
+      for (const route of ['/v1/auth/logout', '/v1/auth/logout-all']) {
+        await api.get(route).expect(404);
+        await api.post(route).expect(401);
+      }
+      expect(authService.logoutBrowser).not.toHaveBeenCalled();
+      expect(authService.logout).not.toHaveBeenCalled();
+      expect(authService.logoutAll).not.toHaveBeenCalled();
     });
   });
 

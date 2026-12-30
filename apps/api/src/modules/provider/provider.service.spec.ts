@@ -19,6 +19,7 @@ import type { AuditService } from '../iam/audit/audit.service';
 import { ProviderService } from './provider.service';
 
 const cityTx = {
+  outboxEvent: { createMany: jest.fn() },
   $queryRaw: jest.fn().mockResolvedValue([]),
   city: cityDelegate(),
   specialtyReview: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -235,6 +236,12 @@ describe('ProviderService', () => {
       });
       const out = await makeService(m).upgrade('user-1');
       expect(m.users.assignRole).toHaveBeenCalledWith('user-1', 'role-provider', cityTx);
+      expect(cityTx.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      expect(cityTx.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+        event: 'registered',
+        userId: 'user-1',
+        registeredAs: 'provider',
+      });
       expect(m.providers.createForUser).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user-1',
@@ -275,6 +282,7 @@ describe('ProviderService', () => {
       const out = await makeService(m).upgrade('user-1');
       expect(m.users.assignRole).toHaveBeenCalledTimes(1);
       expect(m.providers.createForUser).not.toHaveBeenCalled();
+      expect(cityTx.outboxEvent.createMany).not.toHaveBeenCalled();
       expect(out.profile.id).toBe('pp-1');
     });
 

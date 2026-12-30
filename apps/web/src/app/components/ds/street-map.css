@@ -1,0 +1,45 @@
+.street-map.leaflet-container {
+  background: #eef1f4;
+  color-scheme: light;
+  isolation: isolate;
+}
+
+/* Leaflet moves zero-sized panes. Filter the sized images so tiles are never
+   clipped during zoom, and pins, coverage circles and controls stay untouched. */
+.street-map .leaflet-tile-pane .leaflet-tile {
+  filter: var(--street-palette);
+}
+
+.street-map .leaflet-control-zoom {
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgb(31 50 80 / 18%);
+}
+
+.street-map .leaflet-control-zoom a {
+  width: 42px;
+  height: 42px;
+  line-height: 42px;
+  color: #31455b;
+  background: #fff;
+  border-color: #e2e8f0;
+}
+
+.street-map .leaflet-control-zoom a:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -3px;
+}
+
+.street-map .leaflet-control-attribution {
+  direction: ltr;
+  max-width: 100%;
+  font-size: 11px;
+  color: #37475c;
+  background: rgb(255 255 255 / 92%);
+  border-start-start-radius: 8px;
+}
+
+.street-map .leaflet-control-attribution a {
+  color: #155483;
+}

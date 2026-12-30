@@ -1,3 +1,4 @@
+import { deviceLogoutPending, forgetSession } from '../runtime/session';
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
 import { attachCredentialFreeMonitoring } from './technical/technical-guest';
 import { isTechnicalOnlySession } from './technical-access';
@@ -18,6 +19,8 @@ import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tan
 import { CanceledError, isCancel, type AxiosError } from 'axios';
 import type { MeResponse, OtpChallengeResponse } from '@homeservicemarketplace/contracts';
 import * as authApi from './auth-api';
+import { accessWindow } from './auth-access-window';
+import { getCsrfToken } from './api';
 import { clearIntendedApp } from './intended-app';
 import { clearAuthSession, clearPreviousAccountData } from './auth-session-reset';
 import {
@@ -64,6 +67,9 @@ export function createAuthQueryClient(): QueryClient {
         refetchOnWindowFocus: false,
       },
       mutations: {
+        // Do not defer writes (especially bookings, payments or deletion)
+        // for automatic replay on reconnect. The API client fails offline.
+        networkMode: 'always',
         retry: false,
       },
     },
@@ -130,7 +136,12 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
           throw new CanceledError('Authentication changed before session restoration finished');
         }
         const previousId = qc.getQueryData<MeResponse | null>(['auth', 'me'])?.id;
-        if (session === null && previousId) {
+        if (session === null && deviceLogoutPending()) {
+          // A denied localStorage write can lose the non-sensitive notice
+          // across restarts. The native vault still requires sign-out retry.
+          recordLocalLogout();
+          setLogoutState('unconfirmed');
+        } else if (session === null && previousId) {
           // A verified transition from a known user to anonymous must purge
           // private caches just like a refused protected request. A fresh
           // guest has no cached identity and never emits an expiry event.
@@ -181,11 +192,13 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       // A genuine pending/failed logout remains conservative until its reply.
       if (!hasUnconfirmedLogout()) {
         recordSessionEnded();
+        void forgetSession().catch(() => undefined);
         setLogoutState('idle');
       }
       void clearAuthSession(qc).catch(() => undefined);
     };
     const resetHandler = () => {
+      void forgetSession().catch(() => undefined);
       setSessionExpired(false);
       authIntent.current += 1;
       setLogoutState('confirmed');
@@ -253,6 +266,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     if (logoutFlight.current) return logoutFlight.current;
     setSessionExpired(false);
     const intent = ++authIntent.current;
+    // Snapshot before recordLocalLogout invalidates the access window and
+    // marks every sign-out as pending, including the first attempt.
+    const recovery =
+      hasUnconfirmedLogout() || Date.now() >= (accessWindow(getCsrfToken())?.expiresAt ?? Infinity);
     recordLocalLogout();
     void import('../app/features/guest-request/draft')
       .then(({ deleteDraft }) => deleteDraft())
@@ -261,9 +278,10 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     setLogoutState('pending');
     const operation = (async () => {
       // Hide private state first, even if the server never responds.
-      await clearAuthSession(qc);
+      const clearing = clearAuthSession(qc);
       try {
-        await authApi.logout();
+        if (intent !== authIntent.current) return;
+        await Promise.all([clearing, authApi.logout(recovery ? 'recovery' : 'normal')]);
         if (intent === authIntent.current) {
           recordSessionEnded();
           setLogoutState('confirmed');

@@ -1,3 +1,4 @@
+import { nativeRuntime } from '../../../../runtime/environment';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
 // Earnings summary, chart and transactions. Owns the recharts import.
@@ -221,7 +222,7 @@ export function WalletScreen() {
       className="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-900 overflow-y-auto"
       style={{ scrollbarWidth: 'none' }}
     >
-      {annualCountry && (
+      {(annualCountry || (nativeRuntime && profile?.status === 'ACTIVE')) && (
         <Link
           to="/provider/annual-plans"
           className="mx-4 mt-4 inline-flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-xl bg-slate-950 px-4 py-2 text-sm font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:bg-slate-800"

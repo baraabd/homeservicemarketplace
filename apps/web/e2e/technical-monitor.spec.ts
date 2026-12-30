@@ -127,7 +127,7 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
     if (path === '/v1/auth/logout') {
       state.logoutCalls += 1;
       state.user = null;
-      return json({ success: true });
+      return route.fulfill({ status: 204 });
     }
     if (path === '/v1/technical/auth/login' && method === 'POST') {
       const body = request.postDataJSON() as { email: string; password: string };

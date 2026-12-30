@@ -1,3 +1,4 @@
+import { PushPreference } from '../notifications/PushPreference';
 import { lazy, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../../../lib/auth-provider';
@@ -6,11 +7,12 @@ import { motion, AnimatePresence } from 'motion/react';
 import { ChevronLeft, ChevronRight, LogOut, AlertTriangle } from 'lucide-react';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { AsyncBoundary } from '../../AsyncBoundary';
+import { DeleteAccount } from './DeleteAccount';
 import {
-  LEGAL_PAGES,
+  LEGAL_PAGE_TITLES,
   legalPath,
   type LegalPageId,
-} from '../../features/legal/copy/legal-documents.copy';
+} from '../../features/legal/copy/legal-navigation.copy';
 
 const AccountSignInSettings = lazy(() =>
   import('./AccountSignInSettings').then((module) => ({ default: module.AccountSignInSettings })),
@@ -122,8 +124,8 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
         : 'Shown under the bell, including new bid alerts.',
     channelsUnavailable:
       lang === 'ar'
-        ? 'لا يتوفر بعد اختيار إشعارات الجهاز أو البريد أو الرسائل النصية، ولا يُرسل التطبيق أيًّا منها.'
-        : 'Choosing push, email or SMS notifications isn’t available yet, and the app sends none of them.',
+        ? 'يتعذّر الآن عرض إعدادات إشعارات هذا الجهاز.'
+        : 'Device notification settings are currently unavailable.',
     privacy: lang === 'ar' ? 'الخصوصية' : 'Privacy',
     location: lang === 'ar' ? 'خدمات الموقع' : 'Location Services',
     locationSub: lang === 'ar' ? 'للتطابق الأفضل مع المحترفين' : 'For better pro matching',
@@ -213,13 +215,6 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
           </Section>
 
           {/* ── Notifications ── */}
-          {/* R17-B (B-8): these used to be four switches that changed only
-              this screen's memory — push and SMS even started "on" — while
-              no push, email or SMS channel exists and no preference is
-              stored. A switch that saves nothing is a promise the app does
-              not keep, so the section now says what is true. Choosing
-              channels needs a product decision first (r17/
-              R17_B_NOTIFICATION_POLICY.md). */}
           <Section title={L.notifications}>
             <div className="py-3.5 px-4" data-testid="settings-notifications-info">
               <p
@@ -231,9 +226,16 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
               <p className="text-slate-500 dark:text-slate-400 mt-0.5" style={{ fontSize: '12px' }}>
                 {L.inAppSub}
               </p>
-              <p className="text-slate-500 dark:text-slate-400 mt-2" style={{ fontSize: '12px' }}>
-                {L.channelsUnavailable}
-              </p>
+              <PushPreference
+                fallback={
+                  <p
+                    className="text-slate-500 dark:text-slate-400 mt-2"
+                    style={{ fontSize: '12px' }}
+                  >
+                    {L.channelsUnavailable}
+                  </p>
+                }
+              />
             </div>
           </Section>
 
@@ -249,7 +251,7 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
                 className="flex min-h-12 items-center justify-between px-4 py-3 text-slate-800 dark:text-slate-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-600"
                 style={{ fontSize: '14px', fontWeight: 500 }}
               >
-                {LEGAL_PAGES[id][lang === 'ar' ? 'ar' : 'en'].title}
+                {LEGAL_PAGE_TITLES[id][lang]}
                 {dir === 'rtl' ? (
                   <ChevronLeft size={18} aria-hidden="true" className="text-slate-400" />
                 ) : (
@@ -258,6 +260,8 @@ export function SettingsPage({ onBack, children }: SettingsPageProps) {
               </Link>
             ))}
           </Section>
+
+          <DeleteAccount />
 
           {/* ── Sign Out ── */}
           <button

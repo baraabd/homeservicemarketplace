@@ -14,7 +14,13 @@ export {}; // module marker — see migration-bootstrap.spec.ts.
 // transactions via the service layer, which would conflict with a test-
 // wrapping transaction).
 
-import { fixtureEmailDomain, withAdvisoryLock } from '../support/db-isolation';
+import { clearRegistrationEvents } from '../support/marketplace-outbox';
+import {
+  fixtureEmailDomain,
+  withAdvisoryLock,
+  acquireAdvisoryLock,
+  type HeldLock,
+} from '../support/db-isolation';
 import { makeTestSecret } from '../support/test-secrets';
 import { currentLegalAcceptance, legalAcceptanceServiceFor } from '../support/legal-acceptance';
 import { emailAuthenticationServices } from '../support/auth-channel';
@@ -54,6 +60,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
     if (mine.length === 0) return;
     const userId = { in: mine.map((u: { id: string }) => u.id) };
 
+    await clearRegistrationEvents(prisma, userId);
     await prisma.auditEvent.deleteMany({ where: { userId } });
     await prisma.session.deleteMany({ where: { userId } });
     await prisma.verificationToken.deleteMany({ where: { userId } });
@@ -61,6 +68,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
     await prisma.user.deleteMany({ where: { id: userId } });
   }
 
+  let outboxLock: HeldLock | undefined;
   beforeAll(async () => {
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
@@ -69,6 +77,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
     // seed() upserts a fixed set of shared rows, and two concurrent upserts of
     // the same row race. The hold is only as long as the seed itself.
     await withAdvisoryLock('seed', 'exclusive', () => db.seed());
+    outboxLock = await acquireAdvisoryLock('outbox', 'shared');
 
     // Wire the service graph manually — avoids booting the full AppModule
     // (which would require Mongo + Redis). We only need Prisma + IAM.
@@ -215,6 +224,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
   });
 
   afterAll(async () => {
+    await outboxLock?.release();
     await prisma.$disconnect();
   });
 

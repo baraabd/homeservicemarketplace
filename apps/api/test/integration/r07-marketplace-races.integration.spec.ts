@@ -6,6 +6,9 @@
 
 export {};
 
+import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
+import { MarketplaceNotificationHandler } from '../../src/modules/notifications/marketplace/marketplace.handler';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { instantMapPlan } from '../support/instant-map-plan';
 import { randomUUID } from 'node:crypto';
 
@@ -31,6 +34,7 @@ const d = shouldRun ? describe : describe.skip;
 jest.setTimeout(240_000);
 
 d('R07 — marketplace races and delivery recovery (real Postgres, real outbox worker)', () => {
+  const mail = new InMemoryMailAdapter();
   let prisma: any;
   let requests: any;
   let providerBids: any;
@@ -129,6 +133,7 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
         where: { event: { aggregateType: 'ServiceRequest', aggregateId: { in: ids } } },
       })
       .catch(() => undefined);
+    await clearOfferEvents(prisma, { id: { in: ids } });
     await prisma.outboxEvent.deleteMany({
       where: { aggregateType: 'ServiceRequest', aggregateId: { in: ids } },
     });
@@ -372,7 +377,11 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
           return result;
         },
       };
-      return new OutboxWorker(outbox, prismaSvc, config, metrics(), [dispatch, batch]);
+      return new OutboxWorker(outbox, prismaSvc, config, metrics(), [
+        dispatch,
+        batch,
+        new MarketplaceNotificationHandler(mail),
+      ]);
     };
 
     await wipe();
@@ -381,6 +390,13 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
         data: {
           id,
           email: `${id}@r07-races.invalid`,
+          ...(id === SEEKER
+            ? {
+                emailVerifiedAt: new Date(),
+                phoneNumber: '+12025550174',
+                phoneVerifiedAt: new Date(),
+              }
+            : {}),
           passwordHash: 'x',
           firstName: 'R07',
           lastName: 'Fixture',
@@ -650,6 +666,43 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
       await drain();
       expect(await announcements(ELIGIBLE.user, created.id)).toBe(1);
       expect(await announcements(ELIGIBLE_2.user, created.id)).toBe(1);
+    });
+
+    it('enqueues both customer channels once per published request, bid and booking across worker restarts', async () => {
+      const enqueue = jest.spyOn(mail, 'enqueue');
+      try {
+        const created = await requests.create(SEEKER, body());
+        await drain();
+        const offer = await providerBids.submit(ELIGIBLE.user, bid(created.id));
+        await drain();
+        const accepted = await seekerBids.accept(SEEKER, created.id, offer.bid.id);
+        await drain();
+        await drain();
+
+        const messages = enqueue.mock.calls
+          .map(([intent]) => intent)
+          .filter(
+            ({ userId, vars }) =>
+              userId === SEEKER && 'requestId' in vars && vars.requestId === created.id,
+          );
+        expect(messages).toHaveLength(6);
+        for (const vars of [
+          { event: 'published' },
+          { event: 'bidReceived', bidId: offer.bid.id },
+          { event: 'bidAccepted', bookingId: accepted.booking.id },
+        ]) {
+          for (const channel of ['email', 'whatsapp']) {
+            expect(messages).toContainEqual(
+              expect.objectContaining({
+                channel,
+                vars: { ...vars, requestId: created.id, audience: 'customer' },
+              }),
+            );
+          }
+        }
+      } finally {
+        enqueue.mockRestore();
+      }
     });
 
     it('a request cancelled before delivery is not announced', async () => {

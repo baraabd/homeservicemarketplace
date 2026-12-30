@@ -303,7 +303,7 @@ export function LoginScreen({
   };
 
   return (
-    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : '100svh' }}>
+    <div className="flex flex-col bg-white" style={{ minHeight: embedded ? undefined : 'var(--app-height, 100svh)' }}>
       {/* ── Gradient Hero — driven by the resolved experience theme ── */}
       {!embedded && (
         <div
@@ -334,13 +334,13 @@ export function LoginScreen({
             className={`relative flex flex-col items-center text-center ${experience.id === 'seeker' ? 'text-slate-950' : 'text-white'}`}
           >
             <div
-              className={`w-16 h-16 rounded-2xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
+              className={`w-24 h-24 rounded-3xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
             >
               <img
                 src="/bamrak/mark.svg"
                 className="rounded-xl bg-white p-1"
-                width="50"
-                height="50"
+                width="84"
+                height="84"
                 alt=""
               />
             </div>

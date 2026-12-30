@@ -215,7 +215,9 @@ describe('the picker — finding a service at catalogue scale', () => {
     mock.onGet('/v1/services').reply(200, { items: launchCatalog });
     renderScreen(DRAFT(), 'ar');
     const button = await screen.findByTestId('specialty-choice-category-ac-repair');
-    expect(button).toHaveTextContent('❄️');
+    expect(button.querySelector('span[style]')?.getAttribute('style')).toContain(
+      'background-image',
+    );
     expect(button).toHaveAccessibleName('البرادات والمكيفات');
     expect(button).toHaveAttribute('aria-pressed', 'false');
   });

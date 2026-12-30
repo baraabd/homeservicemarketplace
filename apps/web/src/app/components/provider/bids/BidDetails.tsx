@@ -1,22 +1,9 @@
+import { ServiceArtwork } from '../../home/ServiceArtwork';
 import type { MyBidSummary } from '@homeservicemarketplace/contracts';
-import {
-  Clock3,
-  Hammer,
-  MapPin,
-  PaintRoller,
-  Snowflake,
-  Sparkles,
-  Tag,
-  Wrench,
-  Zap,
-  type LucideIcon,
-} from 'lucide-react';
+import { Clock3, MapPin, Tag } from 'lucide-react';
 
 import { useLang } from '../../../i18n/LanguageContext';
-import {
-  formatRelativeTime,
-  iconForCategorySlug,
-} from '../../../../lib/provider/available-jobs-adapter';
+import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adapter';
 import { formatWorkDuration } from '../../../../lib/format-work-duration';
 import { formatOffer } from '../bookings/booking-copy';
 import { RequestDistance } from '../RequestDistance';
@@ -24,22 +11,12 @@ import { RequestNotes } from '../../ds/RequestNotes';
 import { BidNote } from '../../ds/BidNote';
 import { BID_DISPLAY } from './bid-status';
 
-const serviceIcons = new Map<string, LucideIcon>([
-  ['plumbing', Wrench],
-  ['electrical', Zap],
-  ['cleaning', Sparkles],
-  ['carpentry', Hammer],
-  ['painting', PaintRoller],
-  ['air-conditioning', Snowflake],
-  ['ac-repair', Snowflake],
-]);
-
 export function BidDetails({ bid, title }: { bid: MyBidSummary; title: string }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const { request } = bid;
   const { category } = request;
-  const ServiceIcon = category && serviceIcons.get(category.slug);
+
   const { icon: StatusIcon, tint, [lang]: statusLabel } = BID_DISPLAY[bid.status];
   const offer = formatOffer(bid.amount, bid.currency, bid.amountScale, bid.pricingType, lang);
   const duration = formatWorkDuration(bid.responseTimeMinutes, lang);
@@ -51,11 +28,7 @@ export function BidDetails({ bid, title }: { bid: MyBidSummary; title: string })
           aria-hidden="true"
           className="grid size-11 shrink-0 place-items-center rounded-2xl bg-pv-accent-subtle text-pv-display text-pv-accent"
         >
-          {ServiceIcon ? (
-            <ServiceIcon size={23} strokeWidth={1.9} />
-          ) : (
-            iconForCategorySlug(category?.slug ?? null)
-          )}
+          <ServiceArtwork slug={category?.slug} size={36} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-1.5">

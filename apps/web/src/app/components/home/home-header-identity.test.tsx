@@ -68,7 +68,10 @@ describe('Home header — authenticated identity', () => {
     await waitFor(() => {
       expect(screen.getByTestId('home-header-name').textContent).toBe('Ada Lovelace');
     });
-    expect(screen.getByTestId('home-header-avatar').textContent).toBe('AL');
+    expect(screen.getByTestId('home-header-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
 
     // …and the old hardcoded strings are nowhere to be found.
     expect(screen.queryByText(/Ahmed Al-Khalid/)).toBeNull();
@@ -91,7 +94,10 @@ describe('Home header — authenticated identity', () => {
     await waitFor(() => {
       expect(screen.getByTestId('home-header-name').textContent).toBe('Baraa Abdullatif');
     });
-    expect(screen.getByTestId('home-header-avatar').textContent).toBe('BA');
+    expect(screen.getByTestId('home-header-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
   });
 
   it('while auth is still loading, the header does NOT render a fake logged-in identity', () => {
@@ -133,7 +139,10 @@ describe('Home header — authenticated identity', () => {
 
     await waitFor(() => expect(screen.getByTestId('home-header-name').textContent).toBe('Ada'));
     // Initials fall back to the first two letters of the single name — never "AK".
-    expect(screen.getByTestId('home-header-avatar').textContent).toBe('AD');
+    expect(screen.getByTestId('home-header-avatar').querySelector('img')).toHaveAttribute(
+      'src',
+      '/bamrak/mark.svg',
+    );
     expect(screen.queryByText(/Ahmed Al-Khalid/)).toBeNull();
   });
 });
