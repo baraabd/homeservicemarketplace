@@ -111,6 +111,20 @@ jobs:
           subject-name: ghcr.io/baraabd/bamrak-${{ matrix.service }}
           subject-digest: ${{ fromJSON(needs.publish.outputs.digests)[matrix.service] }}
           push-to-registry: true
+      - name: Verify the signer, runner and source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/baraabd/bamrak-${{ matrix.service }}@${{ fromJSON(needs.publish.outputs.digests)[matrix.service] }}
+        run: |
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bamrak-images.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref refs/heads/develop --deny-self-hosted-runners; then
+              exit 0
+            fi
+          done
+          exit 1
       - if: always()
         run: docker logout ghcr.io
 
