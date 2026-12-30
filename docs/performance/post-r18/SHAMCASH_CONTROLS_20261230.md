@@ -8,7 +8,7 @@ wallet reader. The runtime source, workloads, measurement scripts and budgets st
 | Runtime | Parent | Dependency-only commit | Tree |
 | --- | --- | --- | --- |
 | Baseline | d7de40b6970dd82cd194cac5bff6c08963802060 | 94b2d28f6138ec950383708977e9203a969335f3 | bf5218fae853e06214bbf50a5b6af9563c20b7ae |
-| Repair | a7905412de36881bfbdf14dd0369e633d95a31fc | 671399c4b0c42cdc6a066dd19ff7c1c1c989f8f3 | 5096d37ba60606a95c2aaa244bdcf453ea09f8f6 |
+| Repair | 084bc5fdfb9999189848ca561d67e4df57b134d0 | 3f0ba0ac69cffa6f24c0f78cf9fb35aa88f7c3a6 | 63578f14fd0afa3962743878e856a7b5a6fe9795 |
 
 The baseline keeps the historical application code. The repair control retains the develop
 runtime and is a parent of the candidate. The workflow verifies both Git trees and dependency

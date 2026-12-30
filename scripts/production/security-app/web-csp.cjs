@@ -67,17 +67,7 @@ function buildWebCsp(env) {
     // This exception does NOT enable inline scripts, eval or remote scripts.
     'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
     'font-src': ["'self'", 'data:', 'https://fonts.gstatic.com'],
-    'img-src': [
-      "'self'",
-      'data:',
-      'blob:',
-      api,
-      ...media,
-      'https://tile.openstreetmap.org',
-      'https://a.tile.openstreetmap.org',
-      'https://b.tile.openstreetmap.org',
-      'https://c.tile.openstreetmap.org',
-    ],
+    'img-src': ["'self'", 'data:', 'blob:', api, ...media, 'https://tile.openstreetmap.org'],
     'media-src': ["'self'", 'blob:', api, ...media],
     'connect-src': [
       "'self'",

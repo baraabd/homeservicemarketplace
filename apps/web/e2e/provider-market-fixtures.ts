@@ -91,7 +91,7 @@ export async function installProviderMarketWorkspace(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0c0AAAAASUVORK5CYII=',
     'base64',
   );
-  await page.route('https://*.tile.openstreetmap.org/**', (route) => {
+  await page.route('https://tile.openstreetmap.org/**', (route) => {
     state.tileRequests.push(route.request().url());
     return state.tileFailure
       ? route.abort()

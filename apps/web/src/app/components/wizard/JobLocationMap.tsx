@@ -13,7 +13,7 @@ export default function JobLocationMap({ categorySlug, ...props }: Props) {
       divIcon({
         className: 'job-wizard-pin',
         html: `
-          <div class="relative w-10 h-10 rounded-2xl flex items-center justify-center shadow-xl border-2 border-white" style="background:#f59e0b;">
+          <div class="relative w-10 h-10 rounded-full flex items-center justify-center shadow-md border-[3px] border-white bg-amber-500">
             ${markerArtwork(categorySlug).outerHTML}
           </div>
         `,

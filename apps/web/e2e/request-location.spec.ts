@@ -1,3 +1,4 @@
+import { expectStreetMap } from './street-map';
 import { expect, test, type Page } from '@playwright/test';
 import { seedLanguage, stubApi, expectNoHorizontalPageOverflow } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
@@ -45,7 +46,7 @@ async function openMediaStep(page: Page) {
       '/me/addresses': { items: [] },
     },
   });
-  await page.route('https://*.tile.openstreetmap.org/**', (route) =>
+  await page.route('https://tile.openstreetmap.org/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: TILE }),
   );
   await page.route('https://nominatim.openstreetmap.org/reverse?**', (route) => {
@@ -165,7 +166,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await context.setGeolocation({ latitude: 57.7089, longitude: 11.9746 });
     await openMediaStep(page);
     await completeMediaStep(page);
-    await expect(page.locator('.leaflet-container')).toBeVisible();
+    await expectStreetMap(page.locator('.leaflet-container'));
     await expectCenteredPin(page);
     const zoom = await page.locator('.leaflet-control-zoom').boundingBox();
     const locate = await page.getByTestId('job-wizard-locate-me').boundingBox();

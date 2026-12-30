@@ -32,8 +32,7 @@ import { MapAccessBanner } from './MapAccessBanner';
 import { RequestNotes } from '../../ds/RequestNotes';
 import { PullUpControl } from '../PullUpControl';
 import { X, Star, CheckCircle2, MapPin, Navigation, Send, LocateFixed } from 'lucide-react';
-import { MapContainer, TileLayer } from 'react-leaflet';
-import 'leaflet/dist/leaflet.css';
+import { StreetMap } from '../../ds/StreetMap';
 import { hasMapPoint } from '../../../../lib/provider/job-clusters';
 import { useJobClusterRadius } from '../../../hooks/provider/useJobClusterRadius';
 import { JobClusterRadiusSelect } from '../JobClusterRadiusSelect';
@@ -49,10 +48,6 @@ interface BidFormSubmission {
   workMinutes: number;
   note: string;
 }
-
-const OSM_TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-const OSM_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 // ─── Bidding Modal ────────────────────────────────────────────────────────────
 const WORK_MINUTES = [30, 60, 120, 240, 360, 480] as const;
@@ -1026,7 +1021,9 @@ export function LiveJobsScreen() {
             )}
           </div>
         ) : (
-          <MapContainer
+          <StreetMap
+            tileKey={tileKey}
+            tileEvents={tileEvents}
             center={dynamicCenter}
             zoom={DEFAULT_MAP_ZOOM}
             maxZoom={MAX_JOB_MAP_ZOOM}
@@ -1036,12 +1033,6 @@ export function LiveJobsScreen() {
             style={{ position: 'absolute', inset: 0, zIndex: 0 }}
             aria-label={lang === 'ar' ? 'خريطة الوظائف الحية' : 'Live jobs map'}
           >
-            <TileLayer
-              key={tileKey}
-              attribution={OSM_ATTRIBUTION}
-              url={OSM_TILE_URL}
-              eventHandlers={tileEvents}
-            />
             <JobMapLayer
               jobs={geolocatedReqs}
               center={dynamicCenter}
@@ -1063,7 +1054,7 @@ export function LiveJobsScreen() {
                 setSheetOpen(true);
               }}
             />
-          </MapContainer>
+          </StreetMap>
         )}
 
         {tileFailed && mapControlsVisible && (
