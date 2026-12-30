@@ -1,4 +1,4 @@
-import { lazy, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@homeservicemarketplace/contracts';
@@ -9,10 +9,16 @@ import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
 import { LoginScreen } from '../../components/auth/AuthScreens';
 import { AuthConfigurationGate } from '../../components/auth/AuthConfigurationGate';
 import { useLang } from '../../i18n/LanguageContext';
-import { AsyncBoundary } from '../../AsyncBoundary';
+import { DeferredRequestStep } from '../../components/wizard/DeferredRequestStep';
+import { requestStepLoader } from '../../components/wizard/requestStepLoader';
 import type { GuestWizard } from './draft';
 
-const SignUpFlow = lazy(() => import('../../pages/SignUpFlow'));
+const loadSignUp = requestStepLoader(
+  () => import('../../pages/SignUpFlow'),
+  import.meta.glob<typeof import('../../pages/SignUpFlow')>('../../pages/SignUpFlow.tsx', {
+    query: '?retry',
+  }),
+);
 const experience = AUTH_EXPERIENCES.seeker;
 
 export default function GuestCheckout({
@@ -27,6 +33,7 @@ export default function GuestCheckout({
   const ar = useLang().lang === 'ar';
   const navigate = useNavigate();
   const [signup, setSignup] = useState<{ phone?: string } | null>(null);
+  const backToLogin = () => setSignup(null);
   const verify = async (challengeId: string, code: string) => {
     verification(true);
     let ownerId: string | undefined;
@@ -42,17 +49,19 @@ export default function GuestCheckout({
     <AuthConfigurationGate experience={experience}>
       {(channel, whatsappAvailable, configuration) =>
         signup ? (
-          <AsyncBoundary>
-            <SignUpFlow
-              configuration={configuration}
-              experience={experience}
-              channel={channel}
-              whatsappAvailable={whatsappAvailable}
-              initialPhoneNumber={signup.phone}
-              checkout={{ onBack: () => setSignup(null), onVerify: verify }}
-              returnTo={null}
-            />
-          </AsyncBoundary>
+          <DeferredRequestStep
+            load={loadSignUp}
+            surface={{ kind: 'signup', onBack: backToLogin }}
+            stepProps={{
+              configuration,
+              experience,
+              channel,
+              whatsappAvailable,
+              initialPhoneNumber: signup.phone,
+              checkout: { onBack: backToLogin, onVerify: verify },
+              returnTo: null,
+            }}
+          />
         ) : (
           <section
             className="mt-auto max-h-full overflow-y-auto overscroll-contain rounded-t-3xl bg-white pb-[env(safe-area-inset-bottom)] text-slate-950"
