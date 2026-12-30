@@ -6,11 +6,12 @@
 
 export {};
 
+import { clearRegistrationEvents, lockProviderEnrolment } from '../support/marketplace-outbox';
 import { Test } from '@nestjs/testing';
 import { INestApplication, VersioningType } from '@nestjs/common';
 import request from 'supertest';
 
-import { fixtureEmailDomain } from '../support/db-isolation';
+import { fixtureEmailDomain, type HeldLock } from '../support/db-isolation';
 import { clearAuthRateBudget } from '../support/rate-limit-reset';
 import { makeTestSecret } from '../support/test-secrets';
 import { currentLegalAcceptance } from '../support/legal-acceptance';
@@ -218,6 +219,7 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
     await prisma.providerCategoryApplication.deleteMany({ where: { providerProfileId } });
     await prisma.providerProfileServiceCategory.deleteMany({ where: { providerProfileId } });
     await prisma.providerProfile.deleteMany({ where: { userId } });
+    await clearRegistrationEvents(prisma, userId);
     await prisma.auditEvent.deleteMany({ where: { userId } });
     await prisma.session.deleteMany({ where: { userId } });
     await prisma.verificationToken.deleteMany({ where: { userId } });
@@ -225,7 +227,9 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
     await prisma.user.deleteMany({ where: { id: userId } });
   }
 
+  let locks: HeldLock | undefined;
   beforeAll(async () => {
+    locks = await lockProviderEnrolment();
     for (const [key, value] of Object.entries(ENV)) {
       savedEnv[key] = process.env[key];
       process.env[key] = value;
@@ -273,8 +277,12 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
   });
 
   afterAll(async () => {
-    await cleanupFixtures();
-    await app?.close();
+    try {
+      if (prisma) await cleanupFixtures();
+      await app?.close();
+    } finally {
+      await locks?.release();
+    }
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

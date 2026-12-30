@@ -54,14 +54,14 @@ const states: Record<string, [string, string]> = {
   SYSTEM: ['النظام', 'System'],
 };
 
-function ActivityRow({
+export function ActivityRow({
   item,
   lang,
   openRoom,
 }: {
   item: ProviderActivityRecord;
   lang: ReviewLanguage;
-  openRoom: (id: string) => void;
+  openRoom?: (id: string) => void;
 }) {
   const ar = lang === 'ar';
   const date = (value: string) => formatReviewDate(value, lang, '—');
@@ -99,7 +99,7 @@ function ActivityRow({
             <bdi>{item.rating} / 5</bdi>
           </strong>
         )}
-        {item.kind === 'conversations' && (
+        {item.kind === 'conversations' && openRoom && (
           <button type="button" className="ar-button" onClick={() => openRoom(item.id)}>
             <MessageSquareText size={16} aria-hidden />
             {ar ? 'عرض الرسائل' : 'View messages'} ({item.messageCount.toLocaleString(lang)})

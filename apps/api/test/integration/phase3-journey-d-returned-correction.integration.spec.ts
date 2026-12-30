@@ -5,6 +5,7 @@
 
 export {};
 
+import { clearRegistrationEvents, lockProviderEnrolment } from '../support/marketplace-outbox';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, Reflector } from '@nestjs/core';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@nestjs/common';
 import request from 'supertest';
 
-import { acquireAdvisoryLock, fixturePrefix, type HeldLock } from '../support/db-isolation';
+import { fixturePrefix, type HeldLock } from '../support/db-isolation';
 import { makeTestSecret } from '../support/test-secrets';
 
 // Derived, never written: a literal here is indistinguishable from a real
@@ -154,6 +155,7 @@ d('Phase 3 Journey D — a returned application is correctable (real Postgres)',
     await prisma.providerWorkAccessGrant.deleteMany({ where: { providerProfileId: { in: ids } } });
     await prisma.providerProfile.deleteMany({ where: { userId: { startsWith: P } } });
     await prisma.userRole.deleteMany({ where: { userId: { startsWith: P } } });
+    await clearRegistrationEvents(prisma, { startsWith: P });
     await prisma.user.deleteMany({ where: { id: { startsWith: P } } });
     await prisma.serviceCategory.deleteMany({ where: { id: { in: [LEAF, ROOT] } } });
   }
@@ -201,7 +203,7 @@ d('Phase 3 Journey D — a returned application is correctable (real Postgres)',
   }
 
   beforeAll(async () => {
-    lifecycleLock = await acquireAdvisoryLock('providerLifecycle', 'shared');
+    lifecycleLock = await lockProviderEnrolment();
 
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');

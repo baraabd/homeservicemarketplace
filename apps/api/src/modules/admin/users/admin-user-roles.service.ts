@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { ensureDisputeRole, isDisputeRole } from './dispute-roles';
 import { Injectable } from '@nestjs/common';
 import type {
@@ -112,7 +113,14 @@ export class AdminUserRolesService {
           });
           if (profile?.deletedAt)
             throw new AppError('CONFLICT', 'Provider profile is archived.', 409);
-          if (!profile) await tx.providerProfile.create({ data: providerDraft(user) });
+          if (!profile) {
+            await tx.providerProfile.create({ data: providerDraft(user) });
+            await enqueueMarketplaceEvent(tx, {
+              event: 'registered',
+              userId: targetUserId,
+              registeredAs: 'provider',
+            });
+          }
         }
         await this.users.assignRole(targetUserId, grant.id, tx);
       } else {

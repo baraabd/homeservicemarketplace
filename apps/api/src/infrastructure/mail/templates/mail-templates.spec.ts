@@ -56,6 +56,7 @@ describe('mail templates', () => {
       'auth.password_reset': { token: TOKEN },
       'provider.verification_action_required': {},
       'provider.verification_outcome': { outcome: 'rejected' },
+      'marketplace.activity': { event: 'published', audience: 'customer', requestId: 'req123' },
       'account.payment_status': { status: 'failed' },
     };
     for (const [id, vars] of Object.entries(samples)) {

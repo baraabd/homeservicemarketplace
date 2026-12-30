@@ -86,7 +86,21 @@ export function whatsAppFailureLogFields(error: unknown) {
   };
 }
 
+/** Rendered from a server-owned notification template, never an HTTP body.
+ * Linked devices use text. Approved business templates take body and URL. */
+export interface WhatsAppNotice {
+  text: string;
+  body: string;
+  url: string | null;
+}
+
 export interface WhatsAppAuthTransport {
+  isNoticeConfigured(): boolean;
+  sendNotice(
+    destination: string,
+    notice: WhatsAppNotice,
+    signal: AbortSignal,
+  ): Promise<WhatsAppProviderAcceptance>;
   isConfigured(): boolean;
   sendCode(
     destination: string,

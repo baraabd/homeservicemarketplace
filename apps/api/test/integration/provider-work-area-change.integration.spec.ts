@@ -2,6 +2,7 @@
  * Prisma is loaded only inside the RUN_DB_INTEGRATION gate. The fixture uses
  * real PostgreSQL transactions, live role grants, audit and the outbox.
  */
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { instantMapPlan } from '../support/instant-map-plan';
 import { Test } from '@nestjs/testing';
 import { APP_FILTER, Reflector } from '@nestjs/core';
@@ -285,6 +286,7 @@ d('provider work-area review (real HTTP and PostgreSQL)', () => {
       where: { userId: { startsWith: P } },
       select: { id: true },
     });
+    await clearOfferEvents(prisma, { seekerUserId: { startsWith: P } });
     await prisma.outboxEvent.deleteMany({
       where: {
         OR: [

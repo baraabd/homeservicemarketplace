@@ -5,6 +5,7 @@
 
 export {};
 
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
 
 const shouldRun = process.env.RUN_DB_INTEGRATION === '1';
@@ -70,6 +71,7 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
           },
         })
         .catch(() => undefined);
+      await clearOfferEvents(prisma, { id: { in: requestIds } });
       await prisma.outboxEvent.deleteMany({
         where: {
           aggregateType: 'ServiceRequest',

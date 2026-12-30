@@ -7,6 +7,7 @@ import {
   requestWhatsAppJson,
   WhatsAppDeliveryError,
   type WhatsAppAuthTransport,
+  type WhatsAppNotice,
   type WhatsAppProviderAcceptance,
 } from './whatsapp-auth.transport';
 
@@ -37,10 +38,55 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
     );
   }
 
+  isNoticeConfigured(): boolean {
+    const auth = this.config.get('GREEN_API_AUTH_TEMPLATE_ID');
+    const utility = this.config.get('GREEN_API_NOTIFICATION_TEMPLATE_ID');
+    return this.isConfigured() && (!auth || Boolean(utility && auth !== utility));
+  }
+
+  async sendNotice(destination: string, notice: WhatsAppNotice, signal: AbortSignal) {
+    const templateId = this.config.get('GREEN_API_NOTIFICATION_TEMPLATE_ID');
+    if (!this.isNoticeConfigured() || (templateId && !notice.url))
+      throw new WhatsAppDeliveryError('EAUTH', {
+        provider: 'greenapi',
+        operation: 'configuration',
+        reason: 'not_configured',
+      });
+    return this.send(
+      destination,
+      signal,
+      templateId
+        ? { templateId, params: [notice.body, notice.url!] }
+        : { message: notice.text, linkPreview: false },
+    );
+  }
+
   async sendCode(
     destination: string,
     code: string,
     signal: AbortSignal,
+  ): Promise<WhatsAppProviderAcceptance> {
+    const templateId = this.config.get('GREEN_API_AUTH_TEMPLATE_ID');
+    return this.send(
+      destination,
+      signal,
+      templateId
+        ? { templateId, params: [code] }
+        : {
+            message: [
+              'الخدمات المنزلية | Home Services',
+              `رمز التحقق / Verification code: ${code}`,
+              'لا تشارك هذا الرمز. Do not share this code.',
+            ].join('\n'),
+            linkPreview: false,
+          },
+    );
+  }
+
+  private async send(
+    destination: string,
+    signal: AbortSignal,
+    content: { templateId: string; params: string[] } | { message: string; linkPreview: false },
   ): Promise<WhatsAppProviderAcceptance> {
     // Recheck here before building a URL: never send a token to an arbitrary host,
     // including when a transport is constructed directly outside the Nest module.
@@ -61,22 +107,8 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
     // A later disconnect can still delay delivery; this is no delivery receipt.
     await this.assertAuthorized(endpoint('getStateInstance'), signal);
 
-    const chatId = `${destination.slice(1)}@c.us`;
-    const templateId = this.config.get('GREEN_API_AUTH_TEMPLATE_ID');
-    const operation = templateId ? 'sendTemplate' : 'sendMessage';
-    // WABA instances require a previously approved one-code authentication
-    // template. Ordinary connected instances use the documented text method.
-    const body = templateId
-      ? { chatId, templateId, params: [code] }
-      : {
-          chatId,
-          message: [
-            'الخدمات المنزلية | Home Services',
-            `رمز التحقق / Verification code: ${code}`,
-            'لا تشارك هذا الرمز. Do not share this code.',
-          ].join('\n'),
-          linkPreview: false,
-        };
+    const body = { chatId: `${destination.slice(1)}@c.us`, ...content };
+    const operation = 'templateId' in content ? 'sendTemplate' : 'sendMessage';
     try {
       const result = await requestWhatsAppJson(
         endpoint(operation),

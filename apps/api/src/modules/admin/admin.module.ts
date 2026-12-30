@@ -14,6 +14,8 @@ import { AdminAuditService } from './admin-audit.service';
 // import has to be explicit here.
 import { AuditModule } from '../iam/audit/audit.module';
 import { AdminController } from './admin.controller';
+import { AdminMarketplaceController } from './marketplace/marketplace.controller';
+import { AdminMarketplaceService } from './marketplace/marketplace.service';
 import { AdminRolesController, AdminUsersController } from './users/admin-users.controller';
 import { AdminUserRolesService } from './users/admin-user-roles.service';
 import { AdminUsersService } from './users/admin-users.service';
@@ -103,6 +105,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
   ],
   controllers: [
     AdminController,
+    AdminMarketplaceController,
     AdminProviderReviewController,
     ProviderActivityController,
     AdminPortfolioController,
@@ -146,6 +149,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     ProviderActivityService,
     AdminPortfolioService,
     AdminAuditService,
+    AdminMarketplaceService,
     AdminUsersService,
     AdminUserRolesService,
     AdminVerificationService,

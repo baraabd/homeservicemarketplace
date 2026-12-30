@@ -23,9 +23,11 @@ import { ProviderBidsService } from './provider-bids.service';
 import { cityError } from '../../../shared/geo/work-area-city';
 import { riyadhCity } from '../../../../test/support/provider-city-fixture';
 
+const transaction = { outboxEvent: { createMany: jest.fn() } };
+
 function makeTx(): TransactionRunner {
   return {
-    run: <T>(fn: (tx: undefined) => Promise<T>) => fn(undefined),
+    run: <T>(fn: (tx: typeof transaction) => Promise<T>) => fn(transaction),
   } as unknown as TransactionRunner;
 }
 
@@ -247,7 +249,7 @@ describe('ProviderBidsService.submit', () => {
     });
     expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
       expect.objectContaining({ body: 'A provider bid on your request.' }),
-      undefined,
+      transaction,
     );
   });
 
@@ -265,6 +267,11 @@ describe('ProviderBidsService.submit', () => {
     });
 
     expect(out.bid.id).toBe('bid-new');
+    expect(transaction.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+    expect(transaction.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+      event: 'bidReceived',
+      bidId: 'bid-new',
+    });
     expect(mocks.providers.resolveOperatingCity).not.toHaveBeenCalled();
     expect(mocks.requests.findById).not.toHaveBeenCalled();
     expect(out.bid.amount).toBe(4500);
@@ -278,7 +285,7 @@ describe('ProviderBidsService.submit', () => {
         amountScale: 2,
         pricingType: 'HOURLY',
       }),
-      undefined,
+      transaction,
     );
     expect(mocks.notifications.createForUser).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -287,7 +294,7 @@ describe('ProviderBidsService.submit', () => {
         resourceType: 'BID',
         resourceId: 'bid-new',
       }),
-      undefined,
+      transaction,
     );
     expect(mocks.events.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -295,7 +302,7 @@ describe('ProviderBidsService.submit', () => {
         actorUserId: 'user-provider-1',
         type: 'REQUEST_UPDATED',
       }),
-      undefined,
+      transaction,
     );
   });
 
@@ -314,7 +321,7 @@ describe('ProviderBidsService.submit', () => {
         amountScale: 2,
         pricingType: 'FIXED',
       }),
-      undefined,
+      transaction,
     );
   });
 
@@ -414,7 +421,7 @@ describe('ProviderBidsService.submit', () => {
       currency: 'SAR',
       pricingType: 'HOURLY',
     });
-    expect(mocks.requests.lockForLifecycle).toHaveBeenCalledWith('req-1', undefined);
+    expect(mocks.requests.lockForLifecycle).toHaveBeenCalledWith('req-1', transaction);
     expect(mocks.requests.findAvailableForProvider).toHaveBeenCalled();
     expect((mocks.requests.lockForLifecycle as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (mocks.requests.findAvailableForProvider as jest.Mock).mock.invocationCallOrder[0],
@@ -521,10 +528,15 @@ describe('ProviderBidsService.withdraw', () => {
     expect(out).not.toHaveProperty('seekerUserId');
     expect(out.bid.status).toBe('WITHDRAWN');
     expect(out.bid.request).toMatchObject({ distanceKm: null, estimatedDistanceKm: null });
-    expect(mocks.bids.setStatusIf).toHaveBeenCalledWith('bid-1', 'PENDING', 'WITHDRAWN', undefined);
+    expect(mocks.bids.setStatusIf).toHaveBeenCalledWith(
+      'bid-1',
+      'PENDING',
+      'WITHDRAWN',
+      transaction,
+    );
     expect(mocks.events.create).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'REQUEST_UPDATED' }),
-      undefined,
+      transaction,
     );
   });
 
@@ -736,7 +748,7 @@ describe('ProviderBidsService.list', () => {
     expect(mocks.bids.providerPageSummary).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'pp-1' }),
       [],
-      undefined,
+      transaction,
     );
   });
 
@@ -778,7 +790,7 @@ describe('ProviderBidsService.list', () => {
     expect(mocks.bids.providerPageSummary).not.toHaveBeenCalled();
     expect(mocks.bids.listForProvider).toHaveBeenCalledWith(
       expect.objectContaining({ providerId: 'pp-1', cursor: 'mine' }),
-      undefined,
+      transaction,
     );
   });
 

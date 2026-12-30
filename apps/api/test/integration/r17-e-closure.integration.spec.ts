@@ -1,4 +1,5 @@
 import { hash as hashPassword } from 'argon2';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 
 import { OutboxRepository } from '../../src/infrastructure/outbox/outbox.repository';
@@ -103,6 +104,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     });
     const eventIds = events.map((e) => e.id);
     await db.outboxHandlerRun.deleteMany({ where: { eventId: { in: eventIds } } });
+    await clearOfferEvents(db, { id: ids });
     await db.outboxEvent.deleteMany({ where: { id: { in: eventIds } } });
     await db.notification.deleteMany({ where: notes });
     await db.bookingEvent.deleteMany({ where: { booking: { requestId: ids } } });

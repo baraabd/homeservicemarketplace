@@ -1,3 +1,4 @@
+import { MarketplaceNotificationHandler } from './marketplace/marketplace.handler';
 import { PushController } from './push/push.controller';
 import { PushService } from './push/push.service';
 import { PushTransport } from './push/push-transport';
@@ -30,12 +31,14 @@ import { NotificationsService } from './notifications.service';
     SubscriptionActivatedHandler,
     NotificationsService,
     NotificationCreatedHandler,
+    MarketplaceNotificationHandler,
   ],
   exports: [
     PushService,
     SubscriptionActivatedHandler,
     NotificationsService,
     NotificationCreatedHandler,
+    MarketplaceNotificationHandler,
   ],
 })
 export class NotificationsModule {}

@@ -169,6 +169,7 @@ export async function workspaceFixture(options: { authentication?: boolean } = {
           OR: [
             { aggregateId: { in: [...ids, ...draftIds] } },
             { aggregateType: 'Notification', aggregateId: { in: notificationIds } },
+            { aggregateType: 'User', aggregateId: { in: Object.values(users) } },
             { aggregateType: 'SupportTicket', aggregateId: { in: ticketIds } },
           ],
         },

@@ -1,11 +1,13 @@
 import { z } from 'zod';
+import type { WhatsAppNotice } from '../../auth-channel/whatsapp-auth.transport';
+import { marketplaceVars, renderMarketplace } from './marketplace/definition';
 
 import { appUrl, escapeHtml, singleLine } from './escape';
 import type { MailCategory, MailTemplateId, MailTemplateVars } from './mail-template.types';
 
 // R21 — bilingual transactional templates.
 //
-// Every message carries English first and Arabic second, in one part each for
+// Authentication mail carries English first and Arabic second, in one part each for
 // text and HTML: the platform does not yet store a per-user language, and a
 // security code must be readable whichever language the recipient uses. The
 // HTML marks each block with its own `lang` and `dir`.
@@ -25,6 +27,7 @@ export interface RenderedMail {
   subject: string;
   text: string;
   html: string;
+  notice?: WhatsAppNotice;
 }
 
 interface Block {
@@ -40,7 +43,7 @@ interface TemplateDef<T extends MailTemplateId> {
   render(
     vars: MailTemplateVars[T],
     ctx: MailRenderContext,
-  ): { subject: string; en: Block; ar: Block };
+  ): { subject: string; en: Block; ar: Block } | RenderedMail;
 }
 
 const code = z.string().regex(/^\d{4,8}$/);
@@ -64,6 +67,11 @@ function tokenLink(
 }
 
 const TEMPLATES: { [K in MailTemplateId]: TemplateDef<K> } = {
+  'marketplace.activity': {
+    category: 'NOTIFICATION',
+    schema: marketplaceVars,
+    render: renderMarketplace,
+  },
   'auth.registration_otp': {
     category: 'AUTH',
     schema: z.object({ code, minutes }).strict(),
@@ -337,7 +345,9 @@ export function renderMail<T extends MailTemplateId>(
   ctx: MailRenderContext,
 ): RenderedMail {
   const def = TEMPLATES[id] as TemplateDef<T>;
-  const { subject, en, ar } = def.render(validateTemplateVars(id, vars), ctx);
+  const rendered = def.render(validateTemplateVars(id, vars), ctx);
+  if ('html' in rendered) return rendered;
+  const { subject, en, ar } = rendered;
   return {
     subject: singleLine(subject),
     text: `${textBlock(en)}\n\n----\n\n${textBlock(ar)}\n`,

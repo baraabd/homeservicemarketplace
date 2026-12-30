@@ -1,3 +1,5 @@
+import type { MarketplaceVars } from './marketplace/definition';
+
 // Template ids are DATABASE VALUES (EmailDelivery.template): add new ids, do
 // not rename or repurpose old ones, or queued rows lose their renderer.
 //
@@ -15,6 +17,7 @@ export interface MailTemplateVars {
   'auth.password_reset': { token: string };
   'provider.verification_action_required': Record<string, never>;
   'provider.verification_outcome': { outcome: 'approved' | 'rejected' | 'expired' };
+  'marketplace.activity': MarketplaceVars;
   'account.payment_status': { status: 'succeeded' | 'failed' | 'action_required' };
 }
 

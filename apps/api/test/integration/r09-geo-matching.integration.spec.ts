@@ -6,6 +6,7 @@
 
 export {};
 
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { instantMapPlan } from '../support/instant-map-plan';
 import { acquireAdvisoryLocks, fixturePrefix, type HeldLock } from '../support/db-isolation';
 import { makeTestSecret } from '../support/test-secrets';
@@ -183,6 +184,7 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
         where: { event: { aggregateType: 'ServiceRequest', aggregateId: { in: ids } } },
       })
       .catch(() => undefined);
+    await clearOfferEvents(prisma, { id: { in: ids } });
     await prisma.outboxEvent.deleteMany({
       where: { aggregateType: 'ServiceRequest', aggregateId: { in: ids } },
     });

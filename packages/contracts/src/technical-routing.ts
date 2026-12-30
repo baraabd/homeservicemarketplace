@@ -145,6 +145,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'manual-confirm',
   'manual-payments',
   'manual-preview',
+  'marketplace',
   'marketplace-preview',
   'markets',
   'me',

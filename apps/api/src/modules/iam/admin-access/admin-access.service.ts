@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { lockAuthAccount } from '../../../infrastructure/persistence/iam/auth-account-lock';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
 import { Injectable, Logger } from '@nestjs/common';
@@ -310,6 +311,13 @@ export class AdminAccessService {
         // ONLY the admin role. No provider role, no ProviderProfile — those
         // are a separate axis with their own review.
         await this.users.assignRole(existing.userId, adminRole.id, trx);
+        if (!existing.user.userRoles.some(({ role }) => role.name === ADMIN_ROLE_NAME)) {
+          await enqueueMarketplaceEvent(trx, {
+            event: 'registered',
+            userId: existing.userId,
+            registeredAs: 'admin',
+          });
+        }
         // The role claim lives in the access token, so the grant is not
         // visible to RolesGuard until a new token is minted. Revoking the
         // applicant's sessions in the SAME transaction forces re-authentication

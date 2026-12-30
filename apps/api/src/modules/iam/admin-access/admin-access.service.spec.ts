@@ -14,7 +14,10 @@ import { AdminAccessService } from './admin-access.service';
 // administrator grants it; approval grants ONLY the admin role and revokes the
 // applicant's sessions so the new role is authoritative rather than eventual.
 
-const transaction = { $queryRaw: jest.fn().mockResolvedValue([]) };
+const transaction = {
+  outboxEvent: { createMany: jest.fn() },
+  $queryRaw: jest.fn().mockResolvedValue([]),
+};
 const tx: TransactionRunner = {
   run: <T>(fn: (t: typeof transaction) => Promise<T>) => fn(transaction),
 } as unknown as TransactionRunner;
@@ -247,6 +250,12 @@ describe('AdminAccessService', () => {
       await service.approve('admin-reviewer', 'req-1', {});
 
       expect(users.assignRole).toHaveBeenCalledTimes(1);
+      expect(transaction.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      expect(transaction.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+        event: 'registered',
+        userId: APPLICANT.id,
+        registeredAs: 'admin',
+      });
       expect(users.assignRole).toHaveBeenCalledWith('u-applicant', 'role-admin', transaction);
     });
 
@@ -396,6 +405,7 @@ describe('AdminAccessService', () => {
       const { service, users, sessions } = build({ request: makeRequest() });
       // findById returns the PENDING row on the first read and again on reload.
       await service.reject('admin-reviewer', 'req-1', { decisionNote: 'not this cycle' });
+      expect(transaction.outboxEvent.createMany).not.toHaveBeenCalled();
       expect(users.assignRole).not.toHaveBeenCalled();
       expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
     });

@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { isActiveBooking } from '../../conversations/conversation-lifecycle';
 import { providerNotificationName } from '../public-profile/marketplace-identity';
 import { assertInAppMessage } from '../../../shared/identity/marketplace-contact';
@@ -207,6 +208,8 @@ export class ProviderBidsService {
         },
         tx,
       );
+
+      await enqueueMarketplaceEvent(tx, { event: 'bidReceived', bidId: created.id });
 
       // Project from the same authorized request and profile before commit.
       const origin = await resolveDistanceOrigin(summary, this.providers, tx);
