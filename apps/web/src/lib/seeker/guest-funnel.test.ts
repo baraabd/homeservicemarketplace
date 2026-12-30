@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ESSENTIAL_ONLY, saveChoice } from '../tracking/consent';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { trackGuestStep } from './guest-funnel';
 
 describe('anonymous guest activity', () => {
+  beforeEach(() => saveChoice({ ...ESSENTIAL_ONLY, analytics: true }));
   afterEach(() => {
+    saveChoice(ESSENTIAL_ONLY);
     vi.unstubAllGlobals();
   });
   it('sends only an allow-listed action without credentials or page details', () => {
@@ -24,6 +27,13 @@ describe('anonymous guest activity', () => {
     );
   });
 
+  it('does not send anonymous counts without analytics consent', () => {
+    saveChoice(ESSENTIAL_ONLY);
+    const send = vi.fn();
+    vi.stubGlobal('fetch', send);
+    trackGuestStep('explore');
+    expect(send).not.toHaveBeenCalled();
+  });
   it('respects Do Not Track', () => {
     const send = vi.fn();
     vi.stubGlobal('navigator', { doNotTrack: '1' });

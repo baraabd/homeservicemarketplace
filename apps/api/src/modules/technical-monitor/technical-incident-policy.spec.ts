@@ -32,6 +32,9 @@ describe('technical incident privacy and deferral policy', () => {
     );
   });
   it.each([
+    ['/v1/tracking/resolve/private-campaign', '/v1/tracking/resolve/:id'],
+    ['/v1/admin/tracking/leads/private-account', '/v1/admin/tracking/leads/:id'],
+    ['/r/provider/private-campaign', '/r/provider/:id'],
     ['/v1/guest-funnel', '/v1/guest-funnel'],
     ['/v1/me/account', '/v1/me/account'],
     ['/v1/me/push', '/v1/me/push'],
