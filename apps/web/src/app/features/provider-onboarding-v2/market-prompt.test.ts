@@ -81,6 +81,15 @@ describe('the cases that would otherwise block submission', () => {
     expect(prompt).toEqual({ kind: 'CONFIRM_TIMEZONE', market: ask });
   });
 
+  it('uses the newly saved country even if the cached registry read predates the change', () => {
+    const ask = MARKET({ countryCode: 'CA', timezone: { kind: 'ASK' } });
+    const prompt = marketPrompt(
+      RESPONSE({ markets: [MARKET(), ask] }),
+      DRAFT({ serviceAreaCountryCode: 'CA' }),
+    );
+    expect(prompt).toEqual({ kind: 'CONFIRM_TIMEZONE', market: ask });
+  });
+
   it('stops asking once a timezone has been stored', () => {
     const ask = MARKET({ timezone: { kind: 'ASK' } });
     const prompt = marketPrompt(

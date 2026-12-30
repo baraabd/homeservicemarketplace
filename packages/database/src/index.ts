@@ -79,8 +79,9 @@ export {
 } from './work-access-readiness';
 export type { WorkAccessReadiness, BackfillResult } from './work-access-readiness';
 
-// K02 — reviewed operator path for the Saudi launch market registry.
+// Audited operator paths for initializing market settings.
 export {
+  initBamrakMarkets,
   initSaudiLaunchMarket,
   assertMarketInitAllowed,
   SAUDI_LAUNCH_MARKET_REGISTRY,

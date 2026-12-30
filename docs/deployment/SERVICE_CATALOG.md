@@ -46,6 +46,8 @@ Do not run the general development seed against customer data to obtain this exp
 
 ## Initialize an empty catalog or review the canonical plan
 
+The [Hetzner trial migration](../production-readiness/provider-onboarding-20261230/README.md) opts in to `BAMRAK_SERVICE_CATALOG=if-empty`. The migrator checks under a table lock and skips any catalog with existing rows, including inactive or archived categories. The manual workflow below remains available for other deployments and for reviewing proposed changes.
+
 Use the reviewed commit with its generated Prisma client and built database package. Set `DATABASE_URL` explicitly for the intended migrated database. Preview reads the current catalog and prints the target, bilingual entries and per-row actions.
 
 ```sh

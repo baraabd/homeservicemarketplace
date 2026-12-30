@@ -7,6 +7,7 @@ import {
 import { AppConfigService } from '../../config/app-config.service';
 import { MAIL_TRANSPORT, MailPort } from '../mail/mail.port';
 import { STORAGE_PORT, StoragePort } from '../storage/storage.port';
+import { checkMountedUploadRoots } from '../storage/storage-doctor';
 import { MetricsService } from '../telemetry/metrics.service';
 import {
   runDiagnostics,
@@ -34,6 +35,15 @@ export class DiagnosticsScheduler implements OnApplicationBootstrap, OnModuleDes
   ) {
     const scanner =
       config.get('EVIDENCE_SCANNER_DRIVER') === 'clamav' ? new ClamAvMalwareScanner(config) : null;
+    const media = config.get('LOCAL_STORAGE_DIR');
+    const restricted = config.get('RESTRICTED_STORAGE_DIR');
+    // Inspect explicit deployment mounts only. Local development defaults
+    // are created lazily by the first write.
+    const checkStorage = storage.headBuckets
+      ? (signal: AbortSignal) => storage.headBuckets!(signal)
+      : config.get('STORAGE_DRIVER') === 'local' && media && restricted
+        ? (signal: AbortSignal) => checkMountedUploadRoots({ public: media, restricted }, signal)
+        : null;
     this.probes = [
       {
         dependency: 'smtp',
@@ -42,7 +52,7 @@ export class DiagnosticsScheduler implements OnApplicationBootstrap, OnModuleDes
           await mail.verify?.(signal);
         },
       },
-      storageProbe(storage.headBuckets ? (signal) => storage.headBuckets!(signal) : null),
+      storageProbe(checkStorage),
       scannerProbe(scanner ? (signal) => scanner.ping(signal) : null),
       paymentProbe(null),
     ];

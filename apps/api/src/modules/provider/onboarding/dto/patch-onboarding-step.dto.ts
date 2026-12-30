@@ -14,6 +14,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -61,6 +62,12 @@ function trimToNullable(value: unknown): string | null | undefined {
 function emptyStringToNull(value: unknown): unknown {
   if (typeof value === 'string' && value.trim().length === 0) return null;
   return value;
+}
+
+// Partial writes may omit lists. Clearing one requires [], since @IsOptional
+// would also pass null to handlers expecting an array.
+function listProvided(_dto: unknown, value: unknown): boolean {
+  return value !== undefined;
 }
 
 /** One weekly window. Minutes from local midnight, end exclusive. */
@@ -192,7 +199,7 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
   // Bounded generously here and by an operator-controlled setting in the
   // service. The DTO cap stops an absurd payload being parsed at all; the
   // setting is the policy the operator can actually tune.
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(200)
   @ArrayUnique()
@@ -228,14 +235,14 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
 
   // ── SPECIALTIES ─────────────────────────────────────────────────────────
 
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(50)
   @ArrayUnique()
   @IsString({ each: true })
   primaryGroupIds?: string[];
 
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(100)
   @ArrayUnique()
@@ -259,7 +266,7 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
   @IsDateString()
   professionSince?: string | null;
 
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(50)
   @ArrayUnique()
@@ -274,7 +281,7 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
   // carrying more entries than there are modes is malformed by definition,
   // and duplicates are collapsed server-side rather than rejected, because a
   // client sending the same mode twice is untidy, not hostile.
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(TRANSPORT_MODES.length)
   @IsIn(TRANSPORT_MODES, { each: true })
@@ -282,7 +289,7 @@ export class PatchOnboardingStepDto implements PatchOnboardingStepRequest {
 
   // ── AVAILABILITY ────────────────────────────────────────────────────────
 
-  @IsOptional()
+  @ValidateIf(listProvided)
   @IsArray()
   @ArrayMaxSize(MAX_INTERVALS_PER_PROVIDER)
   @ValidateNested({ each: true })

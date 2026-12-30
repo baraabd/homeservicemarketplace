@@ -5,6 +5,7 @@ import type {
   ProviderWorkAreaCity,
 } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
+import { workAreaCatalogOptions } from './work-area-catalog';
 
 export const workAreaCitiesKey = (countryCode: string | null) =>
   ['provider', 'work-area-cities', countryCode] as const;
@@ -25,19 +26,7 @@ export function useWorkAreaCities(countryCode: string | null) {
       }
       return data;
     },
-    enabled: (query) =>
-      Boolean(countryCode) &&
-      !(
-        query.state.error?.response &&
-        query.state.error.response.status >= 400 &&
-        query.state.error.response.status < 500
-      ),
-    staleTime: 5 * 60_000,
-    retry: (count, error) => (!error.response || error.response.status >= 500) && count < 1,
-    retryOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: (query) =>
-      !query.state.error?.response || query.state.error.response.status >= 500,
+    ...workAreaCatalogOptions(Boolean(countryCode)),
   });
 }
 

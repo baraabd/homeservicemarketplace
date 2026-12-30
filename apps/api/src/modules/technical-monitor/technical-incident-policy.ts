@@ -119,6 +119,8 @@ export function sanitizeServerDiagnosticCode(value: unknown): string | null {
   return typeof value === 'string' &&
     [
       ...Object.values(RECEIPT_SCANNER_DIAGNOSTICS),
+      'MARKET_REGISTRY_MISSING',
+      'NO_POLICY_IN_FORCE',
       'MEDIA_STORAGE_MISCONFIGURED',
       'MEDIA_STORAGE_ACCESS_DENIED',
       'MEDIA_STORAGE_UNAVAILABLE',

@@ -104,6 +104,10 @@ services:
       roles:
         condition: service_completed_successfully
     environment:
+      # Initialize missing reference data only. Existing administrator decisions win.
+      BAMRAK_SERVICE_CATALOG: "if-empty"
+      BAMRAK_ONBOARDING_MARKETS: "SY"
+      BAMRAK_IDENTITY_POLICY: "identity-v1"
       DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt
 
   grants:
@@ -212,6 +216,8 @@ services:
       S3_SECRET_ACCESS_KEY: "${BAMRAK_S3_SECRET:-}"
       S3_FORCE_PATH_STYLE: "true"
       S3_UPLOAD_TRANSPORT: api
+      S3_PUBLIC_BASE_URL: https://api.bamrak.com/v1/media/files
+      S3_PORTFOLIO_PRIVACY_MODE: "${BAMRAK_S3_PRIVACY_MODE:-aws}"
       SMTP_HOST: ${BAMRAK_SMTP_HOST:-mailpit}
       SMTP_PORT: "${BAMRAK_SMTP_PORT:-1025}"
       SMTP_USER: "${BAMRAK_SMTP_USER:-}"

@@ -1,7 +1,8 @@
 import { bucketRef, classifyStorageFault, type StorageNamespace } from './storage-diagnostics';
-import { stat } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { access, constants, stat } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
 import {
+  assertMarkerNamespace,
   LocalStorageRootConfigurationError,
   readLocalRootMarker,
   resolveLocalRoot,
@@ -50,6 +51,25 @@ const LOCAL_ROOTS: Array<{ namespace: StorageNamespace; env: string; dir: string
   { namespace: 'public', env: 'LOCAL_STORAGE_DIR', dir: '.media-uploads' },
   { namespace: 'restricted', env: 'RESTRICTED_STORAGE_DIR', dir: '.restricted-uploads' },
 ];
+
+// Run under the API account. A fresh mounted volume can be writable before
+// its first upload creates a marker. A missing mount or a wrong marker must
+// never look healthy. No file, marker or permission is changed by this check.
+export async function checkMountedUploadRoots(
+  roots: { public: string; restricted: string },
+  signal: AbortSignal,
+) {
+  if (resolve(roots.public) === resolve(roots.restricted)) throw new StorageRootMismatchError();
+  for (const namespace of ['public', 'restricted'] as const) {
+    signal.throwIfAborted();
+    const path = roots[namespace];
+    if (!(await stat(path)).isDirectory())
+      throw new LocalStorageRootConfigurationError('not-a-directory');
+    await access(path, constants.R_OK | constants.W_OK | constants.X_OK);
+    const marker = await readLocalRootMarker(path);
+    if (marker) assertMarkerNamespace(marker, namespace);
+  }
+}
 
 const S3_BUCKETS: Array<{ namespace: StorageNamespace; env: string }> = [
   { namespace: 'public', env: 'S3_BUCKET' },

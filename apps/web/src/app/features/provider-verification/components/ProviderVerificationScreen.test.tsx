@@ -1047,6 +1047,20 @@ describe('starting and submitting', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('distinguishes an unavailable checklist from an upload failure', async () => {
+    stub({});
+    mock.onPost(CASE_URL).reply(503, {
+      error: { code: 'DEPENDENCY_UNAVAILABLE', details: { reason: 'NO_POLICY_IN_FORCE' } },
+    });
+    renderScreen();
+    fireEvent.click(
+      await screen.findByRole('button', { name: STATE_COPY.en.NOT_STARTED.cta as string }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(UI_COPY.en.policyUnavailable);
+    expect(mock.history.post).toHaveLength(1);
+    expect(mock.history.put).toHaveLength(0);
+  });
+
   it('shows a failed submission and retains the uploaded documents', async () => {
     stub({ kase: kase({ documents: [doc()] }) });
     mock.onPost(`${CASE_URL}/submit`).reply(422, { message: 'internal policy details' });

@@ -9,7 +9,11 @@ import { Button } from '../../../components/ds/Button';
 import { Badge } from '../../../components/ui/badge';
 import { LockKeyhole } from 'lucide-react';
 import { EvidenceUploadFeedback } from './EvidenceUploadFeedback';
-import { EVIDENCE_FILES, useEvidenceUpload } from '../useEvidenceUpload';
+import {
+  EVIDENCE_FILES,
+  useEvidenceUpload,
+  verificationPolicyUnavailable,
+} from '../useEvidenceUpload';
 import { Skeleton } from '../../../components/ui/skeleton';
 import { useProviderProfile } from '../../../hooks/provider/useProviderProfile';
 import { isProviderOnboardingV2Enabled } from '../../../../lib/feature-flags';
@@ -139,7 +143,8 @@ export function ProviderVerificationScreen({
     mutationFn: startVerificationCase,
     onMutate: () => setErrorText(null),
     onSuccess: invalidate,
-    onError: () => setErrorText(t.startFailed),
+    onError: (error) =>
+      setErrorText(verificationPolicyUnavailable(error) ? t.policyUnavailable : t.startFailed),
   });
   const submitMut = useMutation({
     mutationFn: submitVerificationCase,
