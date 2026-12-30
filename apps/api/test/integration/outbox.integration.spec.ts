@@ -368,6 +368,21 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       expect(claimed[1].id).toBe(recent.id);
     });
 
+    it('delivers the oldest batch in schedule order even when inserted in reverse', async () => {
+      const now = Date.now();
+      const later = await enqueue('test.a', {}, { availableAt: new Date(now - 5_000) });
+      const availableAt = new Date(now - 10_000);
+      const first = await enqueue('test.a', {}, { availableAt });
+      const second = await enqueue('test.a', {}, { availableAt });
+      const oldest = await enqueue('test.a', {}, { availableAt: new Date(now - 15_000) });
+      const claimed = await repo.claimBatch('w1', 3);
+      expect(claimed.map((row: { id: string }) => row.id)).toEqual([
+        oldest.id,
+        ...[first.id, second.id].sort(),
+      ]);
+      expect(await repo.claimBatch('w2', 3)).toMatchObject([{ id: later.id }]);
+    });
+
     it('collapses a duplicate dedupeKey to one row', async () => {
       const first = await enqueue('test.a', {}, { dedupeKey: 'same' });
       expect(first).not.toBeNull();
