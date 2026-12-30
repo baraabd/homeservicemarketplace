@@ -21,6 +21,25 @@ describe('initial operator command arguments', () => {
     });
   });
 
+  it('rejects adversarial and oversized email selectors without a backtracking pattern', () => {
+    const invalid = [
+      '!@!.' + '!.'.repeat(10_000),
+      'a'.repeat(321),
+      'a'.repeat(65) + '@example.test',
+      'operator@@example.test',
+      'operator@.test',
+      'operator@example.',
+      'operator@exam ple.test',
+    ];
+    for (const selector of invalid) {
+      expect(() => parseInitialOperatorArgs(['--email', selector], approval)).toThrow();
+    }
+    expect(parseInitialOperatorArgs(['--email', 'operator+tag@example.test'], {})).toEqual({
+      email: 'operator+tag@example.test',
+      apply: false,
+    });
+  });
+
   it.each([
     [],
     ['--email', 'not-an-email'],
