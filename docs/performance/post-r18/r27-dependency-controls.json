@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "experiment": "marketplace-delivery-dependency-patches-20261230",
+  "experiment": "request-intake-security-20261230",
   "priorBaseline": "875532dcb1c66e78c68ec0c6d7f013acb50a6702",
   "originalPrBase": "3fcf24b31e3ba61819c4f71d1c1d0c9649065c8f",
   "dependencySha256": {
@@ -34,11 +34,11 @@
   "baseline": {
     "parent": "875532dcb1c66e78c68ec0c6d7f013acb50a6702",
     "tree": "dfa26488cb2f4aaf12da6a2731d9fb3b7d04c3a2",
-    "commit": "d4b49e1fa87a0f82de83fd0d4b724ab420a2aa66"
+    "commit": "d7de40b6970dd82cd194cac5bff6c08963802060"
   },
   "repair": {
     "parent": "3fcf24b31e3ba61819c4f71d1c1d0c9649065c8f",
     "tree": "5e2e0f1434274bc20916883a3a67d3fe379e5646",
-    "commit": "e6da2fb4d97dac27831752a26993fd5494b98422"
+    "commit": "38dbe7f57b4faf5cd08fa0ac916bb0d3a871d0c7"
   }
 }

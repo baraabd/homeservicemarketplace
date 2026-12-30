@@ -19,7 +19,7 @@ export function useRequestDialogFocus(
     const focusable = () =>
       Array.from(
         dialog.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
+          'button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex="0"]',
         ),
       ).filter((item) => item.tabIndex >= 0 && item.getClientRects().length > 0);
     (focusable()[0] ?? dialog).focus();

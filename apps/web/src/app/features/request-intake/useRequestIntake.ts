@@ -571,6 +571,7 @@ export function useRequestIntake({
       questions: item.questions,
       answers: { ...item.answers, ...sharedAnswers(saved.answers) },
       invalid: item.evaluation.invalidAnswerIds,
+      canReview: saved.evaluation.canPublish,
     };
   };
   const review = () =>
