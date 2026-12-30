@@ -117,18 +117,31 @@ function MapViewport({ center, requestId }: { center: [number, number]; requestI
   const [lat, lng] = center;
   const previous = useRef({ lat, lng, requestId });
   useEffect(() => {
-    if (
-      previous.current.lat === lat &&
-      previous.current.lng === lng &&
-      previous.current.requestId === requestId
-    )
-      return;
+    const samePoint = previous.current.lat === lat && previous.current.lng === lng;
+    if (samePoint && previous.current.requestId === requestId) return;
     previous.current = { lat, lng, requestId };
     map.stop();
     const zoom = Math.max(DEFAULT_ZOOM, map.getZoom());
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) map.setView([lat, lng], zoom, { animate: false });
-    else map.flyTo([lat, lng], zoom, { animate: true, duration: 1 });
+    // A repeat fix after a manual pan only needs to restore the viewport.
+    // A flight that skips all intermediate frames can leave the marker offset.
+    if (reduceMotion || samePoint) {
+      map.setView([lat, lng], zoom, { animate: false });
+      return;
+    }
+
+    // GPS may be countries away from the fallback. Animate only the last
+    // screen of travel instead of loading tiles at every intervening zoom.
+    const destination = map.project([lat, lng], zoom);
+    const start = map.project(map.getCenter(), zoom);
+    const distance = start.distanceTo(destination);
+    const size = map.getSize();
+    const span = Math.max(size.x, size.y);
+    if (distance > span && span > 0) {
+      const approach = start.subtract(destination).multiplyBy(span / distance);
+      map.setView(map.unproject(destination.add(approach), zoom), zoom, { animate: false });
+    }
+    map.flyTo([lat, lng], zoom, { animate: true, duration: 1 });
   }, [map, lat, lng, requestId]);
   // MapContainer owns removal and stops animations itself. Calling stop from
   // a child cleanup would access panes already removed by the parent.

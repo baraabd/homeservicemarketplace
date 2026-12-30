@@ -1,12 +1,13 @@
-import { locate, supportsLocation } from '@/runtime/location';
+import { useRequestLocation } from './useRequestLocation';
 import { ServiceArtwork } from '../home/ServiceArtwork';
 import type { CreateServiceRequestRequest } from '@homeservicemarketplace/contracts';
 import type { GuestWizard } from '../../features/guest-request/draft';
 import { authRequestScope } from '../../../lib/auth-session-boundary';
 import { trackGuestStep } from '../../../lib/seeker/guest-funnel';
-import { AsyncBoundary } from '../../AsyncBoundary';
+import { requestStepLoader } from './requestStepLoader';
+import { DeferredRequestStep } from './DeferredRequestStep';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MapPin,
   Calendar,
@@ -30,7 +31,6 @@ import type { DirectRequestTarget } from '../../Root';
 import { useIntakeLang } from '../../features/request-intake/useIntakeLang';
 import { useAddresses } from '../../hooks/seeker/useAddresses';
 import { useCreateServiceRequest } from '../../hooks/seeker/useCreateServiceRequest';
-import { reverseGeocode } from '../../../lib/reverse-geocode';
 import { uploadAll } from '../../../lib/media-api';
 import { MediaUploadError, mediaUploadErrorMessage } from '../../../lib/request-media/upload-error';
 import { formatServiceAddressForDisplay } from '../../../lib/address-display';
@@ -49,12 +49,18 @@ import { JobMediaStep, type RequestAttachment } from './JobMediaStep';
 
 // The map is needed only after the customer reviews the detailed work scope.
 // Keep its renderer and Leaflet out of the initial question step.
-const GuestCheckout = lazy(() => import('../../features/guest-request/GuestCheckout'));
-const JobLocationMap = lazy(() => import('./JobLocationMap'));
+const loadCheckout = requestStepLoader(
+  () => import('../../features/guest-request/GuestCheckout'),
+  import.meta.glob<typeof import('../../features/guest-request/GuestCheckout')>(
+    '../../features/guest-request/GuestCheckout.tsx',
+    { query: '?retry' },
+  ),
+);
+const loadMap = requestStepLoader(
+  () => import('./JobLocationMap'),
+  import.meta.glob<typeof import('./JobLocationMap')>('./JobLocationMap.tsx', { query: '?retry' }),
+);
 
-// ─── Service config ───────────────────────────────────────────────────────────
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 // Comma-split heuristic — same as SavedAddressesPage's. Used when the
 // user typed/edited the address text and we cannot use the saved
 // addressId path.
@@ -83,13 +89,6 @@ function splitFullAddress(full: string): {
     country: single.length >= 2 ? single : `${single}.`,
   };
 }
-
-// ─── Geolocation state machine ────────────────────────────────────────────────
-type GeoState =
-  | { status: 'idle' }
-  | { status: 'pending' }
-  | { status: 'success'; lat: number; lng: number }
-  | { status: 'error'; reason: 'denied' | 'unsupported' | 'failed' };
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 interface JobWizardModalProps {
@@ -190,12 +189,19 @@ export function JobWizardModal({
       setNotes((current) => current || service);
     }
   }, [isOpen, categoryId, service, initialNotes]);
-  // `address` is ALWAYS the full raw string (the geocoder's
-  // formattedAddress or the user's typed text). It is what gets
-  // submitted as line1 and what the geocoded-city retention check reads,
-  // so it stays untouched for DB / provider matching. Only the DISPLAYED
-  // value is compacted at rest (see `addressFocused` below) — Sprint 7.14.
-  const [address, setAddress] = useState(initial?.address ?? '');
+  const addressesQuery = useAddresses(!guest);
+  const defaultAddress = useMemo(() => {
+    if (guest) return null;
+    const list = addressesQuery.data ?? [];
+    return list.find((a) => a.isDefault) ?? list[0] ?? null;
+  }, [addressesQuery.data, guest]);
+  const defaultText = defaultAddress
+    ? [defaultAddress.line1, defaultAddress.city, defaultAddress.country]
+        .filter((part) => part?.trim())
+        .join(', ')
+    : '';
+  const location = useRequestLocation(initial, isOpen, defaultText);
+  const { address, capturedCoords, geocoded } = location;
   const [addressFocused, setAddressFocused] = useState(false);
   const [schedule, setSchedule] = useState<'asap' | 'later'>(initial?.schedule ?? 'asap');
   // Slice 4.1 fix (defect: static "Mar 15, 2026" / "10:00 AM"): the
@@ -204,40 +210,10 @@ export function JobWizardModal({
   // combine them into an ISO string at submit time.
   const [scheduleDate, setScheduleDate] = useState<string>(initial?.scheduleDate ?? ''); // YYYY-MM-DD
   const [scheduleTime, setScheduleTime] = useState<string>(initial?.scheduleTime ?? ''); // HH:MM
-  // Slice 4.1 fix (defect: synthetic "GPS detected" with no real
-  // navigator.geolocation call): real lat/lng is captured only when
-  // the user clicks the "Use my current location" button.
-  const [geo, setGeo] = useState<GeoState>({ status: 'idle' });
-  const [capturedCoords, setCapturedCoords] = useState<{ lat: number; lng: number } | null>(
-    initial?.capturedCoords ?? null,
-  );
-  const [locationCenterRequestId, setLocationCenterRequestId] = useState(0);
-  // Sprint 7.x — clean city/country captured from the geocoder.
-  //
-  // The wizard's address text is a free-form string; without a structured
-  // companion, the only way to derive a city for the manualAddress payload
-  // was the comma-pop heuristic in `splitFullAddress`. That heuristic is
-  // brittle for multi-segment Nominatim/Google display names like
-  // "King Fahd Rd, Sheikh Maqsood, Aleppo, Aleppo Governorate, Syria"
-  // — pop-from-end picks "Aleppo Governorate" as city when the actual
-  // city Google/Nominatim already gave us is "Aleppo". The provider
-  // feed then matches on the wrong key and the request is invisible.
-  //
-  // Fix: persist the geocoder's strict `city` + `country` whenever
-  // reverseGeocode resolves with status === 'ok' AND a non-empty city.
-  // Stays the source of truth for the manualAddress payload as long as
-  // the user keeps the city in the address text. Cleared when the user
-  // edits the text past recognition (see `handleAddressChange`) so a
-  // fully-retyped "Damascus, Syria" doesn't silently keep routing to
-  // the previously-resolved Aleppo.
-  const [geocoded, setGeocoded] = useState<{ city: string; country: string } | null>(
-    initial?.geocoded ?? null,
-  );
   const [uploads, setUploads] = useState<RequestAttachment[]>(initial?.uploads ?? []);
   // R07 — one logical submit keeps one replay key across HTTP retries.
   const createIdempotencyKeyRef = useRef<string | null>(guest?.draft.id ?? null);
   const publicationInFlightRef = useRef(false);
-  const locationGenerationRef = useRef(0);
   const uploadErrorToastRef = useRef<string | number | null>(null);
   const uploadFeedbackActiveRef = useRef(isOpen);
   const dismissUploadErrorToast = useCallback(() => {
@@ -323,7 +299,6 @@ export function JobWizardModal({
     scheduleTime,
     pending,
   ]);
-  const addressesQuery = useAddresses(!guest);
   const createMut = useCreateServiceRequest();
   // Phase 7 — loading covers BOTH stages of the submit flow:
   //   stage 1: presign + parallel PUTs (isUploading)
@@ -332,26 +307,6 @@ export function JobWizardModal({
   // user sees one continuous busy state rather than a flicker
   // between the two requests.
   const isPosting = isPublishing || isUploading || createMut.isPending;
-
-  // Default the address field to the user's saved default (or first
-  // address) on open.
-  const defaultAddress = useMemo(() => {
-    if (guest) return null;
-    const list = addressesQuery.data ?? [];
-    return list.find((a) => a.isDefault) ?? list[0] ?? null;
-  }, [addressesQuery.data, guest]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    if (address.trim().length > 0) return;
-    if (defaultAddress) {
-      const composed = [defaultAddress.line1, defaultAddress.city, defaultAddress.country]
-        .filter((p) => p && p.trim().length > 0)
-        .join(', ');
-      if (composed.length > 0) setAddress(composed);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, defaultAddress]);
 
   const {
     onTouchStart: handleTouchStart,
@@ -364,141 +319,6 @@ export function JobWizardModal({
     threshold: 60,
   });
 
-  // Slice 4.1: real browser geolocation. Triggered by user click on
-  // "Use my current location" — never auto-fires because browsers
-  // reject silent geolocation prompts and we don't want to ask for
-  // permission on modal open.
-  //
-  // Phase 2 Bug 3: after capturing coords we now reverse-geocode them
-  // through the Google Maps Geocoding API and auto-fill the address
-  // input. Reverse-geocoding never throws — `reverseGeocode` returns a
-  // typed result so a missing API key, network failure, or "no match"
-  // simply produces a `partial` outcome (formatted lat/lng) and a
-  // toast asking the user to verify.
-  // Reverse-geocode the captured coords and update the address field.
-  // Shared between the "Use my current location" button (initial
-  // capture) and the marker drag-end (subsequent refinement) so the
-  // address text stays in sync with whatever the pin is pointing at.
-  // Never throws — `reverseGeocode` returns a typed result for every
-  // failure path; the worst case is a formatted lat/lng string and a
-  // toast asking the user to verify.
-  const applyReverseGeocode = async (lat: number, lng: number) => {
-    const generation = locationGenerationRef.current;
-    const result = await reverseGeocode(lat, lng);
-    if (publicationInFlightRef.current || generation !== locationGenerationRef.current) return;
-    setAddress(result.formattedAddress);
-    if (result.status === 'ok' && result.city.trim().length > 0) {
-      // Authoritative city/country from the geocoder. Survives user
-      // edits to the address text (line1 / apt number / building name)
-      // so the provider feed keeps matching on the right key.
-      setGeocoded({ city: result.city, country: result.country });
-      return;
-    }
-    // Partial outcome OR an OK without a city-typed component (rare —
-    // remote points that resolve only to a country). Either way we have
-    // no trustworthy city, so clear any stale value and let
-    // `splitFullAddress` take over at submit.
-    setGeocoded(null);
-    if (result.status !== 'ok') {
-      toast.warning(
-        lang === 'ar'
-          ? 'تعذّر العثور على عنوان مطابق. تم إدخال الإحداثيات — يرجى التحقق منها.'
-          : "Couldn't resolve a street address. Coordinates were filled in — please verify.",
-      );
-    }
-  };
-
-  // Setter passed to the address TextField. The user can freely type
-  // street detail / apartment numbers / building names without losing
-  // the geocoded city — but if they retype the text past recognition
-  // (geocoded city no longer appears in the new value, case-insensitive)
-  // we drop the captured city so the manualAddress payload reverts to
-  // the comma-split heuristic instead of misrouting the request.
-  const handleAddressChange = (next: string) => {
-    if (publicationInFlightRef.current) return;
-    locationGenerationRef.current += 1;
-    setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
-    setAddress(next);
-    if (geocoded && !next.toLowerCase().includes(geocoded.city.toLowerCase())) {
-      setGeocoded(null);
-    }
-  };
-
-  const handleRequestLocation = () => {
-    if (publicationInFlightRef.current) return;
-    const generation = ++locationGenerationRef.current;
-    if (!supportsLocation()) {
-      setGeo({ status: 'error', reason: 'unsupported' });
-      toast.error(
-        lang === 'ar'
-          ? 'متصفحك لا يدعم تحديد الموقع. اكتب العنوان يدوياً.'
-          : 'Your browser does not support geolocation. Type the address manually.',
-      );
-      return;
-    }
-    setGeo({ status: 'pending' });
-    // Job-creation is a write-once flow — we want the seeker's CURRENT
-    // position, not a 60 s-stale fix the UA might have cached from a
-    // different floor / building. enableHighAccuracy: true pulls GPS
-    // (or multi-WiFi triangulation) instead of the coarse cell-tower
-    // fallback. The synchronous `getCurrentPosition` call doesn't
-    // throw, but the defensive try/catch wraps any future change in
-    // the UA's permission gate that could hypothetically synchronously
-    // reject (e.g. Permissions Policy iframe blocks).
-    try {
-      locate(
-        async (pos) => {
-          if (publicationInFlightRef.current || generation !== locationGenerationRef.current)
-            return;
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          setGeo({ status: 'success', lat, lng });
-          setCapturedCoords({ lat, lng });
-          setLocationCenterRequestId((current) => current + 1);
-          await applyReverseGeocode(lat, lng);
-        },
-        (err) => {
-          if (publicationInFlightRef.current || generation !== locationGenerationRef.current)
-            return;
-          // 1 = PERMISSION_DENIED, 2 = POSITION_UNAVAILABLE, 3 = TIMEOUT.
-          // We collapse 2/3 into "failed" because they're indistinguishable
-          // to the user and the recovery path is the same: type the
-          // address. A toast surfaces the error so the user notices
-          // even when the inline `geo` state is off-screen behind the
-          // map preview.
-          if (err.code === 1) setGeo({ status: 'error', reason: 'denied' });
-          else setGeo({ status: 'error', reason: 'failed' });
-          toast.error(
-            lang === 'ar'
-              ? 'تعذّر تحديد موقعك. تحقق من إذن الموقع وحاول مجدداً.'
-              : 'Could not detect location. Please check your permissions.',
-          );
-        },
-        { enableHighAccuracy: true, timeout: 10_000, maximumAge: 0 },
-      );
-    } catch {
-      setGeo({ status: 'error', reason: 'failed' });
-      toast.error(
-        lang === 'ar'
-          ? 'تعذّر تحديد موقعك. تحقق من إذن الموقع وحاول مجدداً.'
-          : 'Could not detect location. Please check your permissions.',
-      );
-    }
-  };
-
-  // When the user drags the map pin to refine its position, capture
-  // the new coords AND re-trigger the reverse-geocode so the address
-  // input stays bi-directionally synced with the map. Without this,
-  // the text input would only auto-update on initial geolocation;
-  // subsequent pin drags would leave a stale street name.
-  const handleMapCoordsChange = (next: { lat: number; lng: number }) => {
-    if (publicationInFlightRef.current) return;
-    locationGenerationRef.current += 1;
-    setGeo({ status: 'success', lat: next.lat, lng: next.lng });
-    setCapturedCoords(next);
-    void applyReverseGeocode(next.lat, next.lng);
-  };
-
   // Aleppo fallback used when the user has not (yet) granted geolocation
   // and no coords have been captured. The map still renders so the
   // operator can drop a pin manually instead of seeing a placeholder.
@@ -508,7 +328,8 @@ export function JobWizardModal({
     // Re-entrancy guard: the submit button already disables in
     // loading state, but a tap during the brief presign→PUT gap
     // could still fire twice without this check.
-    if (publicationInFlightRef.current || isUploading || createMut.isPending) return;
+    if (publicationInFlightRef.current || location.busy || isUploading || createMut.isPending)
+      return;
     dismissUploadErrorToast();
 
     // A generic/search entry must resolve to an explicitly selected active
@@ -560,8 +381,6 @@ export function JobWizardModal({
     }
 
     if (guest && !ownerId) {
-      locationGenerationRef.current += 1;
-      setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
       void guest.flush();
       trackGuestStep('verification');
       setAuthOpen(true);
@@ -570,8 +389,6 @@ export function JobWizardModal({
     const scope = authRequestScope();
     // Freeze the confirmed revision and all mutable publication inputs through uploads and create.
     publicationInFlightRef.current = true;
-    locationGenerationRef.current += 1;
-    setGeo((current) => (current.status === 'pending' ? { status: 'idle' } : current));
     setIsPublishing(true);
 
     let publication = intake.session;
@@ -633,12 +450,8 @@ export function JobWizardModal({
     // authoritative DB row (which already has lat/lng if present).
     // Otherwise the user typed/edited it, so forward manualAddress —
     // attaching the captured lat/lng when geolocation succeeded.
-    const composedDefault = defaultAddress
-      ? [defaultAddress.line1, defaultAddress.city, defaultAddress.country]
-          .filter((p) => p && p.trim().length > 0)
-          .join(', ')
-      : '';
-    const useDefaultId = defaultAddress !== null && composedDefault === trimmedAddress;
+    const useDefaultId =
+      !capturedCoords && defaultAddress !== null && defaultText === trimmedAddress;
     const split = splitFullAddress(trimmedAddress);
     // Prefer the geocoder's strict city/country when we have them.
     // Falls back to the comma-pop heuristic for the all-manual path
@@ -753,18 +566,13 @@ export function JobWizardModal({
   const closeAndReset = () => {
     uploadFeedbackActiveRef.current = false;
     dismissUploadErrorToast();
-    locationGenerationRef.current += 1;
     setStep('details');
     setNotes('');
     setUploads([]);
     setSchedule('asap');
     setScheduleDate('');
     setScheduleTime('');
-    setGeo({ status: 'idle' });
-    setCapturedCoords(null);
-    setLocationCenterRequestId(0);
-    setAddress('');
-    setGeocoded(null);
+    location.reset();
     setPostError(null);
     setChosenCategoryId('');
     createIdempotencyKeyRef.current = null;
@@ -811,10 +619,10 @@ export function JobWizardModal({
   };
 
   const locationLabel = t(
-    geo.status === 'success'
-      ? 'locationCaptured'
-      : geo.status === 'pending'
-        ? 'detectingLocation'
+    location.status === 'pending'
+      ? 'detectingLocation'
+      : capturedCoords
+        ? 'locationCaptured'
         : 'useMyCurrentLocation',
   );
   const checkout = guest && authOpen && !ownerId;
@@ -877,26 +685,25 @@ export function JobWizardModal({
   if (checkout && guest)
     return dialog(
       <div className="flex h-full flex-col justify-end bg-slate-950/50">
-        <AsyncBoundary
-          error={
-            <button type="button" className="bg-white p-5" onClick={dismissAuth}>
-              {lang === 'ar'
-                ? 'تعذّر تحميل التحقق. عد لطلبك'
-                : 'Unable to load verification. Back to request'}
-            </button>
-          }
-        >
-          <GuestCheckout
-            back={dismissAuth}
-            verification={(checking, id) => {
+        <DeferredRequestStep
+          load={loadCheckout}
+          surface={{
+            kind: 'verification',
+            onBack: dismissAuth,
+            saveForReload: guest.saveForReload,
+          }}
+          stepProps={{
+            back: dismissAuth,
+            saveForReload: guest.saveForReload,
+            verification: (checking, id) => {
               if (id) {
                 trackGuestStep('verified');
                 setAuthOpen(false);
               }
               guest.verification(checking, id);
-            }}
-          />
-        </AsyncBoundary>
+            },
+          }}
+        />
       </div>,
     );
   if (pending && guest && ownerId)
@@ -1134,46 +941,39 @@ export function JobWizardModal({
                     if (element) element.inert = isPosting;
                   }}
                 >
-                  <Suspense
-                    fallback={
-                      <div
-                        role="status"
-                        className="flex h-[250px] items-center justify-center rounded-2xl bg-slate-100 text-sm text-slate-600"
-                      >
-                        {t('loading')}
-                      </div>
-                    }
-                  >
-                    <JobLocationMap
-                      categorySlug={activeCategory?.slug ?? null}
-                      lat={capturedCoords?.lat ?? null}
-                      lng={capturedCoords?.lng ?? null}
-                      centerRequestId={locationCenterRequestId}
-                      onCoordsChange={isPosting ? undefined : handleMapCoordsChange}
-                      ariaLabel={t('serviceLocation')}
-                      placeholderLabel={
-                        geo.status === 'success' ? t('locationCaptured') : t('wizardLocationHint')
-                      }
-                      centerFallback={ALEPPO_FALLBACK}
-                      height={250}
-                    />
-                  </Suspense>
+                  <DeferredRequestStep
+                    load={loadMap}
+                    surface={{ kind: 'map' }}
+                    stepProps={{
+                      categorySlug: activeCategory?.slug ?? null,
+                      lat: capturedCoords?.lat ?? null,
+                      lng: capturedCoords?.lng ?? null,
+                      centerRequestId: location.centerRequestId,
+                      onCoordsChange: isPosting ? undefined : location.selectPin,
+                      ariaLabel: t('serviceLocation'),
+                      placeholderLabel: capturedCoords
+                        ? t('locationCaptured')
+                        : t('wizardLocationHint'),
+                      centerFallback: ALEPPO_FALLBACK,
+                      height: 250,
+                    }}
+                  />
                   {/* Leaflet's zoom controls are physically left-aligned even in RTL. */}
                   <button
                     type="button"
-                    onClick={handleRequestLocation}
-                    disabled={isPosting || geo.status === 'pending'}
+                    onClick={location.requestLocation}
+                    disabled={isPosting || location.status === 'pending'}
                     aria-label={locationLabel}
                     aria-describedby="request-location-use"
                     data-testid="job-wizard-locate-me"
                     className="absolute top-3 right-3 z-[1000] min-h-11 max-w-[75%] rounded-2xl bg-white shadow-lg border border-slate-200 flex gap-2 px-3 items-center justify-center motion-safe:active:scale-95 motion-safe:transition disabled:opacity-80"
                   >
-                    {geo.status === 'pending' ? (
+                    {location.status === 'pending' ? (
                       <Loader2 size={16} className="animate-spin text-amber-600" />
                     ) : (
                       <LocateFixed
                         size={16}
-                        className={geo.status === 'success' ? 'text-amber-600' : 'text-slate-600'}
+                        className={capturedCoords ? 'text-amber-600' : 'text-slate-600'}
                       />
                     )}
                     <span role="status" className="text-xs font-semibold text-slate-800">
@@ -1182,15 +982,33 @@ export function JobWizardModal({
                   </button>
                 </div>
 
-                {geo.status === 'error' && (
+                {location.status === 'resolving' && (
+                  <p role="status" className="mt-3 text-sm text-slate-700">
+                    {lang === 'ar'
+                      ? 'جارٍ البحث عن العنوان. يمكنك كتابته الآن.'
+                      : 'Finding the address. You can type it now.'}
+                  </p>
+                )}
+                {location.status === 'manual' && (
                   <p
-                    className="mt-3 px-3 py-2 rounded-xl bg-red-50 border border-red-100 text-red-700"
-                    style={{ fontSize: '12px', fontWeight: 600 }}
                     role="alert"
+                    className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"
                   >
-                    {geo.reason === 'denied'
+                    {lang === 'ar'
+                      ? 'ثبّتنا الدبوس. تعذّر العثور على العنوان، اكتب الشارع والمدينة والبلد.'
+                      : 'Your pin is set. We couldn’t find the address. Enter the street, city and country.'}
+                  </p>
+                )}
+                {(location.status === 'denied' ||
+                  location.status === 'unsupported' ||
+                  location.status === 'failed') && (
+                  <p
+                    role="alert"
+                    className="mt-3 rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
+                  >
+                    {location.status === 'denied'
                       ? t('locationDenied')
-                      : geo.reason === 'unsupported'
+                      : location.status === 'unsupported'
                         ? t('locationUnsupported')
                         : t('locationFailed')}
                   </p>
@@ -1217,7 +1035,7 @@ export function JobWizardModal({
                           }) || address
                         : address
                     }
-                    onChange={handleAddressChange}
+                    onChange={location.changeAddress}
                     onFocus={() => setAddressFocused(true)}
                     onBlur={() => setAddressFocused(false)}
                     leadingIcon={<MapPin size={16} />}
@@ -1398,7 +1216,10 @@ export function JobWizardModal({
                 state={
                   isPosting
                     ? 'loading'
-                    : categoryReady && intake.resolved && (!intake.supported || intake.reviewed)
+                    : !location.busy &&
+                        categoryReady &&
+                        intake.resolved &&
+                        (!intake.supported || intake.reviewed)
                       ? 'default'
                       : 'disabled'
                 }

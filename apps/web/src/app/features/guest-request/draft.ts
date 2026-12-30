@@ -33,6 +33,7 @@ export interface GuestWizard {
   draft: GuestDraft;
   save: (form: DraftForm) => void;
   flush: () => Promise<void>;
+  saveForReload: () => Promise<boolean>;
   rememberAttempt: (payload?: CreateServiceRequestRequest) => Promise<void>;
   discard: () => void;
   verification: (pending: boolean, ownerId?: string) => void;
