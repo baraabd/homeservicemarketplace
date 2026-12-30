@@ -1,0 +1,49 @@
+.seo-steps {
+  display: grid;
+  padding-inline-start: 1.5rem;
+  list-style: decimal;
+  gap: 12px;
+}
+.seo-steps li::marker,
+.seo-total svg {
+  color: var(--tr-accent);
+  font-weight: 700;
+}
+.seo-total {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.seo-total dt {
+  color: var(--ar-muted);
+  font-weight: 650;
+}
+.seo-total dd {
+  font-size: clamp(22px, 2.4vw, 36px);
+  font-weight: 750;
+}
+.seo-ai {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+}
+.seo-ai > div {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--tr-accent);
+}
+.seo-ai dd {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.seo-guide summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 650;
+}
+.seo-guide a {
+  color: var(--tr-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -22,6 +22,11 @@ const optionalProviderSetting = (schema: z.ZodString) =>
 
 const baseEnvSchema = z.object({
   ...pushFields,
+  // Optional Search Console reporting. Validate the complete set on demand so
+  // misconfiguration of this integration cannot disable unrelated endpoints.
+  GSC_SITE_URL: optionalProviderSetting(z.string()),
+  GSC_CLIENT_EMAIL: optionalProviderSetting(z.string()),
+  GSC_PRIVATE_KEY: optionalProviderSetting(z.string()),
   TRACKING_CONTACT_PEPPER: optionalProviderSetting(z.string().min(32)),
   TRACKING_RECOVERY_KEY: optionalProviderSetting(z.string().min(32)),
   TRACKING_MMP_SECRET: optionalProviderSetting(z.string().min(32)),

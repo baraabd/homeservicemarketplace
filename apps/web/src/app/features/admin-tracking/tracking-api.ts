@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import type {
+  SearchConsoleReport,
   TrackingAdminQuery,
   TrackingEventItem,
   TrackingFunnels,
@@ -21,6 +22,7 @@ const endpoint = '/v1/admin/tracking';
 const liveInterval = 15_000;
 export const trackingKey = 'admin-tracking';
 type Reports = {
+  'search-console': SearchConsoleReport;
   overview: TrackingOverview;
   funnels: TrackingFunnels;
   leads: TrackingList<TrackingLead>;
@@ -48,7 +50,7 @@ export function useReport<K extends keyof Reports>(
     gcTime: 0,
     staleTime: 0,
     retry: false,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: path !== 'search-console',
     refetchInterval: (query) => (live && !query.state.error ? liveInterval : false),
     refetchIntervalInBackground: false,
   });

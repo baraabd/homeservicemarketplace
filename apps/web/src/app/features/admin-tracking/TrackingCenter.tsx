@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { lazy, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
@@ -9,12 +10,14 @@ import {
   Pause,
   Radio,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   UsersRound,
 } from 'lucide-react';
 import { useAuth } from '../../../lib/auth-provider';
 import { useLang } from '../../i18n/LanguageContext';
 import { AsyncBoundary } from '../../AsyncBoundary';
+import { AdminSectionNav } from '../../components/admin/AdminSectionNav';
 import { accessDenied, exportEvents, trackingKey, useReport } from './tracking-api';
 import { tabs, useFilters } from './tracking-filters';
 import { useReportText } from './tracking-copy';
@@ -26,19 +29,53 @@ import { Links } from './Links';
 import { Rules } from './Rules';
 import './tracking.css';
 
+const SearchConsole = lazy(() => import('./SearchConsole'));
+
 export default function TrackingCenter() {
+  const [params] = useSearchParams();
   const { user } = useAuth();
   const { t } = useReportText();
   if (!user?.roles.includes('admin'))
     return <p role="alert">{t('Administrator access required.', 'يلزم دور المدير.')}</p>;
+  const seo = params.get('report') === 'seo';
+  const visitParams = new URLSearchParams(params);
+  visitParams.delete('report');
+  const searchParams = new URLSearchParams(visitParams);
+  searchParams.set('report', 'seo');
   return (
     <section
       className="admin-review tr-report tr-stack"
       data-testid="tracking-center"
       key={user.id}
     >
-      <Filters />
-      <Reports />
+      <AdminSectionNav
+        label={t('Analytics source', 'مصدر التحليلات')}
+        activeId={seo ? 'seo' : 'visits'}
+        items={[
+          {
+            id: 'visits',
+            icon: ChartNoAxesColumn,
+            label: t('Site and app visits', 'زيارات الموقع والتطبيق'),
+            to: '/admin/tracking' + (visitParams.size ? '?' + visitParams : ''),
+          },
+          {
+            id: 'seo',
+            icon: Search,
+            label: t('Google Search (SEO)', 'بحث Google (SEO)'),
+            to: '/admin/tracking?' + searchParams,
+          },
+        ]}
+      />
+      {seo ? (
+        <AsyncBoundary>
+          <SearchConsole />
+        </AsyncBoundary>
+      ) : (
+        <>
+          <Filters />
+          <Reports />
+        </>
+      )}
     </section>
   );
 }

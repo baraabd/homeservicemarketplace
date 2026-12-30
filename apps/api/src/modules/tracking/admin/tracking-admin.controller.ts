@@ -4,6 +4,7 @@ import {
   createParamDecorator,
   type ExecutionContext,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -25,6 +26,7 @@ import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { parseInput, uuid } from '../tracking.schema';
+import { SearchConsoleService } from './search-console.service';
 import {
   TRACKING_READ_ACCESS,
   TRACKING_WRITE_ACCESS,
@@ -57,7 +59,15 @@ export class TrackingAdminController {
     private readonly service: TrackingAdminService,
     private readonly reports: TrackingReportsRepository,
     private readonly explorer: TrackingExplorerRepository,
+    private readonly searchConsole: SearchConsoleService,
   ) {}
+
+  @Get('search-console')
+  @Header('Cache-Control', 'private, no-store')
+  async searchReport(@Operator() actor: TrackingOperator) {
+    await this.service.recordRead(actor, 'search-console');
+    return this.searchConsole.report();
+  }
 
   @Get('overview')
   async overview(@Operator() actor: TrackingOperator, @Query() query: unknown) {

@@ -78,6 +78,7 @@ describe('technical incident privacy and deferral policy', () => {
       '/v1/admin/providers/:id/activity/conversations/:id/messages',
     ],
     ['/v1/admin/providers/stats/counts', '/v1/admin/providers/stats/counts'],
+    ['/v1/admin/tracking/search-console', '/v1/admin/tracking/search-console'],
   ])('keeps static operations and redacts identifiers in %s', (route, expected) => {
     expect(sanitizeIncidentRoute(route + '?query=private#hidden')).toBe(expected);
     expect(sanitizeIncidentRoute(expected)).toBe(expected);

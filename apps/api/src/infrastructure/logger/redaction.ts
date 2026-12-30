@@ -57,6 +57,8 @@ const SENSITIVE_KEYS = new Set([
   'xapikey',
   'apikey',
   'privatekey',
+  'gscprivatekey',
+  'gscclientemail',
   'otp',
   'otpcode',
   'mfacode',

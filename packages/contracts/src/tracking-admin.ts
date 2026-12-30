@@ -161,3 +161,40 @@ export interface TrackingSettings extends TrackingRules {
   };
   updatedAt: string;
 }
+
+/** Google Search Console values. CTR is a fraction, position is a weighted average. */
+export interface SearchConsoleMetrics {
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+export interface SearchConsoleRow extends SearchConsoleMetrics {
+  key: string;
+}
+
+export type SearchConsoleReport =
+  | {
+      status:
+        | 'not_configured'
+        | 'invalid_config'
+        | 'access_denied'
+        | 'rate_limited'
+        | 'unavailable';
+    }
+  | {
+      status: 'ready';
+      siteUrl: string;
+      /** Inclusive Pacific calendar dates, plus a UTC retrieval timestamp. */
+      startDate: string;
+      endDate: string;
+      fetchedAt: string;
+      totals: SearchConsoleMetrics | null;
+      /** A subset of totals. Omitted on failure, null when no rows are reported. */
+      aiTotals?: Omit<SearchConsoleMetrics, 'position'> | null;
+      queries: SearchConsoleRow[];
+      brandQueries: SearchConsoleRow[];
+      pages: SearchConsoleRow[];
+      countries: SearchConsoleRow[];
+    };

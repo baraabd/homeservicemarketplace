@@ -134,6 +134,8 @@ describe('scrubLogArgument', () => {
 
   it('classifies keys case- and separator-insensitively', () => {
     expect(classifyKey('B2_APPLICATION_KEY')).toBe('secret');
+    expect(classifyKey('GSC_PRIVATE_KEY')).toBe('secret');
+    expect(classifyKey('GSC_CLIENT_EMAIL')).toBe('secret');
     expect(classifyKey('B2_KEY_ID')).toBe('secret');
     expect(classifyKey('CLAMAV_TLS_DIR')).toBe('secret');
     expect(classifyKey('API_KEY')).toBe('secret');

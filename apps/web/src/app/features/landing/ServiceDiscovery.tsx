@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router';
 import { CatalogPages } from '../../components/CatalogPages';
 import { catalogPage } from '../../components/catalog-page';
+import { homeCopy } from './search-identity';
 import { usePublicPage } from './use-public-page';
 import { useRef, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';
@@ -55,14 +56,12 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
       setParams(next, { replace: true });
     }
   };
-  usePublicPage(
-    (ar ? 'خدمات منزلية | بأمرك' : 'Home services | BAmrak') +
-      (view.page > 1 ? ' · ' + view.page : ''),
-    ar
-      ? 'اختر الخدمة وقارن عروض المهنيين قبل الحجز.'
-      : 'Browse services and compare professional offers before booking.',
-    '/' + pagePath(view.page),
-  );
+  const copy = homeCopy(ar);
+  usePublicPage({
+    title: copy.title + (view.page > 1 ? ' · ' + view.page : ''),
+    description: copy.description,
+    path: '/' + pagePath(view.page),
+  });
   const disabled = loading || blocked;
   const choose = (item: Service) => start(label(item), item.id, text);
   const updateQuery = (value: string) => {
@@ -103,11 +102,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
               </em>
               {ar ? ' وعلى أصولها' : '.'}
             </h1>
-            <p>
-              {ar
-                ? 'صِف ما يحتاجه منزلك، وقارن عروض المهنيين واختر السعر والموعد المناسبين لك.'
-                : 'Tell us what needs fixing. Compare offers from professionals and choose a price and time that work for you.'}
-            </p>
+            <p>{copy.intro}</p>
             <form
               className="bm-search"
               role="search"
