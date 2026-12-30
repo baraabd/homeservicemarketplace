@@ -3,22 +3,80 @@ import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplac
 import { useLang } from '../../i18n/LanguageContext';
 
 import { imageSource, securePaymentUrl } from './payment-method-media';
-import { isCountryMethod, methodName } from './payment-settings';
+import { isCountryMethod, isShamCash, methodName } from './payment-settings';
 import { PaymentInstructions } from './PaymentInstructions';
 import { MethodFields } from './PaymentDestinationFields';
+import { ShamCashWallet, WalletQrGenerator } from './ShamCashWallet';
 
-export function TransferInstructions({
-  config,
-  methodLabel,
-  onValidityChange,
-}: {
+const walletCode = /^[a-f0-9]{32}$/i;
+
+interface TransferProps {
   config: ShamCashConfig;
   methodLabel?: string;
   onValidityChange?: (valid: boolean) => void;
-}) {
+}
+
+function TransferQr({ config, methodLabel, onValidityChange }: TransferProps) {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const [failedUrl, setFailedUrl] = useState<string>();
+  const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading');
+  const shamCash = !isCountryMethod(config) || isShamCash(config);
+  const wallet = shamCash && walletCode.test(config.recipientLabel);
+  const available = imageSource(config.qrImageUrl) && status !== 'failed';
+  const image = available ? (
+    <img
+      className="ap-qr"
+      src={config.qrImageUrl}
+      referrerPolicy="no-referrer"
+      alt={
+        methodLabel
+          ? ar
+            ? `رمز التحويل عبر ${methodLabel}`
+            : `${methodLabel} transfer QR code`
+          : ar
+            ? 'رمز التحويل عبر شام كاش'
+            : 'ShamCash transfer QR code'
+      }
+      onLoad={() => {
+        setStatus('loaded');
+        onValidityChange?.(true);
+      }}
+      onError={() => {
+        setStatus('failed');
+        onValidityChange?.(false);
+      }}
+    />
+  ) : (
+    <p className="ap-notice ap-wait" role="alert">
+      {ar ? 'صورة رمز QR غير متاحة.' : 'QR code image unavailable.'}
+    </p>
+  );
+  if (wallet && available) {
+    return (
+      <ShamCashWallet
+        key={config.recipientLabel}
+        code={config.recipientLabel}
+        ready={status === 'loaded'}
+      >
+        {image}
+      </ShamCashWallet>
+    );
+  }
+  return (
+    <>
+      {image}
+      {!wallet && (
+        <strong>
+          <bdi>{config.recipientLabel}</bdi>
+        </strong>
+      )}
+    </>
+  );
+}
+
+export function TransferInstructions({ config, methodLabel, onValidityChange }: TransferProps) {
+  const { lang } = useLang();
+  const ar = lang === 'ar';
   const instructions = ar
     ? config.instructionsAr || config.instructionsEn
     : config.instructionsEn || config.instructionsAr;
@@ -35,35 +93,12 @@ export function TransferInstructions({
           'ShamCash recipient'
         )}
       </h4>
-      {imageSource(config.qrImageUrl) && failedUrl !== config.qrImageUrl ? (
-        <img
-          className="ap-qr"
-          key={config.qrImageUrl}
-          src={config.qrImageUrl}
-          referrerPolicy="no-referrer"
-          alt={
-            methodLabel
-              ? ar
-                ? `رمز التحويل عبر ${methodLabel}`
-                : `${methodLabel} transfer QR code`
-              : ar
-                ? 'رمز التحويل عبر شام كاش'
-                : 'ShamCash transfer QR code'
-          }
-          onLoad={() => onValidityChange?.(true)}
-          onError={() => {
-            setFailedUrl(config.qrImageUrl);
-            onValidityChange?.(false);
-          }}
-        />
-      ) : (
-        <p className="ap-notice ap-wait">
-          {ar ? 'صورة رمز QR غير متاحة.' : 'QR code image unavailable.'}
-        </p>
-      )}
-      <strong>
-        <bdi>{config.recipientLabel}</bdi>
-      </strong>
+      <TransferQr
+        key={config.qrImageUrl}
+        config={config}
+        methodLabel={methodLabel}
+        onValidityChange={onValidityChange}
+      />
       {instructions && <p className="ap-lines">{instructions}</p>}
       {config.sypPerUsd !== null && (
         <p className="ap-hint">
@@ -88,6 +123,7 @@ export function GatewayFields({
   const ar = lang === 'ar';
   const method = isCountryMethod(config) ? config : null;
   const qr = !method || method.kind === 'QR';
+  const wallet = !method && walletCode.test(config.recipientLabel);
   const [fileError, setFileError] = useState(false);
   const [reading, setReading] = useState(false);
   function chooseFile(file?: File) {
@@ -150,10 +186,41 @@ export function GatewayFields({
             required={config.enabled}
             maxLength={128}
             value={config.recipientLabel}
-            onChange={(e) => patch({ recipientLabel: e.target.value })}
+            onChange={(e) => {
+              const value = e.target.value;
+              const recipientLabel = !method && walletCode.test(value.trim()) ? value.trim() : value;
+              // Never pair an edited wallet with the previous recipient's image.
+              if (!method && (wallet || walletCode.test(recipientLabel))) {
+                onValidityChange(false);
+                setFileError(false);
+                patch({ recipientLabel, qrImageUrl: '' });
+              } else patch({ recipientLabel });
+            }}
           />
         </label>
-        {qr && (
+        {!method && !wallet && (
+          <p className="ap-hint">
+            {ar
+              ? 'ألصق كود المحفظة المكوّن من 32 حرفًا لإنشاء رمز شام كاش.'
+              : 'Paste the 32-character wallet code to generate a ShamCash QR.'}
+          </p>
+        )}
+        {wallet ? (
+          <>
+            {!config.qrImageUrl && (
+              <WalletQrGenerator
+                key={config.recipientLabel}
+                code={config.recipientLabel}
+                onCreate={(qrImageUrl) => patch({ qrImageUrl })}
+              />
+            )}
+            <p className="ap-hint">
+              {ar
+                ? 'يُستخدم كود المحفظة نفسه للمسح والنسخ والمشاركة. تحقّق من المستلم قبل الحفظ.'
+                : 'Scanning, copying and sharing use the same wallet code. Verify it before saving.'}
+            </p>
+          </>
+        ) : qr ? (
           <>
             <label>
               {ar ? 'صورة QR ‏(PNG أو JPEG حتى 48 كيلوبايت)' : 'QR image (PNG or JPEG up to 48 kB)'}
@@ -201,7 +268,7 @@ export function GatewayFields({
               </button>
             )}
           </>
-        )}
+        ) : null}
         {(!method || method.countryCode === 'SY') && (
           <label>
             {ar ? 'ليرات سورية لكل دولار (اختياري)' : 'SYP per USD (optional)'}

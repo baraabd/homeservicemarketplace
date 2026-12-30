@@ -10,7 +10,7 @@ import { isAxiosError } from 'axios';
 import { errorReason, paymentHoldMessage, type Lang } from './display';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import { imageSource } from './payment-method-media';
-import { newMethod, validDestination } from './payment-settings';
+import { isShamCash, newMethod, validDestination } from './payment-settings';
 
 export const rank: Record<AnnualPlanCode, number> = { basic: 0, pro: 1, pro_plus: 2, business: 3 };
 export type Account = ProviderCatalog & { payments: Payments };
@@ -44,10 +44,6 @@ function countryMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
       (!isApplePay(method) || canUseApplePay()) &&
       configured(method),
   );
-}
-
-function isShamCash(method: AnnualPaymentMethod) {
-  return method.id === 'shamcash' && method.countryCode === 'SY' && method.kind === 'QR';
 }
 
 // Only the server can authorize a fallback. Older servers advertised it for

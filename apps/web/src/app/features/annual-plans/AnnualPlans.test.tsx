@@ -198,6 +198,35 @@ describe('Annual plan management', () => {
     await screen.findByText(/Details changed/);
     expect(screen.getByLabelText('Radius in km')).toHaveValue(5);
   });
+  it('offers the current admin wallet only after its QR loads and handles clipboard denial', async () => {
+    const code = 'a1'.repeat(16);
+    mock.onGet(admin).reply(200, {
+      plans,
+      shamCash: { ...shamCash, recipientLabel: code },
+      history: [],
+    });
+    mount(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'ShamCash' }));
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    expect(screen.getByText(code)).toHaveAttribute('dir', 'ltr');
+    const copy = screen.getByRole('button', { name: 'Copy code' });
+    expect(copy).toHaveAttribute('type', 'button');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
+    fireEvent.click(copy);
+    await screen.findByText(/Select the code above/);
+    expect(write).toHaveBeenCalledWith(code);
+    expect(screen.queryByText('Code copied')).toBeNull();
+    fireEvent.error(screen.getByAltText('ShamCash transfer QR code'));
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Recipient name or account number'), {
+      target: { value: 'Other merchant' },
+    });
+    expect(screen.getByLabelText('Or HTTPS URL for the QR image')).toHaveValue('');
+    expect(mock.history.put).toHaveLength(0);
+  });
+
   it('validates QR rendering before publishing a versioned gateway', async () => {
     mock.onPut(admin + '/shamcash').reply(200, { ...shamCash, version: 6 });
     mount(true);
@@ -698,6 +727,30 @@ describe('Provider country payments', () => {
     fireEvent.click(check);
     expect(await screen.findByRole('button', { name: 'Upgrade to Gold' })).toBeDisabled();
     expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('copies and shares only the ShamCash code and clears the actions on method change', async () => {
+    const code = '0123456789abcdef'.repeat(2);
+    offer('SY', [
+      { ...mobile, recipientLabel: code },
+      { ...shamCashMethod, recipientLabel: code },
+    ]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    const link = screen.getByRole('link', { name: 'Share code via WhatsApp' });
+    expect(link).toHaveAttribute('href', 'https://wa.me/?text=' + code);
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await screen.findByText('Code copied');
+    expect(write).toHaveBeenCalledWith(code);
+    expect(mock.history.post).toHaveLength(0);
+    fireEvent.click(screen.getByRole('radio', { name: /Syriatel Cash/ }));
+    fireEvent.load(screen.getByAltText('Syriatel Cash transfer QR code'));
+    expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /WhatsApp/ })).toBeNull();
+    expect(screen.queryByText('Code copied')).toBeNull();
   });
 
   it('preselects the official ShamCash QR even when the catalog lists another method first', async () => {

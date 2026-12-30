@@ -9,7 +9,7 @@ const image =
 const shamCash: ShamCashConfig = {
   enabled: true,
   version: 3,
-  recipientLabel: 'Test account',
+  recipientLabel: '0123456789abcdef'.repeat(2),
   qrImageUrl: 'data:image/png;base64,' + image,
   instructionsAr: 'تحقق من المستلم',
   instructionsEn: 'Verify recipient',
@@ -160,6 +160,38 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   expect(update).toEqual({ plan: { ...silver, annualPriceUsd: 12.5 }, reason: 'تحديث السعر' });
 });
 
+test('Arabic Finance replaces the QR and shares only the new wallet code', async ({ page }) => {
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': financialsSummary,
+      '/admin/annual-plans/payments/count': { count: 0 },
+      '/admin/annual-plans/payments': { proofs: [] },
+      '/admin/annual-plans': { paymentMode: 'SANDBOX', plans, shamCash, methods: [], history: [] },
+    },
+  });
+  await page.goto('/admin/financials');
+  await page.getByRole('button', { name: 'وسائل الدفع', exact: true }).click();
+  await page.getByRole('button', { name: 'تعديل شام كاش' }).click();
+  const wallet = page.getByLabel('اسم أو رقم حساب المستلم');
+  const code = 'abcdef01'.repeat(4);
+  await wallet.fill(code);
+  const generate = page.getByRole('button', { name: 'إنشاء الرمز من كود المحفظة' });
+  const share = page.getByRole('link', { name: 'مشاركة الكود عبر واتساب' });
+  await expect(share).toHaveCount(0);
+  await generate.click();
+  await expect(share).toHaveAttribute('href', 'https://wa.me/?text=' + code);
+  const qr = page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' });
+  await expect(qr).toHaveAttribute('src', /^data:image\/png;base64,/);
+  expect(await qr.getAttribute('src')).not.toBe(shamCash.qrImageUrl);
+  await expectNoHorizontalPageOverflow(page);
+  await wallet.fill('ba'.repeat(16));
+  await expect(qr).toHaveCount(0);
+  await expect(share).toHaveCount(0);
+  await expect(generate).toBeVisible();
+});
+
 test('Arabic comparison distinguishes the current Silver plan in both themes', async ({ page }) => {
   await seedLanguage(page, 'ar');
   await stubApi(page, {
@@ -256,6 +288,12 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   await expect(page.getByText(/استخدم إيصالًا تجريبيًا/)).toBeVisible();
   await expect(page.getByText('مراجعة يدوية للإيصال')).toBeVisible();
   await expect(page.getByRole('img', { name: 'رمز التحويل عبر شام كاش' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'نسخ الكود' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'مشاركة الكود عبر واتساب' })).toHaveAttribute(
+    'href',
+    'https://wa.me/?text=' + shamCash.recipientLabel,
+  );
+  await expectNoHorizontalPageOverflow(page);
   await page.getByLabel('مرجع التحويل').fill(pendingShamCash.transactionRef);
   await page.getByLabel(/صورة الإيصال/).setInputFiles({
     name: 'proof.png',

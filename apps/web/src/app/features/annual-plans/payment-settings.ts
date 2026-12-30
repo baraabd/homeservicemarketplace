@@ -21,6 +21,10 @@ export function isCountryMethod(config: ShamCashConfig): config is AnnualPayment
   return 'kind' in config;
 }
 
+export function isShamCash(method: AnnualPaymentMethod) {
+  return method.id === 'shamcash' && method.countryCode === 'SY' && method.kind === 'QR';
+}
+
 export function methodName(method: ShamCashConfig, lang: Lang) {
   if (!isCountryMethod(method)) return lang === 'ar' ? 'شام كاش' : 'ShamCash';
   return lang === 'ar' ? method.nameAr || method.nameEn : method.nameEn || method.nameAr;
