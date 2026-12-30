@@ -22,6 +22,7 @@ export interface TrackingOperator {
 }
 
 type ReadAction =
+  | 'search-console'
   | 'overview'
   | 'funnels'
   | 'events'

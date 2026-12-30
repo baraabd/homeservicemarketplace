@@ -172,6 +172,7 @@ function RootInner() {
   const isSelect =
     location.pathname === '/' ||
     location.pathname === '/select' ||
+    /^\/(?:cities|about|press|faq|guides)(?:\/|$)/.test(location.pathname) ||
     location.pathname === '/tools' ||
     location.pathname.startsWith('/services/');
   // K02 — public policy pages read on a full-width, readable column.

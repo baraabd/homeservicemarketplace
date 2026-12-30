@@ -1,0 +1,111 @@
+.bm-document {
+  background: #f7faff;
+}
+.bm-document .bm-read {
+  width: min(54rem, 92%);
+  margin-inline: auto;
+}
+.bm-document header {
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.bm-document header .bm-read,
+.bm-document footer,
+.bm-trail,
+.bm-topics,
+.bm-home {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.bm-document header .bm-read {
+  justify-content: space-between;
+  padding-block: 0.85rem;
+}
+.bm-home {
+  font-weight: 900;
+  font-size: 1.55rem;
+  gap: 0.45rem;
+}
+.bm-trail {
+  padding-block: 1.4rem;
+  gap: 0.6rem;
+  font-size: 0.92rem;
+}
+.bm-trail a,
+.bm-document footer a {
+  color: #1854a2;
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
+}
+.bm-trail > * + *::before {
+  content: '/';
+  color: #627492;
+  margin-inline-end: 0.65rem;
+  display: inline-block;
+}
+.bm-lead {
+  padding: clamp(1.3rem, 4vw, 2.4rem);
+  background: linear-gradient(115deg, #112a50, #174680);
+  border-radius: 1.6rem;
+  color: white;
+  margin-bottom: 1.4rem;
+}
+.bm-document .bm-lead h1 {
+  font-size: clamp(1.65rem, 5vw, 2.45rem);
+}
+.bm-document .bm-lead p {
+  color: #edf6ff;
+  font-size: 1.09rem;
+  margin-top: 0.85rem;
+}
+.bm-reading {
+  margin-block: 1.6rem;
+  padding: 0 clamp(1.2rem, 4vw, 2.2rem);
+  background: white;
+  border-radius: 1.4rem;
+  border: 1px solid var(--line);
+}
+.bm-reading section {
+  padding-block: 1.45rem;
+}
+.bm-reading section + section {
+  border-top: 1px solid var(--line);
+}
+.bm-reading section h2 {
+  font-size: 1.18rem;
+  margin-bottom: 0.45rem;
+}
+.bm-reading section h2::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  border-radius: 1rem;
+  width: 0.32rem;
+  height: 1.18rem;
+  background: #ef861a;
+  margin-inline-end: 0.6rem;
+}
+.bm-document .bm-reading p {
+  color: #334963;
+}
+.bm-topics {
+  gap: 0.6rem;
+}
+.bm-topics a {
+  font-weight: 700;
+  color: #11478d;
+  background: #e4efff;
+  border-radius: 0.9rem;
+  padding: 0.65rem 1rem;
+  overflow-wrap: anywhere;
+}
+.bm-topics a:hover {
+  background: #d3e6ff;
+}
+.bm-document footer {
+  margin-top: 2rem;
+  padding-block: 1.6rem;
+  border-top: 1px solid var(--line);
+}

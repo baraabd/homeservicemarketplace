@@ -89,6 +89,8 @@ export class OutboxRepository {
    *  Ordered by availableAt so the oldest due work goes first; `id` breaks
    *  ties deterministically, which keeps the ordering stable when a batch is
    *  enqueued inside one transaction and every row shares a timestamp.
+   *  The first ORDER BY chooses the batch. UPDATE RETURNING can emit those
+   *  rows in any order, so the final SELECT also orders the delivery list.
    *
    *  The CTE is load-bearing, not style. Written the obvious way —
    *  `UPDATE ... WHERE id IN (SELECT ... LIMIT n FOR UPDATE SKIP LOCKED)` —
@@ -109,16 +111,18 @@ export class OutboxRepository {
         ORDER BY c."availableAt" ASC, c."id" ASC
         LIMIT ${limit}
         FOR UPDATE SKIP LOCKED
+      ), updated AS (
+        UPDATE "OutboxEvent" AS e
+        SET "status"    = 'PROCESSING'::"OutboxStatus",
+            "claimedAt" = ${outboxUtcNow},
+            "claimedBy" = ${workerId},
+            "updatedAt" = ${outboxUtcNow}
+        FROM claimed
+        WHERE e."id" = claimed."id"
+          AND e."status" = 'PENDING'::"OutboxStatus"
+        RETURNING e.*
       )
-      UPDATE "OutboxEvent" AS e
-      SET "status"    = 'PROCESSING'::"OutboxStatus",
-          "claimedAt" = ${outboxUtcNow},
-          "claimedBy" = ${workerId},
-          "updatedAt" = ${outboxUtcNow}
-      FROM claimed
-      WHERE e."id" = claimed."id"
-        AND e."status" = 'PENDING'::"OutboxStatus"
-      RETURNING e.*;
+      SELECT * FROM updated ORDER BY "availableAt" ASC, "id" ASC;
     `;
   }
 

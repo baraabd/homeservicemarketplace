@@ -247,6 +247,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'runs',
   'sandbox',
   'scan-settings',
+  'search-console',
   'select',
   'service-area',
   'services',

@@ -432,9 +432,9 @@
     background-position: 200% 0;
   }
 }
+/* Keep the drawer readable against its scrim throughout the transition. */
 @keyframes tr-open {
   from {
-    opacity: 0;
     transform: translateY(12px);
   }
 }

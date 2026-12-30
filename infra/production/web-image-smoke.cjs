@@ -36,6 +36,21 @@ async function main() {
   const html = await index.text();
   assert.equal(index.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(index.headers.get('content-security-policy'), DOCUMENT_HEADER_CSP);
+  // Both entry documents must load the same build. Only the public home
+  // document may include the home canonical and structured data.
+  const home = await fetch(root);
+  assert.equal(home.status, 200);
+  assert.equal(await home.text(), html);
+  assert.match(html, /rel="canonical"/u);
+  assert.match(html, /application\/ld\+json/u);
+  const shell = await fetch(`${root}/app.html`);
+  assert.equal(shell.status, 200);
+  assert.equal(shell.headers.get('cache-control'), 'no-store');
+  assert.equal(shell.headers.get('content-security-policy'), DOCUMENT_HEADER_CSP);
+  const app = await shell.text();
+  assert.doesNotMatch(app, /rel="canonical"|application\/ld\+json/u);
+  const assets = (body) => body.match(/(?:src|href)="\/assets\/[^"]+"/gu);
+  assert.deepEqual(assets(app), assets(html), 'Both documents must reference identical assets');
   const deepLink = await fetch(`${root}/seeker/profile`);
   assert.equal(deepLink.status, 200);
   assert.equal(
@@ -43,7 +58,9 @@ async function main() {
     'no-store',
     'A deep link must not cache the SPA shell',
   );
-  assert.equal(await deepLink.text(), html, 'Client-side deep links must serve the same SPA');
+  assert.equal(deepLink.headers.get('content-security-policy'), DOCUMENT_HEADER_CSP);
+  assert.equal(deepLink.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(await deepLink.text(), app, 'Client-side deep links must serve the same SPA');
   // R18 — hashed bundles: long-lived immutable cache, compression, nosniff.
   const script = html.match(/\/assets\/[^"']+\.js/u);
   assert.ok(script, 'The SPA shell must reference a hashed script bundle');
@@ -76,6 +93,7 @@ async function main() {
   assert.equal(build.stripeSandbox, expectedStripe === 'true');
   assert.equal(fingerprint, process.env.EXPECTED_WEB_CONFIG_FINGERPRINT);
   assert.equal(documentCsp(html), policy, 'The served document must carry the declared CSP');
+  assert.equal(documentCsp(app), policy, 'The app shell must carry the declared CSP');
   assert.equal(
     cspDirectiveHasSource(policy, 'script-src', 'https://js.stripe.com'),
     expectedStripe === 'true',
