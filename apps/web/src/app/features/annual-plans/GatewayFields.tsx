@@ -8,6 +8,7 @@ import { PaymentInstructions } from './PaymentInstructions';
 import { MethodFields } from './PaymentDestinationFields';
 import { ShamCashWallet, WalletQrGenerator } from './ShamCashWallet';
 import { importWalletCode, readWalletCode, walletCode } from './shamcash-wallet';
+import { bamrakWallet } from './shamcash-preset';
 
 interface TransferProps {
   config: ShamCashConfig;
@@ -114,9 +115,11 @@ export function TransferInstructions({ config, methodLabel, onValidityChange }: 
         )}
       </h4>
       <TransferQr
-        key={walletCode.test(config.recipientLabel)
-          ? `${config.recipientLabel}:${config.qrImageUrl}`
-          : config.qrImageUrl}
+        key={
+          walletCode.test(config.recipientLabel)
+            ? `${config.recipientLabel}:${config.qrImageUrl}`
+            : config.qrImageUrl
+        }
         config={config}
         methodLabel={methodLabel}
         onValidityChange={onValidityChange}
@@ -220,6 +223,31 @@ export function GatewayFields({
         )}
         {!method && (
           <>
+            <div className="ap-wallet-preset">
+              <strong>{ar ? 'محفظة بأمرك' : 'BAmrak wallet'}</strong>
+              <bdi dir="ltr">{bamrakWallet.recipientLabel}</bdi>
+              <p className="ap-hint">
+                {ar
+                  ? 'لن يتغيّر حساب الاستلام قبل تأكيد المستلم وحفظ التغييرات.'
+                  : 'The receiving account changes only after you confirm and save.'}
+              </p>
+              <button
+                type="button"
+                className="ap-button ap-primary"
+                disabled={
+                  config.qrImageUrl === bamrakWallet.qrImageUrl &&
+                  config.recipientLabel === bamrakWallet.recipientLabel
+                }
+                onClick={() => {
+                  setFileError(false);
+                  setImportFailed(false);
+                  onValidityChange(false);
+                  patch(bamrakWallet);
+                }}
+              >
+                {ar ? 'معاينة رمز بأمرك' : 'Preview BAmrak QR'}
+              </button>
+            </div>
             <label>
               {ar ? 'استيراد كود المحفظة من صورة' : 'Import wallet code from image'}
               <input

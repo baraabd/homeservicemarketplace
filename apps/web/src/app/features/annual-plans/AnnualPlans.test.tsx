@@ -13,6 +13,7 @@ import { LanguageProvider } from '../../i18n/LanguageContext';
 import { AdminPlanBuilderScreen } from './AdminPlanBuilderScreen';
 import { changedFields } from './audit';
 import * as walletImages from './shamcash-wallet';
+import { bamrakWallet } from './shamcash-preset';
 import { PlanCheckoutShamCashScreen } from './PlanCheckoutShamCashScreen';
 import type { Payments, Proof } from './annual-plans.api';
 
@@ -228,6 +229,44 @@ describe('Annual plan management', () => {
     });
     expect(screen.getByLabelText('Or HTTPS URL for the QR image')).toHaveValue('');
     expect(mock.history.put).toHaveLength(0);
+  });
+
+  it('stages the preset without publishing or enabling transfers until the admin approves', async () => {
+    const currentGateway = { ...shamCash, enabled: false };
+    mock.onGet(admin).reply(200, { plans, shamCash: currentGateway, history: [] });
+    mock.onPut(admin + '/shamcash').reply(200, { ...currentGateway, ...bamrakWallet, version: 6 });
+    vi.spyOn(walletImages, 'readWalletCode').mockResolvedValue(bamrakWallet.recipientLabel);
+    mount(true);
+    await screen.findByRole('button', { name: 'Edit Gold' });
+    fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
+    const preview = screen.getByRole('button', { name: 'Preview BAmrak QR' });
+    const recipient = screen.getByLabelText('Recipient name or account number');
+    expect(recipient).toHaveValue(shamCash.recipientLabel);
+    fireEvent.click(preview);
+    expect(recipient).toHaveValue(bamrakWallet.recipientLabel);
+    const qr = screen.getByAltText('ShamCash transfer QR code');
+    expect(qr).toHaveAttribute('src', bamrakWallet.qrImageUrl);
+    const confirm = screen.getByRole('checkbox', { name: /I verified the recipient/ });
+    expect(confirm).toBeDisabled();
+    fireEvent.load(qr);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Reason for change'), {
+      target: { value: 'Reviewed receiver' },
+    });
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(mock.history.put).toHaveLength(0);
+    fireEvent.click(confirm);
+    expect(mock.history.put).toHaveLength(0);
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await screen.findByText('Changes saved and new version recorded.');
+    expect(mock.history.put).toHaveLength(1);
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      config: { ...currentGateway, ...bamrakWallet },
+      reason: 'Reviewed receiver',
+    });
   });
 
   it('validates QR rendering before publishing a versioned gateway', async () => {

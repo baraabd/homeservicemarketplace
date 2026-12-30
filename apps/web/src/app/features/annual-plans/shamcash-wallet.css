@@ -78,3 +78,16 @@
 .ap-wallet-feedback:not(:empty) {
   padding-top: 0.625rem;
 }
+.ap-wallet-preset {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  border: 1px solid var(--pv-border);
+  background: var(--pv-accent-subtle);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.ap-wallet-preset bdi {
+  font: 600 0.9375rem/1.6 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}

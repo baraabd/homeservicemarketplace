@@ -198,6 +198,30 @@ test('Arabic Finance replaces the QR and shares only the new wallet code', async
   await expect(qr).toHaveCount(0);
   await expect(share).toHaveCount(0);
   await expect(generate).toBeVisible();
+
+  // Exercise the shipped pixels with the real in-browser QR reader, without a live transfer.
+  const updates: ShamCashConfig[] = [];
+  await page.route('**/v1/admin/annual-plans/shamcash', async (route) => {
+    const { config } = route.request().postDataJSON() as { config: ShamCashConfig };
+    updates.push(config);
+    await route.fulfill({ json: { ...config, version: config.version + 1 } });
+  });
+  const receiver = '8c1998911c6f88f31bfc619dc26f246a';
+  await page.getByRole('button', { name: 'معاينة رمز بأمرك' }).click();
+  await expect(wallet).toHaveValue(receiver);
+  await expect(share).toHaveAttribute('href', 'https://wa.me/?text=' + receiver);
+  await expect(qr).toBeVisible();
+  const picture = await qr.getAttribute('src');
+  await page.getByLabel('سبب التعديل').fill('اختبار اعتماد المحفظة');
+  const save = page.getByRole('button', { name: 'حفظ التغييرات' });
+  await expect(save).toBeDisabled();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('checkbox', { name: /تحقّقت من حساب المستلم/ }).check();
+  await expect(save).toBeEnabled();
+  expect(updates).toHaveLength(0);
+  await save.click();
+  await expect(page.getByText('تم حفظ التغييرات وتسجيل الإصدار الجديد.')).toBeVisible();
+  expect(updates).toEqual([{ ...shamCash, recipientLabel: receiver, qrImageUrl: picture }]);
 });
 
 test('Arabic comparison distinguishes the current Silver plan in both themes', async ({ page }) => {
