@@ -16,16 +16,24 @@ set -eu
 service=${BASH_REMATCH[1]}
 echo "$service" >> "$TMPDIR/probes"
 while [[ $1 != --output ]]; do shift; done
+private='{"errors":[{"code":"UNAUTHORIZED","message":"authentication required"}]}'
 if [[ $service == web ]]; then
   case "$FAULT" in
     public) echo '{"token":"public"}' > "$2"; printf 200; exit ;;
+    missing) echo '{"errors":[{"code":"DENIED"}]}' > "$2"; printf 403; exit ;;
+    wrong_status) echo "$private" > "$2"; printf 200; exit ;;
+    wrong_code) echo '{"errors":[{"code":"DENIED"}]}' > "$2"; printf 401; exit ;;
+    wrong_message) echo '{"errors":[{"code":"UNAUTHORIZED","message":"invalid"}]}' > "$2"; printf 401; exit ;;
+    mixed) jq '. + {token:"public"}' <<< "$private" > "$2"; printf 401; exit ;;
+    extra) echo '{"access_token":"public"}' "$private" > "$2"; printf 401; exit ;;
+    malformed) echo '<html>' > "$2"; printf 401; exit ;;
     changed) if [[ -e $TMPDIR/pushed ]]; then echo '{"token":"public"}' > "$2"; printf 200; exit; fi ;;
     unexpected) echo '{"message":"Forbidden"}' > "$2"; printf 403; exit ;;
     timeout) exit 28 ;;
   esac
 fi
-echo '{"errors":[{"code":"DENIED"}]}' > "$2"
-printf 403
+echo "$private" > "$2"
+printf 401
 """
 DOCKER = r"""#!/usr/bin/env bash
 set -eu
@@ -56,7 +64,8 @@ esac
 
 class PublisherTests(unittest.TestCase):
     def test_partial_push_or_mismatched_download_never_emits_release(self):
-        before_push = ("public", "unexpected", "timeout")
+        before_push = ("public", "missing", "wrong_status", "wrong_code", "wrong_message",
+                       "mixed", "extra", "malformed", "unexpected", "timeout")
         for fault in ("none", "bamrak-backup", "readback", "changed", *before_push):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)

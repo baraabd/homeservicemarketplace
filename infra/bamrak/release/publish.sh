@@ -11,17 +11,19 @@ trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 unset REGISTRY_TOKEN
 services=(api migrate tlsinit backup web)
-# GHCR creates new packages privately. Never write into a pre-existing public
-# package or promote a release that an anonymous Docker client can pull.
+# Only publish into pre-provisioned private packages. GHCR can return
+# 403 DENIED for a missing name, which gives no assurance on first push.
 require_private() {
   local service status response="$DOCKER_CONFIG/anonymous.json"
   for service in "${services[@]}"; do
     status=$(curl -q --silent --show-error --max-time 15 --retry 2 \
       --output "$response" --write-out '%{http_code}' \
       "https://ghcr.io/token?service=ghcr.io&scope=repository:baraabd/bamrak-$service:pull")
-    if [[ $status != 403 ]] || ! jq -e '
-      (has("token") or has("access_token") | not) and
-      (.errors | type == "array" and length > 0 and all(.[]; .code == "DENIED"))
+    if [[ $status != 401 ]] || ! jq -es '
+      length == 1 and (.[0] |
+        keys == ["errors"] and
+        (.errors | type == "array" and length == 1 and
+          .[0].code == "UNAUTHORIZED" and .[0].message == "authentication required"))
     ' "$response" >/dev/null; then
       echo "Cannot confirm anonymous pull is denied for bamrak-$service. Stopping." >&2
       exit 1
