@@ -300,6 +300,7 @@ test('read-only and statement-timeout settings precede every parameterized read'
     assert.doesNotMatch(query.sql, /\b(?:INSERT|UPDATE|DELETE|TRUNCATE|CREATE|DROP)\b/iu);
   }
   assert.match(queries[0].sql, /LIMIT 1/u);
+  assert.match(queries[0].sql, /"lockedUntil" > \(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'\)/u);
   assert.match(queries[1].sql, /INTERVAL '24 hours'/u);
   assert.match(queries[1].sql, /LIMIT 10/u);
 });
