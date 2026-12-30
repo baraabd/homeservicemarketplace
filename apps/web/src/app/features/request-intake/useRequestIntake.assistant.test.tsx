@@ -113,13 +113,11 @@ async function started() {
 }
 async function startPanel() {
   render(<Harness />, { wrapper: Wrapper });
-  fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-    target: { value: 'install' },
-  });
+  fireEvent.click(await screen.findByRole('radio', { name: 'New installation' }));
   const start = screen.getByRole('button', { name: 'Start guided questions' });
   await waitFor(() => expect(start).not.toBeDisabled());
   fireEvent.click(start);
-  await screen.findByTestId('intake-work-items');
+  await screen.findByTestId('intake-questions');
 }
 
 describe('Automatic assistant and revision handling', () => {

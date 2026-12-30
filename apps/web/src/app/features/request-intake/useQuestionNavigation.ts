@@ -201,8 +201,15 @@ export function useQuestionNavigation(
   const advance = async (automatic = false) => {
     if (!currentQuestion || showAll) return;
     const ticket = ++version.current;
-    const projection = await intake.flushForNavigation();
-    if (!projection || ticket !== version.current) return;
+    // Start saving immediately. Leave the selected card visible briefly, without
+    // adding a second wait on slow connections or moving after a newer action.
+    const giveFeedback =
+      automatic && hasNext && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const [projection] = await Promise.all([
+      intake.flushForNavigation(),
+      giveFeedback ? new Promise<void>((resolve) => window.setTimeout(resolve, 200)) : undefined,
+    ]);
+    if (!projection || ticket !== version.current || (automatic && projection.canReview)) return;
     const { id } = currentQuestion;
     const updated = visibleQuestions(projection.questions, isFirstItem);
     const source = updated.find((q) => q.id === id);

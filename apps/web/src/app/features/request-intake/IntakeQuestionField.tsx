@@ -1,10 +1,10 @@
 import { useRef } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Minus, Plus } from 'lucide-react';
 import type { IntakeAnswerValue, IntakeQuestion } from '@homeservicemarketplace/contracts';
 import { useIntakeLang } from './useIntakeLang';
 
 const control =
-  'min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
+  'min-h-12 min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-700 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
 
 export function IntakeQuestionField({
   question,
@@ -30,6 +30,7 @@ export function IntakeQuestionField({
   const errorId = `intake-${question.id}-error`;
   const options = question.options ?? [];
   const knownOptions = options.filter((option) => option.value !== 'unknown');
+  const stacked = direction && knownOptions.length <= 4;
   const unknown = value === 'unknown';
   const multiple = question.kind === 'multi_choice';
   const hintId = `intake-${question.id}-hint`;
@@ -51,6 +52,11 @@ export function IntakeQuestionField({
         );
     onChange([...next, option.value]);
   };
+  const count = typeof value === 'number' ? value : null;
+  const stepper = direction && question.kind === 'number' && question.integer;
+  const min = question.min ?? 1;
+  const stepButton =
+    'grid size-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-800 disabled:bg-slate-100 disabled:text-slate-400 dark:bg-amber-950 dark:text-amber-200 dark:disabled:bg-slate-800';
   const textValue = typeof value === 'string' && !unknown ? value : '';
   const describedBy =
     [
@@ -63,15 +69,15 @@ export function IntakeQuestionField({
   return (
     <fieldset
       disabled={disabled}
-      className={`min-w-0 space-y-2 ${direction ? 'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200' : ''} ${direction === 'back' ? 'motion-safe:slide-in-from-start-4' : direction === 'forward' ? 'motion-safe:slide-in-from-end-4' : ''}`}
+      className={`min-w-0 space-y-3 ${direction ? 'motion-safe:animate-in motion-safe:fade-in motion-safe:duration-[420ms] motion-safe:ease-out' : ''} ${direction === 'back' ? 'motion-safe:slide-in-from-top-6' : direction === 'forward' ? 'motion-safe:slide-in-from-bottom-10' : ''}`}
       data-question-id={question.id}
     >
       <legend
         id={`intake-${question.id}-label`}
-        className="mb-2 text-lg font-bold leading-relaxed text-slate-900 dark:text-slate-100"
+        className={`mb-3 max-w-full font-bold leading-relaxed text-slate-950 dark:text-slate-100 ${direction ? 'text-[1.375rem]' : 'text-lg'}`}
       >
         {question.label[lang]}
-        <span className="ms-2 text-xs font-normal text-slate-600 dark:text-slate-300">
+        <span className="ms-2 inline-block rounded-md bg-slate-100 px-2 py-0.5 align-middle text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
           {t(question.required ? 'intakeRequired' : 'wizardOptional')}
         </span>
       </legend>
@@ -105,13 +111,15 @@ export function IntakeQuestionField({
         </div>
       )}
       {(question.kind === 'single_choice' || question.kind === 'multi_choice') && (
-        <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
+        <div
+          className={`grid min-w-0 gap-2.5 ${stacked ? 'grid-cols-1' : 'grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]'}`}
+        >
           {knownOptions.map((option) => {
             const checked = multiple ? selected.includes(option.value) : value === option.value;
             return (
               <label
                 key={option.value}
-                className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-sm font-medium leading-5 motion-safe:transition-colors ${checked ? 'border-amber-700 bg-amber-50 text-amber-950 ring-1 ring-inset ring-amber-700 dark:bg-amber-950 dark:text-amber-100' : 'border-slate-300 bg-white text-slate-800 hover:border-amber-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber-700`}
+                className={`flex min-h-12 cursor-pointer items-center gap-2.5 rounded-2xl border px-3 py-3 font-medium leading-relaxed motion-safe:transition-colors ${stacked ? 'text-base' : 'text-sm'} ${checked ? 'border-amber-700 bg-amber-50 text-amber-950 ring-1 ring-inset ring-amber-700 dark:bg-amber-950 dark:text-amber-100' : 'border-slate-300 bg-white text-slate-800 hover:border-amber-600 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100'} has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-amber-700`}
               >
                 <input
                   type={multiple ? 'checkbox' : 'radio'}
@@ -140,7 +148,7 @@ export function IntakeQuestionField({
                   }}
                   onChange={() => toggleOption(option)}
                 />
-                <span className="min-w-0 break-words">{option.label[lang]}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{option.label[lang]}</span>
               </label>
             );
           })}
@@ -159,24 +167,46 @@ export function IntakeQuestionField({
         />
       )}
       {question.kind === 'number' && (
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {stepper && (
+            <button
+              type="button"
+              className={stepButton}
+              disabled={count === null || count <= min}
+              aria-label={t('intakeDecrease')}
+              onClick={() => count !== null && onChange(Math.max(min, count - 1))}
+            >
+              <Minus size={20} aria-hidden />
+            </button>
+          )}
           <input
-            className={control}
+            className={`${control} ${stepper ? 'text-center font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none' : ''}`}
             type="number"
-            inputMode="decimal"
+            inputMode={question.integer ? 'numeric' : 'decimal'}
             step={question.integer ? 1 : 'any'}
             aria-label={question.label[lang]}
             aria-describedby={describedBy}
             aria-invalid={invalid || undefined}
             min={question.min}
             max={question.max}
-            value={typeof value === 'number' ? value : ''}
+            value={count ?? ''}
             onChange={(event) =>
               onChange(event.target.value === '' ? null : Number(event.target.value))
             }
           />
+          {stepper && (
+            <button
+              type="button"
+              className={stepButton}
+              disabled={count !== null && question.max !== undefined && count >= question.max}
+              aria-label={t('intakeIncrease')}
+              onClick={() => onChange(count === null ? min : Math.max(min, count + 1))}
+            >
+              <Plus size={20} aria-hidden />
+            </button>
+          )}
           {question.unit && (
-            <span className="shrink-0 text-sm text-slate-600 dark:text-slate-300">
+            <span className="max-w-[35%] shrink-0 text-sm text-slate-600 dark:text-slate-300">
               {question.unit[lang]}
             </span>
           )}

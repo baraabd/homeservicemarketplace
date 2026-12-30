@@ -11,7 +11,11 @@ import {
   intakeTestView,
 } from '../src/app/features/request-intake/testFixtures';
 import { expectNoHorizontalPageOverflow, htmlLangDir, seedLanguage, stubApi } from './fixtures';
-import { completeIntakeQuestions } from './request-intake-helpers';
+import {
+  chooseWorkType,
+  completeIntakeQuestions,
+  openIntakeSection,
+} from './request-intake-helpers';
 import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 
 // Sprint 9B.18 — V2 Task 2 in a real browser.
@@ -375,7 +379,8 @@ test.describe('task 2 — the picker at catalogue scale', () => {
     expect(labels).toEqual(launchCatalog.filter((item) => item.isLeaf).map((item) => item.labelAr));
     await pages.getByRole('button', { name: 'صفحة 1' }).click();
     await grid.getByRole('button', { name: 'البرادات والمكيفات', exact: true }).click();
-    await page.getByLabel('ما العمل المطلوب؟', { exact: true }).selectOption('repair');
+    await chooseWorkType(page, 'repair');
+    await openIntakeSection(page, 'intake-notes');
     await page.locator('#intake-description').fill(description);
     const confirmed = await completeIntakeQuestions(page, 'ar');
     expect(confirmed).toMatchObject({

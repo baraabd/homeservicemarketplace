@@ -277,9 +277,7 @@ describe('JobWizardModal — structured publication', () => {
         }),
     );
     renderWizard({ onClose });
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const start = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
@@ -320,7 +318,7 @@ describe('JobWizardModal — structured publication', () => {
     expect(screen.getByTestId('job-wizard-locate-me')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     fireEvent.click(back);
-    expect(screen.queryByLabelText('What would you like done?')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'Repair a fault' })).toBeNull();
     expect(mock.history.patch).toHaveLength(0);
     const payload = JSON.parse(
       mock.history.post.find((item) => item.url === '/v1/me/requests')!.data as string,
@@ -360,9 +358,7 @@ describe('JobWizardModal — structured publication', () => {
     mock.onPatch(`${intakeRoot}/intake-owned`).reply(403, { error: { code: 'FORBIDDEN' } });
     mock.onGet('/v1/me/addresses').reply(200, { items: [] });
     renderWizard({ onClose });
-    fireEvent.change(await screen.findByLabelText('What would you like done?'), {
-      target: { value: 'repair' },
-    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'Repair a fault' }));
     const start = screen.getByRole('button', { name: 'Start guided questions' });
     await waitFor(() => expect(start).not.toBeDisabled());
     fireEvent.click(start);
