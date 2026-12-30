@@ -1,0 +1,176 @@
+name: Bamrak images
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/bamrak-images.yml'
+      - 'infra/bamrak/**'
+      - 'compose.hetzner-*.yaml'
+      - 'apps/*/Dockerfile'
+      - '.dockerignore'
+  workflow_run:
+    workflows: [CI]
+    branches: [develop]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# PRs can exercise the exact build, but cannot publish or cancel a release.
+# Never use a PR head, untrusted artifact or pull_request_target in a writer.
+jobs:
+  preview:
+    name: Test five images without publishing
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: >-
+          python3 -m pip install --no-deps --only-binary=:all: --require-hashes -r infra/bamrak/release/requirements.txt
+      - run: bash infra/bamrak/release/build.sh "$GITHUB_SHA"
+
+  publish:
+    name: Verify develop and publish tested images
+    if: >-
+      github.repository == 'baraabd/homeservicemarketplace' &&
+      github.ref == 'refs/heads/develop' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_branch == 'develop' &&
+         github.event.workflow_run.head_sha == github.sha &&
+         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    concurrency:
+      group: bamrak-publish-develop
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+      packages: write
+    outputs:
+      digests: ${{ steps.registry.outputs.digests }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - name: Require current CI, CodeQL and repository release evidence
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/cd-evidence.mjs --branch develop --sha "$GITHUB_SHA" --wait-seconds 1800
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: >-
+          python3 -m pip install --no-deps --only-binary=:all: --require-hashes -r infra/bamrak/release/requirements.txt
+      - name: Build once and test the actual candidates
+        run: bash infra/bamrak/release/build.sh "$GITHUB_SHA"
+      - name: Push to GHCR and read back by digest
+        id: registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash infra/bamrak/release/publish.sh
+
+  attest:
+    name: Attest the published digest
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    strategy:
+      matrix:
+        service: [api, migrate, web, tlsinit, backup]
+    steps:
+      - name: Authenticate to GHCR
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-name: ghcr.io/baraabd/bamrak-${{ matrix.service }}
+          subject-digest: ${{ fromJSON(needs.publish.outputs.digests)[matrix.service] }}
+          push-to-registry: true
+      - name: Verify the signer, runner and source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/baraabd/bamrak-${{ matrix.service }}@${{ fromJSON(needs.publish.outputs.digests)[matrix.service] }}
+        run: |
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            if gh attestation verify "oci://$IMAGE" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/bamrak-images.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref refs/heads/develop --deny-self-hosted-runners; then
+              exit 0
+            fi
+          done
+          exit 1
+      - if: always()
+        run: docker logout ghcr.io
+
+  release:
+    name: Prepare the pull-only Coolify release
+    needs: [publish, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: bamrak-release-develop
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: >-
+          python3 -m pip install --no-deps --only-binary=:all: --require-hashes -r infra/bamrak/release/requirements.txt
+      - name: Freeze both manifests together
+        env:
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+        run: |
+          python3 -B infra/bamrak/release/release.py render "$GITHUB_SHA" "$RUNNER_TEMP/bamrak" <<<"$DIGESTS"
+          cat "$RUNNER_TEMP/bamrak/release.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Reject stale or superseded evidence before promotion
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/cd-evidence.mjs --branch develop --sha "$GITHUB_SHA" > "$RUNNER_TEMP/evidence.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: bamrak-release-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/bamrak/
+            ${{ runner.temp }}/evidence.json
+          retention-days: 30
+          if-no-files-found: error
+      - name: Advance only the deployment branch without rewriting history
+        run: bash infra/bamrak/release/promote.sh "$RUNNER_TEMP/bamrak"

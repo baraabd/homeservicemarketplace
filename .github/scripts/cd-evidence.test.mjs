@@ -848,6 +848,30 @@ test('waiting is bounded and retries only missing or pending evidence', async ()
   assert.deepEqual(progress, ['WAIT required GitHub evidence is missing or pending']);
 });
 
+test('a full release wait bounds expensive snapshots and respects its deadline', async () => {
+  let clock = now;
+  const waits = [];
+  await assert.rejects(
+    waitForEvidence({ ...target, waitSeconds: MAX_WAIT_SECONDS }, 'synthetic-read-token', {
+      now: () => clock,
+      collect: async () =>
+        mutate((value) => {
+          value.runs.pop();
+          value.runsAfter.pop();
+          value.capturedAt = new Date(clock).toISOString();
+        }),
+      pause: async (duration) => {
+        waits.push(duration);
+        clock += duration;
+      },
+    }),
+    /missing or pending/,
+  );
+  assert.deepEqual(waits.slice(0, 5), [15_000, 30_000, 60_000, 120_000, 150_000]);
+  assert.ok(waits.length <= 15);
+  assert.equal(clock, now + MAX_WAIT_SECONDS * 1000);
+});
+
 test('a terminal failure is never retried even with the full wait budget', async () => {
   let calls = 0;
   await assert.rejects(

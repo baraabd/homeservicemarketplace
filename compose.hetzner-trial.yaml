@@ -1,10 +1,9 @@
+# Pull only. The deploy/bamrak branch supplies literal digests for Coolify.
 # Retain the existing Coolify application UUID and volumes. No Docker host ports.
 # Supply only runtime secrets via Coolify, never via Docker build arguments.
 services:
   tlsinit:
-    build:
-      context: .
-      dockerfile: infra/bamrak/tls/Dockerfile
+    image: "ghcr.io/baraabd/bamrak-tlsinit@${BAMRAK_TLSINIT_DIGEST:?Use a verified Bamrak release}"
     networks: [bootstrap]
     restart: "no"
     exclude_from_hc: true
@@ -90,13 +89,7 @@ services:
         SQL
 
   migrate:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-      target: migrator
-      args:
-        BAMRAK_COMPACT_BUILD: "true"
-        SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
+    image: "ghcr.io/baraabd/bamrak-migrate@${BAMRAK_MIGRATE_DIGEST:?Use a verified Bamrak release}"
     restart: "no"
     exclude_from_hc: true
     volumes:
@@ -157,14 +150,7 @@ services:
   api:
     command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
     networks: [default, scanner]
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-      target: runner
-      args:
-        BAMRAK_COMPACT_BUILD: "true"
-        BAMRAK_MEDIA_UID: "100"
-        SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
+    image: "ghcr.io/baraabd/bamrak-api@${BAMRAK_API_DIGEST:?Use a verified Bamrak release}"
     restart: unless-stopped
     depends_on:
       grants:
@@ -335,11 +321,7 @@ services:
 
 
   backup:
-    build:
-      context: .
-      dockerfile: infra/bamrak/backup/Dockerfile
-      args:
-        BAMRAK_MEDIA_UID: "100"
+    image: "ghcr.io/baraabd/bamrak-backup@${BAMRAK_BACKUP_DIGEST:?Use a verified Bamrak release}"
     restart: unless-stopped
     depends_on:
       grants:
