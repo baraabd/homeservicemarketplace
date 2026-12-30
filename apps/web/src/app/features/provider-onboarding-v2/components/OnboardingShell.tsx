@@ -93,6 +93,8 @@ export interface OnboardingShellProps {
    * nothing".
    */
   progress?: number;
+  /** Optional contextual action beside sign-out, outside the scrolling form. */
+  headerAction?: ReactNode;
   /** Sticky footer actions. Sits above the bottom safe-area inset. */
   footer?: ReactNode;
   /**
@@ -116,6 +118,7 @@ export function OnboardingShell({
   closeBusy = false,
   backAffordance = 'close',
   progress,
+  headerAction,
   footer,
   padded = true,
   children,
@@ -207,7 +210,7 @@ export function OnboardingShell({
             className="grid w-full items-center border-b border-pv-border px-3 py-2"
             style={{
               minHeight: '64px',
-              gridTemplateColumns: '44px minmax(0,1fr) minmax(44px,auto)',
+              gridTemplateColumns: '44px minmax(0,1fr) auto minmax(44px,auto)',
             }}
           >
             <button
@@ -270,6 +273,7 @@ export function OnboardingShell({
                 </p>
               ) : null}
             </div>
+            <div className="flex items-center">{headerAction}</div>
             <SignOutAction>
               {(logout) => (
                 <button

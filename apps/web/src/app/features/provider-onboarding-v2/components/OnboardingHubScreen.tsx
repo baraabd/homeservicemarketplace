@@ -360,8 +360,8 @@ export function OnboardingHubScreen() {
       progress={progress}
       onClose={closeApplication}
       footer={footer}
+      headerAction={<ProviderAssistance stage="hub" number={1} authenticated compact />}
     >
-      <ProviderAssistance stage="hub" number={1} authenticated />
       {/* `.hsm-main-tight`: a 12px column, which is what the two hubs use. */}
       <div className="flex flex-col gap-3">
         <DeferredStepsNotice
