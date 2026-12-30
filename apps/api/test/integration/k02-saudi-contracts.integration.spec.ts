@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { hash as hashPassword } from 'argon2';
 import {
   CURRENT_LEGAL_DOCUMENTS,
@@ -59,6 +60,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         select: { id: true },
       })
     ).map((row) => row.id);
+    await clearOfferEvents(db, { id: requestIds });
     await db.outboxEvent.deleteMany({
       where: {
         OR: [

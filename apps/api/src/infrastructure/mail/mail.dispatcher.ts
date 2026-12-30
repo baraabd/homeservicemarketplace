@@ -93,16 +93,14 @@ export class MailDispatcher implements OnModuleInit, OnModuleDestroy {
   /** Claim and attempt one batch; run retention when due. Returns the number
    *  of rows claimed. */
   async runOnce(now: Date = new Date()): Promise<number> {
-    const rows = await this.repo.claimBatch(
-      this.workerId,
-      BATCH_SIZE,
-      this.config.get('MAIL_DISPATCH_LEASE_MS'),
-    );
+    const leaseMs = this.config.get('MAIL_DISPATCH_LEASE_MS');
+    const rows = await this.repo.claimBatch(this.workerId, BATCH_SIZE, leaseMs);
     // Sequential: a slow relay should slow this replica, not open N parallel
     // SMTP sessions against a provider rate limit.
     for (const row of rows) {
       if (this.stopped) break;
-      await this.mail.process(row, this.workerId);
+      if (await this.repo.renewClaim(row.id, this.workerId, leaseMs))
+        await this.mail.process(row, this.workerId);
     }
     if (now.getTime() - this.lastRetentionAt >= RETENTION_EVERY_MS) {
       this.lastRetentionAt = now.getTime();

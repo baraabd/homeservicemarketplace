@@ -6,6 +6,7 @@ import { MetaWhatsAppAuthTransport } from './meta-whatsapp-auth.transport';
 import {
   WhatsAppDeliveryError,
   type WhatsAppAuthTransport,
+  type WhatsAppNotice,
   type WhatsAppProviderAcceptance,
 } from './whatsapp-auth.transport';
 
@@ -32,22 +33,39 @@ export class WhatsAppAuthAdapter {
   }
 
   async sendCode(destination: string, code: string): Promise<WhatsAppProviderAcceptance> {
-    if (!this.transport || !this.isConfigured())
+    const signal = this.validate(destination, this.isConfigured(), /^[0-9]{6}$/.test(code));
+    return this.transport!.sendCode(destination, code, signal);
+  }
+
+  async sendNotice(
+    destination: string,
+    notice: WhatsAppNotice,
+  ): Promise<WhatsAppProviderAcceptance> {
+    const signal = this.validate(
+      destination,
+      this.transport?.isNoticeConfigured() ?? false,
+      Boolean(
+        notice.text && notice.body && notice.text.length <= 4096 && notice.body.length <= 1024,
+      ),
+    );
+    return this.transport!.sendNotice(destination, notice, signal);
+  }
+
+  private validate(destination: string, configured: boolean, valid: boolean): AbortSignal {
+    if (!configured)
       throw new WhatsAppDeliveryError('EAUTH', {
         provider: this.provider,
         operation: 'configuration',
         reason: 'not_configured',
       });
-    if (!/^\+[1-9][0-9]{6,14}$/.test(destination) || !/^[0-9]{6}$/.test(code))
+    if (!/^\+[1-9][0-9]{6,14}$/.test(destination) || !valid)
       throw new WhatsAppDeliveryError('EENVELOPE', {
         provider: this.provider,
         operation: 'validation',
         reason: 'invalid_input',
       });
 
-    // One budget covers the Green API state check, message request and response
-    // bodies together, keeping dispatch within its existing lease.
-    const signal = AbortSignal.timeout(this.config.get('WHATSAPP_REQUEST_TIMEOUT_MS'));
-    return this.transport.sendCode(destination, code, signal);
+    // One timeout covers the sender state check, request and response bodies.
+    return AbortSignal.timeout(this.config.get('WHATSAPP_REQUEST_TIMEOUT_MS'));
   }
 }

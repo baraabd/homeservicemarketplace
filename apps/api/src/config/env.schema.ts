@@ -431,6 +431,11 @@ const baseEnvSchema = z.object({
   // Ordinary linked-device instances send a text message without this setting.
   GREEN_API_AUTH_TEMPLATE_ID: optionalProviderSetting(z.string().regex(/^[A-Za-z0-9_-]{1,256}$/)),
 
+  // Approved utility template, separate from the one-code authentication template.
+  GREEN_API_NOTIFICATION_TEMPLATE_ID: optionalProviderSetting(
+    z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
+  ),
+
   // Meta Cloud API authentication templates. Credentials never enter platform settings.
   WHATSAPP_ACCESS_TOKEN: optionalProviderSetting(z.string().max(4096)),
   WHATSAPP_PHONE_NUMBER_ID: optionalProviderSetting(z.string().regex(/^[0-9]{5,32}$/)),
@@ -443,6 +448,10 @@ const baseEnvSchema = z.object({
   ),
   // Explicit operator assertion after Meta approves an AUTHENTICATION / COPY_CODE template.
   WHATSAPP_AUTH_TEMPLATE_APPROVED: trueish.default(false),
+  WHATSAPP_NOTIFICATION_TEMPLATE_NAME: optionalProviderSetting(
+    z.string().regex(/^[a-z0-9_]{1,512}$/),
+  ),
+  WHATSAPP_NOTIFICATION_TEMPLATE_APPROVED: trueish.default(false),
   WHATSAPP_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(30_000).default(10_000),
 
   // --- SMTP / Mail ---------------------------------------------------------

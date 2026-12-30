@@ -107,6 +107,17 @@ export class EmailDeliveryRepository {
     `;
   }
 
+  /** A slow earlier send can exhaust the lease of rows waiting in the same
+   * batch. Re-establish ownership before any external side effect. */
+  async renewClaim(id: string, workerId: string, leaseMs: number): Promise<boolean> {
+    const changed = await this.prisma.client.$executeRaw`
+      UPDATE "EmailDelivery"
+      SET "leaseUntil" = NOW() + (${leaseMs} * INTERVAL '1 millisecond'), "updatedAt" = NOW()
+      WHERE "id" = ${id} AND "leasedBy" = ${workerId} AND "status" = 'SENDING'::"EmailDeliveryStatus"
+    `;
+    return changed === 1;
+  }
+
   async markAccepted(
     id: string,
     workerId: string,

@@ -29,6 +29,19 @@ export function resolveAdminRoute(pathname: string) {
   if (path === '/admin/settings/technical-team') {
     return { kind: 'technicalAccounts', section: 'settings' } as const;
   }
+  const target = matchPath('/admin/marketplace/:resource/:id', path)?.params;
+  if (
+    target?.id &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(target.id) &&
+    (target.resource === 'requests' || target.resource === 'bids' || target.resource === 'bookings')
+  ) {
+    return {
+      kind: 'marketplace',
+      section: 'dashboard',
+      resource: target.resource,
+      id: target.id,
+    } as const;
+  }
   const incident = matchPath('/admin/technical-errors/:incidentId', path);
   if (incident?.params.incidentId) {
     return {

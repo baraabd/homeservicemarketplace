@@ -66,6 +66,7 @@ function makeUser(overrides: Partial<User> = {}): User {
 }
 
 interface FakeTx {
+  outboxEvent: { createMany: jest.Mock };
   $queryRaw: jest.Mock;
   user: { update: jest.Mock; updateMany: jest.Mock };
   userLegalAcceptance: { createMany: jest.Mock; findMany: jest.Mock };
@@ -148,6 +149,7 @@ function makeHarness(requireVerification = true) {
   } as unknown as jest.Mocked<LoginAttemptService>;
 
   const fakeTx: FakeTx = {
+    outboxEvent: { createMany: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([]),
     user: {
       update: jest.fn().mockResolvedValue(undefined),
@@ -272,6 +274,7 @@ describe('AuthenticationService', () => {
         ctx,
       );
 
+      expect(h.fakeTx.outboxEvent.createMany).not.toHaveBeenCalled();
       // Email normalized (trim + lowercase)
       expect(h.users.findByEmail).toHaveBeenCalledWith('ada@example.com', expect.anything());
       const createArgs = h.users.create.mock.calls[0]![0];
@@ -482,6 +485,7 @@ describe('AuthenticationService', () => {
       );
 
       expect(h.users.create).not.toHaveBeenCalled();
+      expect(h.fakeTx.outboxEvent.createMany).not.toHaveBeenCalled();
       expect(h.mail.send).not.toHaveBeenCalled();
       expect(h.audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'USER_REGISTERED', metadata: { outcome: 'duplicate' } }),
@@ -494,9 +498,12 @@ describe('AuthenticationService', () => {
     it('flips status=ACTIVE + emailVerifiedAt when the token is valid', async () => {
       const h = makeHarness();
       h.verification.consume.mockResolvedValueOnce('u-1');
-      h.users.findById.mockResolvedValueOnce(makeUser({ id: 'u-1', emailVerifiedAt: null }));
+      h.users.findById.mockResolvedValueOnce(
+        makeUser({ id: 'u-1', status: 'PENDING_VERIFICATION', emailVerifiedAt: null }),
+      );
 
       await h.svc.verifyEmail('t'.repeat(32), ctx);
+      expect(h.fakeTx.outboxEvent.createMany).toHaveBeenCalledTimes(1);
 
       expect(h.fakeTx.user.updateMany).toHaveBeenCalledWith({
         where: expect.objectContaining({ id: 'u-1', isActive: true, deletedAt: null }),
@@ -698,7 +705,9 @@ describe('AuthenticationService', () => {
       (h.otp.verifyForLogin as jest.Mock).mockResolvedValueOnce({
         consumed: { userId: 'u-9', purpose: 'REGISTRATION_OTP' },
       });
-      h.users.findById.mockResolvedValue(user);
+      h.users.findById
+        .mockResolvedValueOnce({ ...user, status: 'PENDING_VERIFICATION', emailVerifiedAt: null })
+        .mockResolvedValue(user);
       h.users.listRoles.mockResolvedValueOnce([
         {
           userId: user.id,
@@ -718,6 +727,12 @@ describe('AuthenticationService', () => {
       const out = await h.svc.verifyOtp('chal-1', '123456', ctx);
 
       expect(out.user.id).toBe('u-9');
+      expect(h.fakeTx.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+      expect(h.fakeTx.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+        event: 'registered',
+        userId: 'u-9',
+        registeredAs: 'customer',
+      });
       expect(h.fakeTx.user.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ status: 'ACTIVE' }) }),
       );
@@ -749,6 +764,7 @@ describe('AuthenticationService', () => {
       await h.svc.verifyOtp('chal-2', '999999', ctx);
 
       expect(h.fakeTx.user.update).not.toHaveBeenCalled();
+      expect(h.fakeTx.outboxEvent.createMany).not.toHaveBeenCalled();
       expect(h.sessions.createForLogin).toHaveBeenCalled();
     });
 
@@ -1605,6 +1621,12 @@ describe('WhatsApp authentication', () => {
     await h.svc.verifyOtp('bound-challenge', '123456', ctx);
 
     const data = h.fakeTx.user.updateMany.mock.calls[0]![0].data;
+    expect(h.fakeTx.outboxEvent.createMany).toHaveBeenCalledTimes(1);
+    expect(h.fakeTx.outboxEvent.createMany.mock.calls[0][0].data.payload).toEqual({
+      event: 'registered',
+      userId: 'u-1',
+      registeredAs: 'customer',
+    });
     expect(data.phoneVerifiedAt).toBeInstanceOf(Date);
     expect(data).not.toHaveProperty('emailVerifiedAt');
     expect(h.audit.record).toHaveBeenCalledWith(

@@ -1,4 +1,5 @@
 import { fork, spawn, type ChildProcess } from 'node:child_process';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import { join, resolve } from 'node:path';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -61,6 +62,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
     await db.outboxHandlerRun.deleteMany({
       where: { eventId: { in: announces.map((e) => e.id) } },
     });
+    await clearOfferEvents(db, { id: ids });
     await db.outboxEvent.deleteMany({ where: { id: { in: announces.map((e) => e.id) } } });
     await db.notification.deleteMany({ where: notes });
     // Booking conversations are keyed by booking, request ones by request.

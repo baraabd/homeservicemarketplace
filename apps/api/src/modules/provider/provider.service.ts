@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../notifications/marketplace/events';
 import { Injectable } from '@nestjs/common';
 import {
   ADMIN_SETTINGS_SCHEMA,
@@ -107,6 +108,7 @@ export class ProviderService {
       const existing = await this.providers.findByUserIdWithCategories(userId, tx);
       if (existing) return existing;
       const created = await this.providers.createForUser(providerDraft(user), tx);
+      await enqueueMarketplaceEvent(tx, { event: 'registered', userId, registeredAs: 'provider' });
       const fresh = await this.providers.findByIdWithCategories(created.id, tx);
       // The findById right after the create cannot return null in the
       // same transaction — but if Prisma surprises us, we'd rather throw

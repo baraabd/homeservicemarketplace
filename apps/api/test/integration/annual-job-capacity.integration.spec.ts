@@ -1,4 +1,5 @@
 import { prisma } from '@homeservicemarketplace/database';
+import { clearOfferEvents } from '../support/marketplace-outbox';
 import type { AppConfigService } from '../../src/config/app-config.service';
 import type { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { TransactionRunner } from '../../src/infrastructure/prisma/transaction.runner';
@@ -72,6 +73,7 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
       where: { userId: { in: [customer, user] } },
       select: { id: true },
     });
+    await clearOfferEvents(prisma, { seekerUserId: customer });
     await prisma.outboxEvent.deleteMany({
       where: { aggregateType: 'Notification', aggregateId: { in: ids.map(({ id }) => id) } },
     });
@@ -347,12 +349,10 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
   );
 
   it('starts a queued direct booking immediately after an upgrade without finishing the first job', async () => {
-    const resolve = jest
-      .spyOn(catalog, 'resolveAnnualPlan')
-      .mockResolvedValue({
-        ...(await catalog.readAnnualPlan(prisma, 'pro_plus')),
-        maxConcurrentActiveJobs: 1,
-      });
+    const resolve = jest.spyOn(catalog, 'resolveAnnualPlan').mockResolvedValue({
+      ...(await catalog.readAnnualPlan(prisma, 'pro_plus')),
+      maxConcurrentActiveJobs: 1,
+    });
     const first = (await (await quote())()).booking;
     await worker.start(user, first.id);
     const queued = (await (await quote('direct'))()).booking;

@@ -46,6 +46,7 @@ import { IamModule } from './modules/iam/iam.module';
 import { MediaModule } from './modules/media/media.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { NotificationCreatedHandler } from './modules/notifications/notification-created.handler';
+import { MarketplaceNotificationHandler } from './modules/notifications/marketplace/marketplace.handler';
 import { ProfileModule } from './modules/profile/profile.module';
 import { ProviderModule } from './modules/provider/provider.module';
 import { ProviderVerificationModule } from './modules/provider/verification/provider-verification.module';
@@ -119,6 +120,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
         DisputeIntakeEventsHandler,
         WorkspaceEventsHandler,
         NotificationCreatedHandler,
+        MarketplaceNotificationHandler,
         SubscriptionActivatedHandler,
         SubscriptionOutboxHandler,
         ProviderStatusEmailHandler,

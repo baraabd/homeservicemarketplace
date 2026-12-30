@@ -1,3 +1,4 @@
+import { enqueueMarketplaceEvent } from '../../../notifications/marketplace/events';
 import {
   BadRequestException,
   ForbiddenException,
@@ -201,6 +202,7 @@ export class AuthenticationService {
               where: { id: user.id },
               data: { ...verifiedContactData(contact), status: 'ACTIVE' },
             });
+            await notifyCustomerActivation(trx, user);
             await this.audit.record(
               {
                 type: 'USER_REGISTERED',
@@ -298,6 +300,7 @@ export class AuthenticationService {
       });
       if (activated.count !== 1)
         throw new BadRequestException({ code: 'AUTH_INVALID_CREDENTIALS' });
+      await notifyCustomerActivation(trx, user);
       await this.audit.record(
         {
           type: 'EMAIL_VERIFIED',
@@ -622,6 +625,7 @@ export class AuthenticationService {
         });
         if (activated.count !== 1)
           throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
+        await notifyCustomerActivation(trx, user);
         await this.audit.record(
           {
             type: contact.channel === 'whatsapp' ? 'PHONE_VERIFIED' : 'EMAIL_VERIFIED',
@@ -1344,6 +1348,17 @@ export class AuthenticationService {
     if (!floor || floor <= 0) return;
     const remaining = floor - (Date.now() - startedAt);
     if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+  }
+}
+
+// Existing users can verify a second contact. Only first activation is a signup.
+async function notifyCustomerActivation(tx: PrismaTx, original: User) {
+  if (original.status === 'PENDING_VERIFICATION') {
+    await enqueueMarketplaceEvent(tx, {
+      event: 'registered',
+      userId: original.id,
+      registeredAs: 'customer',
+    });
   }
 }
 
