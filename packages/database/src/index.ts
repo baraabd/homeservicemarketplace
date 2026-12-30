@@ -88,3 +88,5 @@ export {
   SUPPORTED_MARKETS_KEY,
 } from './market-init';
 export type { MarketInitOutcome, MarketInitSummary } from './market-init';
+
+export { grantInitialOperator, grantInitialOperatorWithTx, parseInitialOperatorArgs } from './initial-operator-grant';
