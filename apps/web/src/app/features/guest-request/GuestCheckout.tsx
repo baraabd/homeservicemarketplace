@@ -23,9 +23,11 @@ const experience = AUTH_EXPERIENCES.seeker;
 
 export default function GuestCheckout({
   verification,
+  saveForReload,
   back,
 }: {
   verification: GuestWizard['verification'];
+  saveForReload: GuestWizard['saveForReload'];
   back: () => void;
 }) {
   const { login, verifyOtp, resendOtp } = useAuth();
@@ -51,7 +53,7 @@ export default function GuestCheckout({
         signup ? (
           <DeferredRequestStep
             load={loadSignUp}
-            surface={{ kind: 'signup', onBack: backToLogin }}
+            surface={{ kind: 'signup', onBack: backToLogin, saveForReload }}
             stepProps={{
               configuration,
               experience,

@@ -9,9 +9,59 @@ import {
 import { ChevronLeft, Loader2, MapPin, ShieldCheck } from 'lucide-react';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
+import type { GuestWizard } from '../../features/guest-request/draft';
 import { Button } from '../ds/Button';
 
-type Surface = { kind: 'map' } | { kind: 'verification' | 'signup'; onBack: () => void };
+type Surface =
+  | { kind: 'map' }
+  | {
+      kind: 'verification' | 'signup';
+      onBack: () => void;
+      saveForReload: GuestWizard['saveForReload'];
+    };
+
+function ReloadRequest({ saveForReload }: Pick<GuestWizard, 'saveForReload'>) {
+  const ar = useLang().lang === 'ar';
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'offline' | 'failed'>('idle');
+
+  // Run only while this panel is still mounted. Going back during a slow
+  // storage transaction must never reload a form the guest has resumed editing.
+  useEffect(() => {
+    if (state === 'saved') window.location.reload();
+  }, [state]);
+
+  async function recover() {
+    if (!navigator.onLine) return setState('offline');
+    setState('saving');
+    if (!(await saveForReload())) return setState('failed');
+    setState(navigator.onLine ? 'saved' : 'offline');
+  }
+
+  return (
+    <>
+      <p className="text-sm leading-6 text-slate-600" role="status">
+        {state === 'failed'
+          ? ar
+            ? 'تعذّر حفظ المسودة على جهازك. ارجع إلى الطلب وابقَ في هذه الصفحة.'
+            : 'Could not save your draft on this device. Go back and keep this page open.'
+          : state === 'offline'
+            ? ar
+              ? 'استعد الاتصال بالإنترنت أولًا.'
+              : 'Reconnect to the internet first.'
+            : ar
+              ? 'بعد إعادة تحميل الصفحة اختر «متابعة طلبك» لاستعادة المسودة.'
+              : 'After reloading, select “Continue your request” to resume your draft.'}
+      </p>
+      <Button
+        contrast="strong"
+        state={state === 'saving' || state === 'saved' ? 'loading' : 'default'}
+        onClick={recover}
+      >
+        {ar ? 'حفظ المسودة وإعادة التحميل' : 'Save draft and reload'}
+      </Button>
+    </>
+  );
+}
 
 function StepFeedback({
   surface,
@@ -19,7 +69,7 @@ function StepFeedback({
   failed = false,
 }: {
   surface: Surface;
-  retry: () => void;
+  retry?: () => void;
   failed?: boolean;
 }) {
   const { lang, dir } = useLang();
@@ -43,17 +93,23 @@ function StepFeedback({
       : ar
         ? 'التحقّق من الحساب'
         : 'Account verification';
-  const message = failed
-    ? ar
-      ? 'تعذّر التحميل. تحقّق من اتصالك وحاول مجددًا.'
-      : 'Unable to load. Check your connection and try again.'
-    : slow
+  const unavailable = !retry && (failed || slow);
+  const message =
+    unavailable && map
       ? ar
-        ? 'يستغرق التحميل وقتًا أطول من المعتاد.'
-        : 'Loading is taking longer than usual.'
-      : ar
-        ? 'جارٍ التحميل…'
-        : 'Loading…';
+        ? 'الخريطة غير متاحة. حدّد موقعك بالجهاز أو اكتب العنوان يدويًا.'
+        : 'Map unavailable. Use your device location or enter the address manually.'
+      : failed
+        ? ar
+          ? 'تعذّر التحميل. تحقّق من اتصالك وحاول مجددًا.'
+          : 'Unable to load. Check your connection and try again.'
+        : slow
+          ? ar
+            ? 'يستغرق التحميل وقتًا أطول من المعتاد.'
+            : 'Loading is taking longer than usual.'
+          : ar
+            ? 'جارٍ التحميل…'
+            : 'Loading…';
   return (
     <section
       dir={dir}
@@ -94,14 +150,18 @@ function StepFeedback({
         {!failed && <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden />}
         {message}
       </p>
-      {!map && (
-        <p className="text-sm leading-6 text-slate-600">
-          {ar
-            ? 'يمكنك العودة إلى طلبك دون فقدان العنوان أو التفاصيل.'
-            : 'You can go back without losing your address or request details.'}
-        </p>
+      {surface.kind !== 'map' && unavailable ? (
+        <ReloadRequest saveForReload={surface.saveForReload} />
+      ) : (
+        !map && (
+          <p className="text-sm leading-6 text-slate-600">
+            {ar
+              ? 'يمكنك العودة إلى طلبك دون فقدان العنوان أو التفاصيل.'
+              : 'You can go back without losing your address or request details.'}
+          </p>
+        )
       )}
-      {(failed || slow) && (
+      {retry && (failed || slow) && (
         <Button contrast="strong" onClick={retry}>
           {ar ? 'إعادة المحاولة' : 'Try again'}
         </Button>
@@ -125,8 +185,8 @@ export function DeferredRequestStep<P extends object>({
     Step: lazy(() => load(false)),
     attempt: 0,
   }));
-  const retry = () =>
-    setAttempt((current) => ({ Step: lazy(() => load(true)), attempt: current.attempt + 1 }));
+  const retry =
+    attempt === 0 ? () => setAttempt({ Step: lazy(() => load(true)), attempt: 1 }) : undefined;
   return (
     <AsyncBoundary
       key={attempt}

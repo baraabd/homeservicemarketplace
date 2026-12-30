@@ -228,6 +228,7 @@ export default function ExploreLayout() {
                 draft: active,
                 save: draft.save,
                 flush: draft.flush,
+                saveForReload: draft.saveForReload,
                 discard: draft.discard,
                 storageFailed: draft.storageFailed,
                 rememberAttempt: draft.rememberAttempt,

@@ -687,9 +687,14 @@ export function JobWizardModal({
       <div className="flex h-full flex-col justify-end bg-slate-950/50">
         <DeferredRequestStep
           load={loadCheckout}
-          surface={{ kind: 'verification', onBack: dismissAuth }}
+          surface={{
+            kind: 'verification',
+            onBack: dismissAuth,
+            saveForReload: guest.saveForReload,
+          }}
           stepProps={{
             back: dismissAuth,
+            saveForReload: guest.saveForReload,
             verification: (checking, id) => {
               if (id) {
                 trackGuestStep('verified');

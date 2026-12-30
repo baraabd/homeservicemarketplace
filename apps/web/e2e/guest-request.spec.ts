@@ -219,8 +219,7 @@ test('guest can leave inline signup, return to the same draft and delete it', as
   expect(restricted).toEqual([]);
 });
 
-test('with storage disabled the form stays usable and reports the limitation', async ({ page }) => {
-  await prepare(page);
+async function disableStorage(page: Page) {
   await page.addInitScript(() =>
     Object.defineProperty(window, 'indexedDB', {
       get() {
@@ -228,6 +227,11 @@ test('with storage disabled the form stays usable and reports the limitation', a
       },
     }),
   );
+}
+
+test('with storage disabled the form stays usable and reports the limitation', async ({ page }) => {
+  await prepare(page);
+  await disableStorage(page);
   await page.goto('/explore');
   await page.getByText('Custom furniture', { exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -367,6 +371,49 @@ test('a failed verification download leaves a way back to the guest address', as
   await expect(retry.or(checkout)).toBeVisible();
   if (await retry.isVisible()) await retry.click();
   await expect(checkout).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+test('after two failed verification downloads a reload restores the saved pin and address', async ({
+  page,
+}) => {
+  const { restricted, posts } = await prepareGuestGPS(page);
+  await page.route(verificationChunk, (route) => route.abort('failed'), { times: 2 });
+  const dialog = await openGuestLocation(page);
+  const address = dialog.getByRole('textbox', { name: 'Address', exact: true });
+  const next = dialog.getByRole('button', { name: 'Continue to verification' });
+  await dialog.getByTestId('job-wizard-locate-me').click();
+  await expect(address).toHaveValue(/Fixture Street/);
+  await next.click();
+  const retry = dialog.getByRole('button', { name: 'Try again' });
+  await retry.click();
+  const reload = dialog.getByRole('button', { name: 'Save draft and reload' });
+  await expect(reload).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await reload.click();
+  await page.getByTestId('resume-guest-request').click();
+  await expect(address).toHaveValue(/Fixture Street/);
+  await expect(dialog.getByTestId('job-wizard-locate-me')).toHaveAccessibleName(
+    'Location captured',
+  );
+  await next.click();
+  await expect(page.getByTestId('guest-checkout')).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
+test('failed signup retries cannot reload an unsaved guest request', async ({ page }) => {
+  const { restricted, posts } = await prepare(page);
+  await disableStorage(page);
+  await page.route('**/assets/SignUpFlow-*.js', (route) => route.abort('failed'), { times: 2 });
+  const dialog = await startRegistration(page);
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await dialog.getByRole('button', { name: 'Save draft and reload' }).click();
+  await expect(dialog.getByText(/Could not save your draft/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to sign in' }).click();
+  await dialog.getByRole('button', { name: 'Back to request', exact: true }).click();
+  await expect(dialog.getByRole('textbox').first()).toHaveValue('Building 5, Aleppo, Syria');
   expect(posts).toEqual([]);
   expect(restricted).toEqual([]);
 });
