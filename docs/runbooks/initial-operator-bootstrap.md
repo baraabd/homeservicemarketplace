@@ -43,9 +43,9 @@ credentials are not printed in the summary or audit metadata. No OTP is sent.
      --email operator@example.test --apply --confirm-user-id USER_ID
    ```
 
-   An equivalent workspace command after building the database package is
-   `pnpm --filter @homeservicemarketplace/database grant:initial-operator`,
-   using the same arguments and database environment. On any failure stop;
+   From a built workspace, run `node packages/database/dist/initial-operator-grant.js`
+   with the same arguments and database environment. No dependency manifest
+   or startup hook is changed. On any failure stop;
    do not bypass the guard by manually editing UserRole. No partial grant
    survives a transaction failure.
 
