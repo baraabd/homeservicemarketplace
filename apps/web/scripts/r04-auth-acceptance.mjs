@@ -45,9 +45,10 @@ async function phase(name, fn) {
   phases.push({ name, status: 'PASS', durationMs: Math.round(performance.now() - start) });
   console.log(`PASS ${name}`);
 }
-async function newPage(width = 390, language = 'en') {
+async function newPage(width = 390, language = 'en', hasTouch = false) {
   const context = await browser.newContext({
     viewport: { width, height: 900 },
+    hasTouch,
     locale: 'en-US',
     serviceWorkers: 'block',
   });
@@ -180,7 +181,7 @@ try {
   await mkdir(OUT, { recursive: true });
   await db.connect();
   browser = await chromium.launch();
-  const a = await newPage(390);
+  const a = await newPage(390, 'en', true);
   const addressA = `r04-${randomUUID()}@example.test`;
   let challenge;
   let originalCode;
@@ -195,7 +196,20 @@ try {
     await expect(a.page.locator('input[type="tel"]')).toHaveCount(0);
     await a.page.getByRole('button', { name: 'Next', exact: true }).click();
     await a.page.getByLabel('Email Address', { exact: true }).fill(addressA);
-    await a.page.getByLabel('Password', { exact: true }).fill(pwd);
+    const password = a.page.getByLabel('Password', { exact: true });
+    const eye = a.page.getByRole('button', { name: 'Show password', exact: true });
+    await password.fill(pwd);
+    await expect(password).toHaveAttribute('type', 'password');
+    // Keep the tap target outside the native input's autofill surface.
+    const inputBox = await password.boundingBox();
+    const eyeBox = await eye.boundingBox();
+    assert.ok(inputBox && eyeBox && inputBox.x + inputBox.width <= eyeBox.x);
+    await eye.tap();
+    await expect(password).toHaveAttribute('type', 'text');
+    await expect(password).toHaveCSS('-webkit-text-security', 'none');
+    await eye.tap();
+    await expect(password).toHaveAttribute('type', 'password');
+    assert.ok((await password.inputValue()) === pwd, 'Visibility preserves the credential');
     // K02 — a real consent checkbox, enabled once the server's current
     // policy versions load; the policy links beside it never toggle it.
     const consent = a.page.getByRole('checkbox', {

@@ -81,6 +81,11 @@ test('probe: remote relays always require verified TLS', () => {
   assert.equal(o.tls.rejectUnauthorized, true);
   const implicit = transportOptions({ ...base, SMTP_SECURE: 'true', SMTP_PORT: '465' }, args);
   assert.equal(implicit.secure, true);
+  assert.equal(
+    transportOptions({ ...base, SMTP_SECURE: 'auto', SMTP_PORT: '465' }, args).secure,
+    true,
+  );
+  assert.equal(transportOptions({ ...base, SMTP_SECURE: 'auto' }, args).requireTLS, true);
   // The loopback escape hatch does not apply to remote hosts.
   assert.equal(transportOptions(base, { allowPlaintextLoopback: true }).requireTLS, true);
 });

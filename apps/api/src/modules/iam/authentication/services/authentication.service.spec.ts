@@ -251,6 +251,14 @@ function makeHarness(requireVerification = true) {
   };
 }
 
+function withSignupRecords(h: ReturnType<typeof makeHarness>) {
+  h.users.listRoles.mockResolvedValue([{ role: { name: 'customer', deletedAt: null } }] as never);
+  h.fakeTx.userLegalAcceptance.findMany.mockResolvedValue(
+    LEGAL_DOCUMENT_KINDS.map((documentKind) => ({ documentKind })),
+  );
+  return h;
+}
+
 const ctx = {
   device: { ipAddress: '1.1.1.1', userAgent: 'ua', clientKind: 'WEB' as const },
   requestId: 'req-1',
@@ -467,6 +475,89 @@ describe('AuthenticationService', () => {
       );
       const elapsed = Date.now() - t0;
       expect(elapsed).toBeGreaterThanOrEqual(140); // small jitter tolerance
+    });
+
+    describe('restarting an unfinished email signup', () => {
+      const input = {
+        email: 'Ada@Example.COM',
+        password: 'a-reasonable-passphrase',
+        firstName: 'Replacement',
+        lastName: 'Name',
+        legalAcceptance,
+      };
+      const pending = makeUser({ status: 'PENDING_VERIFICATION', emailVerifiedAt: null });
+
+      function pendingSignup() {
+        const h = withSignupRecords(makeHarness());
+        h.users.findByEmail.mockResolvedValue(pending);
+        h.passwords.verify.mockResolvedValue(true);
+        return h;
+      }
+
+      it('rotates only the registration code after checking the locked account', async () => {
+        const h = pendingSignup();
+        h.users.findByEmail.mockResolvedValueOnce(pending).mockImplementationOnce(async () => {
+          expect(h.fakeTx.$queryRaw).toHaveBeenCalledTimes(1);
+          return { ...pending, passwordHash: 'current-hash' };
+        });
+
+        const result = await h.svc.register(input, ctx);
+
+        expect(h.passwords.verify).toHaveBeenCalledWith('current-hash', input.password);
+        expect(result).toMatchObject({ channel: 'email', challengeId: 'chal-fake' });
+        expect(h.delivery.enqueue).toHaveBeenCalledWith(
+          expect.objectContaining({
+            destination: pending.email,
+            userId: pending.id,
+            channel: 'email',
+            purpose: 'REGISTRATION_OTP',
+          }),
+          h.fakeTx,
+        );
+        expect(h.delivery.dispatch).toHaveBeenCalledTimes(1);
+        expect(h.users.create).not.toHaveBeenCalled();
+        expect(h.users.assignRole).not.toHaveBeenCalled();
+        expect(h.fakeTx.userLegalAcceptance.createMany).not.toHaveBeenCalled();
+        expect(h.fakeTx.user.update).not.toHaveBeenCalled();
+        expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        'wrong password',
+        'verified',
+        'locked',
+        'mixed contacts',
+        'reassigned',
+        'missing consent',
+        'privileged',
+      ] as const)(
+        'leaves existing codes untouched and returns a neutral response for %s',
+        async (reason) => {
+          const h = pendingSignup();
+          if (reason === 'wrong password') h.passwords.verify.mockResolvedValue(false);
+          if (reason === 'verified') h.users.findByEmail.mockResolvedValue(makeUser());
+          if (reason === 'locked') h.attempts.isLocked.mockReturnValue(true);
+          if (reason === 'mixed contacts')
+            h.users.findByEmail.mockResolvedValue({ ...pending, phoneNumber: '+966500000001' });
+          if (reason === 'reassigned')
+            h.users.findByEmail
+              .mockResolvedValueOnce(pending)
+              .mockResolvedValueOnce({ ...pending, id: 'new-owner' });
+          if (reason === 'missing consent')
+            h.fakeTx.userLegalAcceptance.findMany.mockResolvedValue([]);
+          if (reason === 'privileged')
+            h.users.listRoles.mockResolvedValue([
+              { role: { name: 'admin', deletedAt: null } },
+            ] as never);
+          const result = await h.svc.register(input, ctx);
+          expect(result).toMatchObject({ channel: 'email', codeLength: 6, expiresInSeconds: 300 });
+          expect(result.challengeId).not.toBe('chal-fake');
+          expect(h.passwords.verify).toHaveBeenCalledTimes(1);
+          expect(h.otp.issue).not.toHaveBeenCalled();
+          expect(h.delivery.enqueue).not.toHaveBeenCalled();
+          expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('anti-enumeration: duplicate email does NOT create a user, does NOT send mail, but audits DUPLICATE', async () => {
@@ -1302,7 +1393,7 @@ describe('WhatsApp authentication', () => {
       phoneUser({ status: 'PENDING_VERIFICATION', phoneVerifiedAt: null, ...overrides });
 
     it('issues a fresh challenge for the same pending account after current-password proof without changing its identity', async () => {
-      const h = makeHarness();
+      const h = withSignupRecords(makeHarness());
       const pending = pendingUser({ failedLoginCount: 2 });
       h.channels.getChannel.mockResolvedValue('whatsapp');
       h.users.findByPhoneNumber.mockResolvedValue(pending);
@@ -1464,7 +1555,7 @@ describe('WhatsApp authentication', () => {
     );
 
     it('does not dispatch a recovery when its durable delivery cannot commit', async () => {
-      const h = makeHarness();
+      const h = withSignupRecords(makeHarness());
       h.channels.getChannel.mockResolvedValue('whatsapp');
       h.users.findByPhoneNumber.mockResolvedValue(pendingUser());
       h.passwords.verify.mockResolvedValue(true);
@@ -1961,10 +2052,7 @@ describe('unfinished registration recovery from phone login', () => {
     h.channels.getChannel.mockResolvedValue('whatsapp');
     h.users.findByPhoneNumber.mockResolvedValue(user);
     h.users.findById.mockResolvedValue(user);
-    h.users.listRoles.mockResolvedValue([{ role: { name: 'customer', deletedAt: null } }] as never);
-    h.fakeTx.userLegalAcceptance.findMany.mockResolvedValue(
-      LEGAL_DOCUMENT_KINDS.map((documentKind) => ({ documentKind })),
-    );
+    withSignupRecords(h);
     h.preparedOtp.challengeId = challengeId;
     h.otp.issue.mockResolvedValue({
       ...h.preparedOtp,

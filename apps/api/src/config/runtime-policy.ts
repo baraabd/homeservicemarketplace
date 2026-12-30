@@ -2,6 +2,10 @@ import type { AppEnv } from './env.schema';
 
 const BOOLEAN_WORDS = new Set(['1', 'true', 'yes', 'on', '0', 'false', 'no', 'off']);
 
+function isDevelopmentSender(sender: string): boolean {
+  return !sender.trim() || /\.local>?$/iu.test(sender.trim());
+}
+
 /** A deployment label cannot opt a process out of production safeguards. */
 export function isHardenedRuntime(env: Pick<AppEnv, 'NODE_ENV' | 'APP_ENV'>): boolean {
   return (
@@ -99,6 +103,18 @@ export function runtimeSafetyProblems(env: AppEnv, raw: Record<string, unknown>)
   if (Boolean(env.SMTP_USER) !== Boolean(env.SMTP_PASS)) {
     issues.push('SMTP_USER: provide both SMTP credentials or neither for an authorized relay');
   }
+  if (hardened && env.SMTP_HOST !== undefined) {
+    const host = env.SMTP_HOST.trim();
+    if (!host || /^(mailpit|mailhog)\.?$/iu.test(host)) {
+      issues.push('SMTP_HOST: configure an outbound relay instead of a test inbox');
+    }
+    if (raw.SMTP_FROM !== undefined && isDevelopmentSender(env.SMTP_FROM)) {
+      issues.push('SMTP_FROM: configure a verified deployment sender');
+    }
+    if ((env.SMTP_PORT === 465 && !env.SMTP_SECURE) || (env.SMTP_PORT === 587 && env.SMTP_SECURE)) {
+      issues.push('SMTP_SECURE: use implicit TLS on port 465 and STARTTLS on port 587');
+    }
+  }
   if (hardened && raw.NODE_TLS_REJECT_UNAUTHORIZED === '0') {
     issues.push('NODE_TLS_REJECT_UNAUTHORIZED: disabling certificate verification is forbidden');
   }
@@ -130,9 +146,9 @@ export function deploymentReadinessProblems(env: AppEnv): string[] {
   if (!env.FRONTEND_URL || !isOrigin(env.FRONTEND_URL, true)) {
     issues.push('FRONTEND_URL: deployment requires an explicit HTTPS web origin');
   }
-  if (!env.SMTP_HOST?.trim())
+  if (env.SMTP_HOST === undefined)
     issues.push('SMTP_HOST: deployment requires an actual mail transport');
-  if (env.SMTP_FROM.endsWith('.local'))
+  if (isDevelopmentSender(env.SMTP_FROM))
     issues.push('SMTP_FROM: configure a verified deployment sender');
   if (!env.REDIS_TLS) issues.push('REDIS_TLS: deployment requires encrypted Redis transport');
   if (!env.REDIS_PASSWORD?.trim())

@@ -53,7 +53,10 @@ function transportOptions(env, args) {
   if (!host) throw new Error('SMTP_HOST is not set');
   const port = Number(env.SMTP_PORT ?? 587);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('SMTP_PORT is invalid');
-  const secure = ['1', 'true', 'yes', 'on'].includes(String(env.SMTP_SECURE ?? '').toLowerCase());
+  const secure =
+    env.SMTP_SECURE === 'auto'
+      ? port === 465
+      : ['1', 'true', 'yes', 'on'].includes(String(env.SMTP_SECURE ?? '').toLowerCase());
   const from = (env.SMTP_FROM ?? '').trim();
   if (!from || /\.local>?$/.test(from))
     throw new Error('SMTP_FROM must be the verified deployment sender');

@@ -119,7 +119,7 @@ export class AuthenticationService {
   // Always returns an OTP challenge envelope. The challengeId is opaque
   // (cryptographic random) in BOTH the real and neutral duplicate paths —
   // an attacker cannot distinguish the two from the response alone. A pending
-  // WhatsApp signup can restart verification after proving its current password;
+  // initial signup can restart verification after proving its current password;
   // all other duplicates receive a fake challengeId and no delivery.
   //
   // The user is NOT marked ACTIVE at this step — that only happens when the
@@ -155,7 +155,7 @@ export class AuthenticationService {
         let user: User;
         let outcome: 'created' | 'verification-restarted';
         if (existing) {
-          const pending = await this.findRecoverablePhoneRegistration(
+          const pending = await this.findRecoverableRegistration(
             existing,
             contact,
             input.password,
@@ -521,11 +521,7 @@ export class AuthenticationService {
         await lockAuthAccount(trx, accountId);
         user = await this.findByContact(contact, trx);
         if (!user || user.id !== accountId || this.attempts.isLocked(user)) return null;
-        const recoveringRegistration = await this.canResumeInitialPhoneRegistration(
-          user,
-          contact,
-          trx,
-        );
+        const recoveringRegistration = await this.canResumeInitialRegistration(user, contact, trx);
         if (
           !recoveringRegistration &&
           (!hasVerifiedContact(user, contact) || !isInGoodStanding(user))
@@ -609,7 +605,7 @@ export class AuthenticationService {
       if (consumed.purpose === 'REGISTRATION_OTP') {
         if (
           isWhatsAppLoginChallenge(challengeId) &&
-          !(await this.canResumeInitialPhoneRegistration(user, contact, trx))
+          !(await this.canResumeInitialRegistration(user, contact, trx))
         )
           throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
         // The conditional write also fences suspension/deactivation between
@@ -708,7 +704,7 @@ export class AuthenticationService {
         if (isWhatsAppLoginChallenge(challengeId)) {
           const eligible =
             challenge.purpose === 'REGISTRATION_OTP'
-              ? await this.canResumeInitialPhoneRegistration(user, contact, trx)
+              ? await this.canResumeInitialRegistration(user, contact, trx)
               : challenge.purpose === 'LOGIN_OTP' &&
                 hasVerifiedContact(user, contact) &&
                 isInGoodStanding(user) &&
@@ -1260,18 +1256,17 @@ export class AuthenticationService {
     });
   }
 
-  private async canResumeInitialPhoneRegistration(
+  private async canResumeInitialRegistration(
     user: User,
     contact: OtpDeliveryBinding,
     trx: PrismaTx,
   ): Promise<boolean> {
     if (
-      contact.channel !== 'whatsapp' ||
       !ownsContact(user, contact) ||
       user.status !== 'PENDING_VERIFICATION' ||
       user.phoneVerifiedAt ||
-      user.email !== null ||
       user.emailVerifiedAt ||
+      (contact.channel === 'email' ? user.phoneNumber !== null : user.email !== null) ||
       !user.isActive ||
       user.deletedAt ||
       this.attempts.isLocked(user)
@@ -1300,37 +1295,24 @@ export class AuthenticationService {
     return current?.id === before.id ? current : null;
   }
 
-  private async findRecoverablePhoneRegistration(
+  private async findRecoverableRegistration(
     before: User,
     contact: OtpDeliveryBinding,
     password: string,
     trx: PrismaTx,
   ): Promise<User | null> {
-    if (contact.channel !== 'whatsapp') return null;
     await lockAuthAccount(trx, before.id);
     const current = await this.findByContact(contact, trx);
     const sameAccount = current?.id === before.id;
-    // Every duplicate phone signup pays one password KDF, including ineligible
+    // Every duplicate signup pays one password KDF, including ineligible
     // accounts. Verify the current hash only after the shared account lock: a
     // concurrent password or identity change must not authorize this recovery.
     const passwordMatches = await this.passwords.verify(
       sameAccount ? current.passwordHash : null,
       password,
     );
-    if (
-      !current ||
-      !sameAccount ||
-      !current.passwordHash ||
-      !passwordMatches ||
-      !ownsContact(current, contact) ||
-      current.status !== 'PENDING_VERIFICATION' ||
-      current.phoneVerifiedAt ||
-      current.deletedAt ||
-      !current.isActive ||
-      this.attempts.isLocked(current)
-    )
-      return null;
-    return current;
+    if (!sameAccount || !current?.passwordHash || !passwordMatches) return null;
+    return (await this.canResumeInitialRegistration(current, contact, trx)) ? current : null;
   }
 
   private findByContact(contact: OtpDeliveryBinding, trx?: PrismaTx) {

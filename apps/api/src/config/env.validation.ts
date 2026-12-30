@@ -14,7 +14,6 @@ const PRODUCTION_MAX_OTP_VERIFY_THROTTLE_LIMIT = 20;
 /** The coarse per-IP ceiling a hardened environment will boot with. */
 const PRODUCTION_MAX_GLOBAL_THROTTLE_LIMIT = 100;
 
-
 /**
  * The validated environment, remembered from boot.
  *
@@ -45,7 +44,11 @@ export function validatedEnv(): AppEnv {
 }
 
 export function validateEnv(raw: Record<string, unknown>): AppEnv {
-  const parsed = envSchema.safeParse(raw);
+  // In auto mode use implicit TLS on 465. The hardened transport requires
+  // STARTTLS on all other ports.
+  const input =
+    raw.SMTP_SECURE === 'auto' ? { ...raw, SMTP_SECURE: Number(raw.SMTP_PORT) === 465 } : raw;
+  const parsed = envSchema.safeParse(input);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((i) => `  - ${i.path.join('.') || '(root)'}: ${i.message}`)
@@ -55,7 +58,7 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
 
   const env = parsed.data;
   const hardened = isHardenedRuntime(env);
-  const issues: string[] = runtimeSafetyProblems(env, raw).map((issue) => `  - ${issue}`);
+  const issues: string[] = runtimeSafetyProblems(env, input).map((issue) => `  - ${issue}`);
 
   if (hardened && env.AUTH_REGISTER_THROTTLE_LIMIT > PRODUCTION_MAX_REGISTER_THROTTLE_LIMIT) {
     issues.push(
