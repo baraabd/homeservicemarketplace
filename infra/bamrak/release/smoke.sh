@@ -92,6 +92,8 @@ JS
 
 # Exercise real dump credentials and shared-volume ownership without scheduling
 # a backup or contacting an external object store.
+# Evaluate id inside the backup container, never in the runner shell.
+# shellcheck disable=SC2016
 "${dc[@]}" run --rm --no-deps -T --entrypoint sh backup -ec '
   test "$(id -u)" = 100
   test -r /source/restricted && test -r /source/media && test -w /store || exit 1

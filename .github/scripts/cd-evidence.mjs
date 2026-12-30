@@ -445,6 +445,9 @@ export async function waitForEvidence(
     throw new Error('Invalid CD evidence wait request');
   }
   const deadline = now() + target.waitSeconds * 1000;
+  // Each snapshot rereads all required runs, artifacts and checks. Bound the
+  // number of complete snapshots even if CodeQL lags behind the CI gate.
+  let pollMs = 15_000;
   for (;;) {
     const snapshot = await collect(target, token);
     const result = assessSnapshot(snapshot, { ...target, now: now() });
@@ -453,7 +456,8 @@ export async function waitForEvidence(
     const remaining = deadline - now();
     if (remaining <= 0) throw new Error('Required GitHub evidence is still missing or pending');
     progress('WAIT required GitHub evidence is missing or pending');
-    await pause(Math.min(15_000, remaining));
+    await pause(Math.min(pollMs, remaining));
+    pollMs = Math.min(150_000, pollMs * 2);
   }
 }
 
