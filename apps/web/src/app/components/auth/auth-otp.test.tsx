@@ -739,6 +739,18 @@ describe.each(['en', 'ar'] as const)('OTP challenge recovery (%s)', (lang) => {
     },
   );
 
+  it('offers sign-in without revealing account status or making an automatic resend', async () => {
+    await openOtp('/signup');
+    expect(
+      screen.getByText(lang === 'ar' ? /البريد غير المرغوب فيه/ : /junk folder/),
+    ).toBeVisible();
+    const before = mock.history.post.map((request) => request.url);
+    fireEvent.click(screen.getByRole('button', { name: lang === 'ar' ? 'دخول' : 'Log In' }));
+    await waitFor(() => expect(document.querySelector('input[type="password"]')).toHaveValue(''));
+    expect(screen.queryByTestId('otp-input')).not.toBeInTheDocument();
+    expect(mock.history.post.map((request) => request.url)).toEqual(before);
+  });
+
   it('recovers an expired signup challenge through the existing verification-link page', async () => {
     mock.onPost('/v1/auth/resend-otp').reply(400, { error: { code: 'AUTH_OTP_EXPIRED' } });
     await openOtp('/signup');

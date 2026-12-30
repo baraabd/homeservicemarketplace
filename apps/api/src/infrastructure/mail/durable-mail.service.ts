@@ -44,13 +44,14 @@ import {
  *  phone registration shares the same budget, including the original signup,
  *  so moving between signup and login cannot reset the recipient ceiling. The
  *  issuing transaction holds the account lock so count + insert is serialized.
- *  Registration and authenticated contact enrollment retain their own gates. */
+ *  Email signup, restarts and resends all use the registration template. */
 export const AUTH_THROTTLE = { limit: 6, windowMs: 15 * 60_000 } as const;
 const WHATSAPP_SIGN_IN_TEMPLATES = ['auth.login_otp', 'auth.registration_otp'] as const;
 const THROTTLED_TEMPLATES: ReadonlySet<string> = new Set([
   'auth.password_reset',
   'auth.password_reset_otp',
   'auth.email_verification',
+  'auth.registration_otp',
   'auth.email_contact_otp',
 ]);
 

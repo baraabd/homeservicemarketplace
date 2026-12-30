@@ -167,6 +167,43 @@ describe('S03 runtime safety', () => {
       expect(() => validateEnv({ ...deployed, ...override })).toThrow(/SMTP_USER/);
     },
   );
+  it.each(['prod', 'staging'])('requires outbound SMTP in %s when configured', (APP_ENV) => {
+    const config = { ...deployed, APP_ENV };
+    for (const SMTP_HOST of ['', ' ', 'mailpit', 'MailHog.', ' MAILPIT ']) {
+      expect(() => validateEnv({ ...config, SMTP_HOST })).toThrow(/SMTP_HOST/);
+    }
+    for (const SMTP_FROM of ['', ' ', 'noreply@deployment.local', 'Team <a@x.LOCAL> ']) {
+      expect(() => validateEnv({ ...config, SMTP_FROM })).toThrow(/SMTP_FROM/);
+    }
+  });
+  it.each([
+    ['465', true],
+    ['587', false],
+    ['2525', false],
+  ] as const)('selects SMTP TLS automatically on port %s', (SMTP_PORT, expected) => {
+    expect(validateEnv({ ...deployed, SMTP_PORT, SMTP_SECURE: 'auto' }).SMTP_SECURE).toBe(expected);
+  });
+  it('rejects mismatched standard ports and unknown TLS modes while allowing custom relays', () => {
+    for (const [SMTP_PORT, SMTP_SECURE] of [
+      ['465', 'false'],
+      ['587', 'true'],
+      ['2525', 'typo'],
+    ]) {
+      expect(() => validateEnv({ ...deployed, SMTP_PORT, SMTP_SECURE })).toThrow(/SMTP_SECURE/);
+    }
+    expect(validateEnv({ ...deployed, SMTP_PORT: '2465', SMTP_SECURE: 'true' }).SMTP_SECURE).toBe(
+      true,
+    );
+  });
+  it('keeps test inboxes available to local development and CI', () => {
+    const smtp = { SMTP_HOST: 'mailpit', SMTP_PORT: 1025, SMTP_FROM: 'noreply@test.local' };
+    for (const NODE_ENV of ['development', 'test']) {
+      expect(validateEnv({ ...base, NODE_ENV, ...smtp })).toMatchObject({
+        ...smtp,
+        SMTP_SECURE: false,
+      });
+    }
+  });
   it('refuses process-wide disabled TLS certificate verification in hardened mode', () => {
     expect(() => validateEnv({ ...deployed, NODE_TLS_REJECT_UNAUTHORIZED: '0' })).toThrow(
       /NODE_TLS_REJECT_UNAUTHORIZED/,
@@ -209,8 +246,8 @@ describe('S03 deployment preflight', () => {
     { DATABASE_URL: 'not-a-url' },
     { S3_ENDPOINT: 'http://storage.example.test' },
     { S3_PUBLIC_BASE_URL: 'https://u:secret@cdn.example.test' },
-    { SMTP_HOST: '' },
-    { SMTP_FROM: 'noreply@deployment.local' },
+    { SMTP_HOST: undefined },
+    { SMTP_FROM: undefined },
     { FRONTEND_URL: 'http://example.test' },
     { OUTBOX_WORKER_ENABLED: false },
     { JWT_ACCESS_SECRET: 'ci_only_dummy_secret_at_least_32_chars_long' },

@@ -3,7 +3,7 @@ import { ProviderAssistance } from '../../features/tracking/ProviderAssistance';
 import { authFailure, beforeChallenge, progress } from '../../../lib/tracking/registration';
 import { getChoice, observeChoice, sessionHeader } from '../../../lib/tracking/consent';
 import { Suspense, lazy, useSyncExternalStore, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Lock, Mail, User } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CURRENT_LEGAL_DOCUMENTS,
@@ -11,6 +11,7 @@ import {
   type LegalAcceptanceInput,
 } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
+import { PasswordVisibilityButton } from './PasswordVisibilityButton';
 import { TextField } from '../ds/TextField';
 import { useLang } from '../../i18n/LanguageContext';
 import { getLegalDocuments } from '../../../lib/auth-api';
@@ -232,6 +233,7 @@ export function SignUpScreen({
         const sent = progress(role, 'contact_entered', phoneNumber);
         delivery.current = { session: sessionHeader(), sent };
       }
+      setShowPw(false);
       setStep(2);
       return;
     }
@@ -258,6 +260,7 @@ export function SignUpScreen({
           throw new Error('The verification request could not be confirmed.');
         if (track) void progress(role, 'otp_sent');
         clearSignupDraft();
+        setShowPw(false);
         if (channel === 'whatsapp') setPassword('');
         setChallenge({ ...issued, channel: issued.channel ?? channel });
         setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
@@ -582,19 +585,10 @@ export function SignUpScreen({
                   leadingIcon={<Lock size={16} />}
                   hint={t('minPassword')}
                   trailingIcon={
-                    <button
-                      type="button"
-                      onClick={() => setShowPw((v) => !v)}
-                      aria-label={consentCopy.showPassword}
-                      aria-pressed={showPw}
-                      className="flex items-center justify-center w-11 h-11 -me-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-                    >
-                      {showPw ? (
-                        <EyeOff size={18} aria-hidden="true" />
-                      ) : (
-                        <Eye size={18} aria-hidden="true" />
-                      )}
-                    </button>
+                    <PasswordVisibilityButton
+                      visible={showPw}
+                      onToggle={() => setShowPw((visible) => !visible)}
+                    />
                   }
                 />
                 <PasswordStrength password={password} />
@@ -726,6 +720,22 @@ export function SignUpScreen({
                     : 'Use a verification link instead'
               }
             />
+          )}
+
+          {step === 3 && challenge && (challenge.channel ?? channel) === 'email' && (
+            <p className="mt-4 text-center text-sm text-slate-600">
+              {lang === 'ar'
+                ? 'لم يصلك الرمز؟ تحقّق من البريد غير المرغوب فيه. إذا سبق أن سجّلت بهذا البريد، استخدم كلمة مرورك الأصلية عند تسجيل الدخول.'
+                : 'No code? Check your junk folder. If you already signed up with this address, sign in with your original password.'}{' '}
+              <button
+                type="button"
+                disabled={isVerifying || isResending}
+                onClick={onBack}
+                className={`min-h-11 font-semibold underline ${experience.classes.accentText}`}
+              >
+                {t('login')}
+              </button>
+            </p>
           )}
 
           <div className="h-4" />

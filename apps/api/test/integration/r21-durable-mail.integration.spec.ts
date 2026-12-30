@@ -315,6 +315,36 @@ suite('R21 durable mail (real Postgres)', () => {
   );
 
   withMailpit(
+    'a pending signup can request another email and verify only the latest challenge',
+    async () => {
+      const first = await register();
+      const [original] = await mailpitFor(first.address);
+      const previousCode = /code is (\d{6})/.exec(original!.Text)?.[1];
+      expect(previousCode).toBeDefined();
+
+      const next = await register(first.address);
+      const messages = await mailpitFor(first.address);
+      expect(messages).toHaveLength(2);
+      const retry = messages.find((message) => message.ID !== original!.ID);
+      const code = /code is (\d{6})/.exec(retry!.Text)?.[1];
+      expect(code).toBeDefined();
+      expect(next.user).toEqual(first.user);
+      expect(next.challenge.challengeId).not.toBe(first.challenge.challengeId);
+      await expect(
+        s.auth.verifyOtp(first.challenge.challengeId, previousCode, ctx),
+      ).rejects.toBeDefined();
+      expect(await prisma.session.count({ where: { userId: first.user.id } })).toBe(0);
+      await s.auth.verifyOtp(next.challenge.challengeId, code, ctx);
+      expect(await prisma.user.findUniqueOrThrow({ where: { id: first.user.id } })).toMatchObject({
+        status: 'ACTIVE',
+        emailVerifiedAt: expect.any(Date),
+      });
+      await register(first.address);
+      expect(await mailpitFor(first.address)).toHaveLength(2);
+    },
+  );
+
+  withMailpit(
     'password-reset link is correct, single-use, and an expired link is refused',
     async () => {
       const f = await register();

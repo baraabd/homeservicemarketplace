@@ -268,16 +268,28 @@ describe('K02 signup consent', () => {
     expect(((await screen.findByRole('checkbox')) as HTMLInputElement).checked).toBe(false);
   });
 
-  it('names the password visibility control and reports its state', async () => {
+  it.each(['en', 'ar'])('keeps focus and the exact password across toggles (%s)', async (lang) => {
     renderSignup();
-    await goToStep2();
-    const toggle = screen.getByRole('button', { name: 'Show password' });
+    const { password } = await goToStep2();
+    if (lang === 'ar') fireEvent.click(screen.getByTestId('lang-toggle'));
+    const toggle = screen.getByRole('button', {
+      name: lang === 'ar' ? 'إظهار كلمة المرور' : 'Show password',
+    });
     expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await act(async () => toggle.click());
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveFocus();
     expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    expect(
-      (document.querySelector('input[autocomplete="new-password"]') as HTMLInputElement).type,
-    ).toBe('text');
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveAttribute('spellcheck', 'false');
+    expect(password).toHaveValue('k02-Correct-Horse-9');
+    fireEvent.change(password, { target: { value: 'edited-Correct-Horse-8!' } });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(password).toHaveAttribute('type', 'password');
+    expect(password).toHaveAttribute('autocomplete', 'new-password');
+    expect(password).toHaveValue('edited-Correct-Horse-8!');
+    expect(mock.history.post.some((req) => req.url === '/v1/auth/register')).toBe(false);
   });
 
   it('page copy versions equal the server registry (drift guard)', () => {

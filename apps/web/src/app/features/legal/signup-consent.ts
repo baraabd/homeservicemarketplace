@@ -16,7 +16,6 @@ export const SIGNUP_CONSENT_COPY = {
     closed: 'Sign-up opens once the terms and privacy notice are approved.',
     stale:
       'The terms or privacy notice changed while you were signing up. Please read the current version and tick the box again.',
-    showPassword: 'Show password',
   },
   ar: {
     statement: 'أوافق على شروط الخدمة وأقرّ بأنني اطّلعت على إشعار الخصوصية.',
@@ -30,7 +29,6 @@ export const SIGNUP_CONSENT_COPY = {
     closed: 'يُفتح التسجيل بعد اعتماد الشروط وإشعار الخصوصية.',
     stale:
       'تغيّرت الشروط أو إشعار الخصوصية أثناء تسجيلك. اقرأ الإصدار الحالي ثم حدّد المربع مجدداً.',
-    showPassword: 'إظهار كلمة المرور',
   },
 } as const;
 
@@ -67,11 +65,7 @@ export function readSignupDraft(): SignupDraft | null {
   }
 }
 
-export function writeSignupDraft(draft: {
-  step: number;
-  name: string;
-  email: string;
-}): void {
+export function writeSignupDraft(draft: { step: number; name: string; email: string }): void {
   try {
     if (!draft.name && !draft.email) {
       window.sessionStorage.removeItem(DRAFT_KEY);
