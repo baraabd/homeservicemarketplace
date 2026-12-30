@@ -92,7 +92,7 @@ export function DataTable({
   title: string;
   columns: string[];
   children: ReactNode;
-  next: string | null;
+  next?: string | null;
 }) {
   const { t } = useReportText();
   const { cursor, change } = useFilters();
@@ -112,7 +112,7 @@ export function DataTable({
           <tbody>{children}</tbody>
         </table>
       </div>
-      {(next || cursor) && (
+      {next !== undefined && (next || cursor) && (
         <div className="tr-row tr-end">
           {cursor && (
             <button className="ar-button" onClick={() => change({ cursor: undefined })}>

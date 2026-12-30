@@ -11,7 +11,27 @@ import {
 } from '../certified-directory/directory-data';
 import './public-professionals.css';
 
-type Props = { lang: 'ar' | 'en'; city: string; signedIn: boolean };
+type Props = {
+  lang: 'ar' | 'en';
+  city: string;
+  signedIn: boolean;
+  cityLabel?: string;
+  categoryId?: string;
+};
+
+function emptyMessage(ar: boolean, city: string, specialty: boolean, more: boolean) {
+  if (specialty)
+    return ar
+      ? 'لا تظهر ملفات لهذا التخصص ضمن النتائج المعروضة حاليًا.'
+      : 'No matching specialty in this directory preview.';
+  if (more)
+    return ar
+      ? 'تصفّح الدليل لرؤية المزيد من المهنيين.'
+      : 'Browse the directory for more profiles.';
+  if (city)
+    return ar ? `لا توجد ملفات معتمدة في ${city} حاليًا.` : `No certified profiles in ${city} yet.`;
+  return ar ? 'لا توجد ملفات معتمدة حاليًا.' : 'No certified profiles yet.';
+}
 
 function Portrait({ profile }: Pick<Listing, 'profile'>) {
   const src = resolveMediaUrl(profile.avatarUrl);
@@ -34,7 +54,7 @@ function Portrait({ profile }: Pick<Listing, 'profile'>) {
   );
 }
 
-export function PublicProfessionals({ lang, city, signedIn }: Props) {
+export function PublicProfessionals({ lang, city, signedIn, cityLabel, categoryId }: Props) {
   const ar = lang === 'ar';
   const { user } = useAuth();
   const access = directoryAccess(signedIn && Boolean(user));
@@ -54,7 +74,13 @@ export function PublicProfessionals({ lang, city, signedIn }: Props) {
     staleTime: 60_000,
     retry: false,
   });
-  const featured = listings.data?.items.slice(0, 4) ?? [];
+  // The endpoint filters by city, not specialty. Never suggest the preview is exhaustive.
+  const items = listings.data?.items ?? [];
+  const featured = (
+    categoryId
+      ? items.filter((item) => item.specialties.some((service) => service.id === categoryId))
+      : items
+  ).slice(0, 4);
   return (
     <section
       id="professionals"
@@ -65,7 +91,12 @@ export function PublicProfessionals({ lang, city, signedIn }: Props) {
       <div className="bm-pros-header">
         <h2 id="bm-pros-title">{ar ? 'مهنيون معتمدون' : 'Certified professionals'}</h2>
         <Link to={access.directory + query} className="bm-pros-all">
-          {ar ? 'عرض الكل' : 'View all'} <Arrow size={17} aria-hidden />
+          {categoryId
+            ? (ar ? 'كل التخصصات في ' : 'All trades in ') + (cityLabel || location)
+            : ar
+              ? 'عرض الكل'
+              : 'View all'}{' '}
+          <Arrow size={17} aria-hidden />
         </Link>
       </div>
       {listings.isPending ? (
@@ -135,17 +166,12 @@ export function PublicProfessionals({ lang, city, signedIn }: Props) {
       ) : (
         <div className="bm-pros-notice" role="status">
           <UsersRound size={22} aria-hidden />
-          {listings.data?.nextCursor
-            ? ar
-              ? 'تصفّح الدليل لرؤية المزيد من المهنيين.'
-              : 'Browse the directory for more profiles.'
-            : location
-              ? ar
-                ? `لا توجد ملفات معتمدة في ${location} حاليًا.`
-                : `No certified profiles in ${location} yet.`
-              : ar
-                ? 'لا توجد ملفات معتمدة حاليًا.'
-                : 'No certified profiles yet.'}
+          {emptyMessage(
+            ar,
+            cityLabel || location,
+            Boolean(categoryId),
+            Boolean(listings.data?.nextCursor),
+          )}
           {location && (
             <Link to={access.directory}>{ar ? 'تصفّح كل المدن' : 'Browse all cities'}</Link>
           )}

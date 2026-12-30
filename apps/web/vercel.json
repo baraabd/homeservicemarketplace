@@ -7,10 +7,11 @@
   "git": {
     "deploymentEnabled": false
   },
+  "cleanUrls": true,
   "rewrites": [
     {
       "source": "/(.*)",
-      "destination": "/index.html"
+      "destination": "/app"
     }
   ],
   "headers": [

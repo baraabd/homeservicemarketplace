@@ -9,7 +9,14 @@ import {
   langToggle,
 } from './fixtures';
 import { serveVendoredAssets } from './prototype-assets';
-import { overview, lead, eventItem, funnels, settings } from '../src/test-support/tracking-reports';
+import {
+  overview,
+  lead,
+  eventItem,
+  funnels,
+  settings,
+  searchReport,
+} from '../src/test-support/tracking-reports';
 
 async function checkAccessibility(page: Page, selector = '[data-testid="tracking-center"]') {
   const audit = await new AxeBuilder({ page })
@@ -90,4 +97,34 @@ test('admin tracks a provider from a filtered report to the recovery timeline in
   await expect(page.getByLabel('Unique pages')).toHaveValue('5');
   await checkAccessibility(page);
   await expectNoHorizontalPageOverflow(page);
+});
+
+test('search performance separates AI and brand data from visit filters across locales', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'ar');
+  await serveVendoredAssets(page);
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: { '/admin/tracking/search-console': searchReport },
+  });
+  await page.goto('/admin/tracking?report=seo');
+  await expect(page.getByRole('link', { name: 'بحث Google (SEO)' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(page.getByText('بأمرك سوريا')).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'ملخّصات Google ووضع الذكاء الاصطناعي' }),
+  ).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await checkAccessibility(page);
+  await page.getByRole('tab', { name: 'الصفحات' }).click();
+  await expect(page.getByRole('cell', { name: searchReport.pages[0].key })).toBeVisible();
+  await langToggle(page).click();
+  await page.getByRole('button', { name: 'Dark theme' }).click();
+  await page.getByRole('tab', { name: 'Countries' }).click();
+  await expect(page.getByText('Syria (SYR)')).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await checkAccessibility(page);
 });

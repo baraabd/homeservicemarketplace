@@ -15,6 +15,12 @@
     "mobile-apps.json",
     "src/lib/auth-cookie-names.ts",
     "../../packages/contracts/src/technical-routing.ts",
-    "../../packages/contracts/src/technical-monitor.ts"
+    "../../packages/contracts/src/technical-monitor.ts",
+    "search-build.ts",
+    "../../packages/contracts/src/service-catalog.ts",
+    "src/app/features/landing/information.ts",
+    "src/app/features/landing/local/content.ts",
+    "src/app/features/landing/search-identity.ts",
+    "src/app/features/landing/service-guides.ts"
   ]
 }

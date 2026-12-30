@@ -12,6 +12,7 @@ import { AppConfigService } from '../../src/config/app-config.service';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
 import { PermissionResolverService } from '../../src/modules/iam/authorization/services/permission-resolver.service';
+import { SearchConsoleService } from '../../src/modules/tracking/admin/search-console.service';
 import { TrackingAdminController } from '../../src/modules/tracking/admin/tracking-admin.controller';
 import {
   TrackingAdminService,
@@ -35,6 +36,7 @@ async function boot() {
   const builder = Test.createTestingModule({
     controllers: [TrackingAdminController],
     providers: [
+      SearchConsoleService,
       TrackingAdminService,
       TrackingExplorerRepository,
       TrackingReportsRepository,
@@ -89,6 +91,7 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
   });
 
   it.each([
+    'search-console',
     'overview',
     'funnels',
     'leads',
@@ -110,6 +113,23 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
     await get().expect(403);
     expect(readRows).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('audits Search Console reads, including disconnected responses, without recording filters', async () => {
+    grants.mockResolvedValue(new Set(TRACKING_READ_ACCESS));
+    const report = () =>
+      request(app.getHttpServer())
+        .get(base + '/search-console?siteUrl=https://other.example')
+        .set('x-request-id', 'google-report');
+    await report()
+      .expect('cache-control', 'private, no-store')
+      .expect(200, { status: 'not_configured' });
+    expect(audit).toHaveBeenCalledWith({
+      data: { actorId, action: 'search-console', requestId: 'google-report' },
+      select: { id: true },
+    });
+    audit.mockRejectedValueOnce(new Error('offline'));
+    await report().expect(500);
   });
 
   it('rejects all writes without write permission and enforces cookie CSRF', async () => {

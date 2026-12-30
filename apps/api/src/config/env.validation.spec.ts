@@ -34,6 +34,18 @@ describe('validateEnv', () => {
     expect(env.MONEY_RECONCILIATION_ENABLED).toBe(false);
   });
 
+  it('allows the API to start without Search Console credentials in Compose', () => {
+    const env = validateEnv({
+      ...baseEnv,
+      GSC_SITE_URL: '',
+      GSC_PRIVATE_KEY: '',
+      GSC_CLIENT_EMAIL: '',
+    });
+    expect(env.GSC_SITE_URL).toBeUndefined();
+    expect(env.GSC_CLIENT_EMAIL).toBeUndefined();
+    expect(env.GSC_PRIVATE_KEY).toBeUndefined();
+  });
+
   it('requires an explicit reconciliation rollout switch', () => {
     expect(
       validateEnv({ ...baseEnv, MONEY_RECONCILIATION_ENABLED: 'true' })

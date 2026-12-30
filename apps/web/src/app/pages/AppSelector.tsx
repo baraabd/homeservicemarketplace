@@ -133,6 +133,8 @@ export function AppSelector() {
           <div className="market-links">
             <section>
               <h3>{ar ? 'عن بأمرك' : 'About BAmrak'}</h3>
+              <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
+              <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
               <a href="#how">{ar ? 'كيف يعمل؟' : 'How it works'}</a>
               <a href="#apps">{ar ? 'التطبيقات' : 'Apps'}</a>
               <Link
@@ -149,7 +151,11 @@ export function AppSelector() {
             <section>
               <h3>{ar ? 'الموارد' : 'Resources'}</h3>
               <Link to="/tools">{ar ? 'أدوات مفيدة' : 'Useful tools'}</Link>
-              <a href="#how">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</a>
+              <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
+              <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
+              <Link to="/cities">{ar ? 'دليل المدن' : 'City guides'}</Link>
+              <Link to="/guides">{ar ? 'مركز المعرفة' : 'Guides'}</Link>
+              <Link to="/faq">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</Link>
             </section>
             <section>
               <h3>{ar ? 'للمهنيين' : 'For professionals'}</h3>

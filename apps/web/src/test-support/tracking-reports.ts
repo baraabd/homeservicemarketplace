@@ -1,6 +1,7 @@
 import {
   TRACKING_KPIS,
   type TrackingOverview,
+  type SearchConsoleReport,
   type TrackingLeadDetail,
   type TrackingEventItem,
   type TrackingSettings,
@@ -101,3 +102,18 @@ const contact = {
   averageSeconds: null,
 };
 export const funnels: TrackingFunnels = { customer: [start, contact], provider: [start, contact] };
+
+const searchMetric = { clicks: 5, impressions: 80, ctr: 0.0625, position: 2.4 };
+export const searchReport = {
+  status: 'ready',
+  siteUrl: 'sc-domain:bamrak.com',
+  startDate: '2026-11-30',
+  endDate: '2026-12-27',
+  fetchedAt: '2026-12-30T06:00:00Z',
+  totals: { clicks: 10, impressions: 200, ctr: 0.05, position: 6.7 },
+  aiTotals: { clicks: 1, impressions: 50, ctr: 0.02 },
+  brandQueries: [{ key: 'بأمرك سوريا', ...searchMetric }],
+  queries: [{ key: 'خدمات منزلية', ...searchMetric }],
+  pages: [{ key: 'https://bamrak.com/cities/damascus/electrical', ...searchMetric }],
+  countries: [{ key: 'SYR', ...searchMetric }],
+} satisfies SearchConsoleReport;

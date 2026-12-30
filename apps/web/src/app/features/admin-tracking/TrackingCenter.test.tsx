@@ -11,6 +11,7 @@ import {
   eventItem,
   settings,
   funnels,
+  searchReport,
 } from '../../../test-support/tracking-reports';
 import TrackingCenter from './TrackingCenter';
 import { readFilters } from './tracking-filters';
@@ -214,5 +215,86 @@ describe('Campaign links and exports', () => {
     expect(req?.params).toMatchObject({ platform: 'web', category: 'error' });
     expect(req?.params).not.toHaveProperty('cursor');
     expect(req?.params).not.toHaveProperty('status');
+  });
+});
+
+describe('Google Search performance', () => {
+  const endpoint = path + '/search-console';
+  it('does not request search data for non-admin deep links', () => {
+    actor.roles = ['provider'];
+    open('?report=seo');
+    expect(screen.getByRole('alert')).toHaveTextContent('Administrator access required');
+    expect(mock.history.get).toHaveLength(0);
+  });
+  it('switches reports without forwarding filters or live polling to Google', async () => {
+    mock.onGet(endpoint).reply(200, searchReport);
+    open('?tab=events&platform=ios&cursor=1:event');
+    await screen.findByTestId('metric-visits');
+    expect(mock.history.get.some((req) => req.url === endpoint)).toBe(false);
+    fireEvent.click(screen.getByRole('link', { name: 'Google Search (SEO)' }));
+    expect(await screen.findByText('بأمرك سوريا')).toBeVisible();
+    expect(mock.history.get.filter((req) => req.url === endpoint).map((req) => req.params)).toEqual(
+      [{}],
+    );
+    expect(screen.queryByText('First page')).toBeNull();
+    expect(screen.queryByTestId('metric-visits')).toBeNull();
+    expect(screen.getByText('5%')).toBeVisible();
+    expect(screen.getByText('2%')).toBeVisible();
+    expect(screen.getByText('6.25%')).toBeVisible();
+    expect(screen.getByText('2026-11-30 – 2026-12-27')).toBeVisible();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Countries' }), { button: 0 });
+    expect(await screen.findByText('Syria (SYR)')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'Site and app visits' }));
+    expect(await screen.findByLabelText('Platform')).toHaveValue('ios');
+    expect(screen.getByTestId('url')).toHaveTextContent(
+      '?tab=events&platform=ios&cursor=1%3Aevent',
+    );
+  });
+  it('distinguishes setup, a connected empty site and an unavailable AI report', async () => {
+    mock.onGet(endpoint).replyOnce(200, { status: 'not_configured' });
+    mock.onGet(endpoint).replyOnce(200, { ...searchReport, totals: null });
+    mock.onGet(endpoint).reply(200, { ...searchReport, aiTotals: undefined, brandQueries: [] });
+    open('?report=seo&range=custom&from=2026-10-25&to=2025-01-01');
+    expect(await screen.findByText('Search Console is not connected yet.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Search Console' })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    );
+    expect(screen.queryByText('Clicks')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/Google returned no data/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/AI breakdown is temporarily unavailable/)).toBeVisible();
+    expect(screen.getByText('No rows reported for this group.')).toBeVisible();
+    expect(mock.history.get.every((req) => req.url === endpoint)).toBe(true);
+  });
+  it('identifies an unclicked brand query without treating a missing AI row as zero', async () => {
+    mock.onGet(endpoint).reply(200, {
+      ...searchReport,
+      aiTotals: null,
+      brandQueries: [
+        ...searchReport.brandQueries,
+        { key: 'بامرك', clicks: 0, impressions: 4, ctr: 0, position: 14 },
+      ],
+    });
+    open('?report=seo');
+    expect(await screen.findByText(/No clicks yet for/)).toHaveTextContent('بامرك');
+    expect(screen.getByText('Google reported no AI data for these dates.')).toBeVisible();
+    fireEvent.click(screen.getByText('How to check indexing and AI visibility'));
+    expect(screen.getByRole('link', { name: 'bamrak.com/sitemap.xml' })).toHaveAttribute(
+      'href',
+      'https://bamrak.com/sitemap.xml',
+    );
+  });
+  it('handles Arabic access errors without showing raw server details or old metrics', async () => {
+    window.localStorage.setItem('hsm.lang', 'ar');
+    mock.onGet(endpoint).replyOnce(200, searchReport);
+    mock.onGet(endpoint).reply(403, { message: 'Restricted server detail' });
+    open('?report=seo');
+    expect(await screen.findByText('بأمرك سوريا')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'تحديث' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('لا تملك صلاحية');
+    expect(screen.queryByText('بأمرك سوريا')).toBeNull();
+    expect(screen.queryByText('Restricted server detail')).toBeNull();
   });
 });
