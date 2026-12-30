@@ -9,6 +9,24 @@ import unittest
 from release import TARGETS, UPSTREAM
 
 SCRIPT = Path(__file__).with_name("publish.sh").resolve()
+CURL = r"""#!/usr/bin/env bash
+set -eu
+[[ -z ${REGISTRY_TOKEN:-} && $1 == -q && $* != *fixture* ]]
+[[ ${!#} =~ ^https://ghcr.io/token\?service=ghcr.io\&scope=repository:baraabd/bamrak-([a-z]+):pull$ ]]
+service=${BASH_REMATCH[1]}
+echo "$service" >> "$TMPDIR/probes"
+while [[ $1 != --output ]]; do shift; done
+if [[ $service == web ]]; then
+  case "$FAULT" in
+    public) echo '{"token":"public"}' > "$2"; printf 200; exit ;;
+    changed) if [[ -e $TMPDIR/pushed ]]; then echo '{"token":"public"}' > "$2"; printf 200; exit; fi ;;
+    unexpected) echo '{"message":"Forbidden"}' > "$2"; printf 403; exit ;;
+    timeout) exit 28 ;;
+  esac
+fi
+echo '{"errors":[{"code":"DENIED"}]}' > "$2"
+printf 403
+"""
 DOCKER = r"""#!/usr/bin/env bash
 set -eu
 if [[ $1 == login ]]; then
@@ -19,6 +37,7 @@ fi
 case "$1" in
   tag) [[ $2 == bamrak-*:"$GITHUB_SHA" && $3 == ghcr.io/baraabd/"${2%:*}":sha-"$GITHUB_SHA"-11-1 ]] ;;
   push)
+    touch "$TMPDIR/pushed"
     [[ $2 != *"$FAULT"* ]]
     printf '%s: digest: sha256:%064d size: 1024\n' "${2##*:}" 1
     ;;
@@ -37,12 +56,14 @@ esac
 
 class PublisherTests(unittest.TestCase):
     def test_partial_push_or_mismatched_download_never_emits_release(self):
-        for fault in ("none", "bamrak-backup", "readback"):
+        before_push = ("public", "unexpected", "timeout")
+        for fault in ("none", "bamrak-backup", "readback", "changed", *before_push):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
-                cli = root / "docker"
-                cli.write_text(DOCKER)
-                cli.chmod(0o700)
+                for name, script in (("docker", DOCKER), ("curl", CURL)):
+                    cli = root / name
+                    cli.write_text(script)
+                    cli.chmod(0o700)
                 sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
                 output = root / "output"
                 env = dict(PATH=f'{tmp}:{os.environ["PATH"]}', GITHUB_SHA=sha, GITHUB_RUN_ID="11",
@@ -51,8 +72,10 @@ class PublisherTests(unittest.TestCase):
                            GITHUB_REF="refs/heads/develop", FAULT=fault, TMPDIR=tmp)
                 result = subprocess.run(["bash", SCRIPT], capture_output=True, text=True, env=env)
                 self.assertEqual(list(root.glob("tmp.*")), [])
+                self.assertEqual((root / "pushed").exists(), fault not in before_push)
                 if fault == "none":
                     self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertCountEqual((root / "probes").read_text().splitlines(), list(TARGETS) * 2)
                     payload = json.loads(output.read_text().removeprefix("digests="))
                     self.assertEqual(payload.keys(), TARGETS.keys() | UPSTREAM.keys())
                 else:
