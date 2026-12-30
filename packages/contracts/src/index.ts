@@ -72,3 +72,6 @@ export type * from './guest-funnel';
 
 export { notificationRoute } from './notification-route';
 export type * from './notification-route';
+
+export * from './tracking';
+export * from './tracking-admin';
