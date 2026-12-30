@@ -5,6 +5,7 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
+        BAMRAK_COMPACT_BUILD: "true"
         SOURCE_SHA: "${SOURCE_COMMIT:?Build requires the current Git commit}"
         VITE_API_URL: https://api.bamrak.com
         VITE_AUTH_COOKIE_PREFIX: hsm

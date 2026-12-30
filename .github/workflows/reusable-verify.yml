@@ -91,6 +91,8 @@ jobs:
         run: pnpm --filter @homeservicemarketplace/database typecheck
       - name: Build database
         run: pnpm --filter @homeservicemarketplace/database build
+      - name: Compare compact database output against the checked build
+        run: sh infra/bamrak/compare-build.sh database
 
   verify-api:
     name: Verify API (lint / typecheck / unit / build)
@@ -122,6 +124,8 @@ jobs:
         run: pnpm --filter @homeservicemarketplace/api test
       - name: Build api
         run: pnpm --filter @homeservicemarketplace/api build
+      - name: Compare compact API output against Nest
+        run: sh infra/bamrak/compare-build.sh api
 
   verify-web:
     name: Verify Web (lint / typecheck / unit / build)
@@ -180,3 +184,7 @@ jobs:
         env:
           VITE_API_URL: https://api.example.com
         run: pnpm --filter @homeservicemarketplace/web build
+      - name: Compare compact web output against the checked web build
+        env:
+          VITE_API_URL: https://api.example.com
+        run: sh infra/bamrak/compare-build.sh web

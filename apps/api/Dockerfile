@@ -47,12 +47,16 @@ RUN node scripts/runtime/toolchain.cjs && pnpm install --frozen-lockfile
 # musl engine in a separate process and writes the completion record.
 RUN pnpm --filter @homeservicemarketplace/database generate
 
-# Build in dependency order: contracts → database → api. `nest build` is
-# invoked directly rather than via the api's `build` script (which re-runs
-# build:deps) so the ordering is explicit and nothing is built twice.
+# The two Hetzner targets share the same bounded builder. CI type-checks
+# every workspace and compares the compact output to the full build.
 RUN pnpm --filter @homeservicemarketplace/contracts build
-RUN pnpm --filter @homeservicemarketplace/database build
-RUN pnpm --filter @homeservicemarketplace/api exec nest build
+ARG BAMRAK_COMPACT_BUILD=false
+RUN if [ "$BAMRAK_COMPACT_BUILD" = true ]; then \
+      sh infra/bamrak/emit.sh database; \
+    else pnpm --filter @homeservicemarketplace/database build; fi
+RUN if [ "$BAMRAK_COMPACT_BUILD" = true ]; then \
+      sh infra/bamrak/emit.sh api; \
+    else pnpm --filter @homeservicemarketplace/api exec nest build; fi
 
 # Self-contained production bundle: prod dependencies only, workspace deps
 # materialised as real directories carrying the dist/ output built above.

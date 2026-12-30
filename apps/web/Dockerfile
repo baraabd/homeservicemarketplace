@@ -31,7 +31,10 @@ ENV VITE_API_URL=${VITE_API_URL} \
     VITE_CSP_MEDIA_ORIGINS=${VITE_CSP_MEDIA_ORIGINS} \
     VITE_CSP_UPLOAD_ORIGINS=${VITE_CSP_UPLOAD_ORIGINS}
 RUN node apps/web/scripts/check-image-build.mjs
-RUN pnpm --filter @homeservicemarketplace/web build
+ARG BAMRAK_COMPACT_BUILD=false
+RUN if [ "$BAMRAK_COMPACT_BUILD" = true ]; then \
+      pnpm --filter @homeservicemarketplace/contracts build && sh infra/bamrak/emit.sh web; \
+    else pnpm --filter @homeservicemarketplace/web build; fi
 # Public build identity only, derived from this exact emitted document.
 RUN SOURCE_SHA=${SOURCE_SHA} WEB_CONFIG_FINGERPRINT=${WEB_CONFIG_FINGERPRINT} \
     node scripts/production/security-app/web-build-identity.cjs --write-build-info \
