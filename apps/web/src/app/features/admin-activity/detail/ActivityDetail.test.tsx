@@ -239,14 +239,12 @@ describe('protected content', () => {
     expect(http.history.post).toHaveLength(0);
   });
   it('opens only after an explicit reason, normalizes ticket numbers and closes on hide', async () => {
-    http
-      .onPost(base + '/access/drafts/draft')
-      .reply(200, {
-        ...grant(),
-        description: 'Sensitive text',
-        specialty: 'Plumbing',
-        workType: 'Repair',
-      });
+    http.onPost(base + '/access/drafts/draft').reply(200, {
+      ...grant(),
+      description: 'Sensitive text',
+      specialty: 'Plumbing',
+      workType: 'Repair',
+    });
     renderDetail('drafts', 'draft');
     await askForSupport();
     expect(await screen.findByText(message.body)).toBeInTheDocument();
@@ -274,13 +272,11 @@ describe('protected content', () => {
     const path = base + '/access/chats/chat';
     const access = grant();
     http.onPost(path).replyOnce(200, { ...access, items: [message], nextCursor: 'cursor' });
-    http
-      .onPost(path)
-      .replyOnce(200, {
-        ...access,
-        items: [{ ...message, id: 'first', body: 'Earlier message' }],
-        nextCursor: null,
-      });
+    http.onPost(path).replyOnce(200, {
+      ...access,
+      items: [{ ...message, id: 'first', body: 'Earlier message' }],
+      nextCursor: null,
+    });
     http.onPost(path).reply(403, {});
     renderDetail('chats', 'chat');
     await askForSupport();
@@ -305,12 +301,10 @@ describe('protected content', () => {
     http
       .onPost(base + '/access/chats/chat')
       .reply(200, { ...grant(), items: [message], nextCursor: null });
-    http
-      .onPost(path + '/pins')
-      .reply(200, {
-        ...caseState,
-        pins: [{ messageId: message.id, conversationId: 'chat', authorName: 'staff', createdAt }],
-      });
+    http.onPost(path + '/pins').reply(200, {
+      ...caseState,
+      pins: [{ messageId: message.id, conversationId: 'chat', authorName: 'staff', createdAt }],
+    });
     renderDetail('chats', 'chat');
     await screen.findByRole('option', { name: 'Dispute review' });
     fireEvent.change(screen.getByRole('combobox', { name: 'Reason for access' }), {
@@ -329,12 +323,10 @@ describe('protected content', () => {
   it('writes trimmed internal notes and shows the server response', async () => {
     const path = base + '/access/cases/case';
     http.onGet(path).reply(200, caseState);
-    http
-      .onPost(path + '/notes')
-      .reply(200, {
-        ...caseState,
-        notes: [{ id: 'one', body: 'Saved by server', authorName: 'staff', createdAt }],
-      });
+    http.onPost(path + '/notes').reply(200, {
+      ...caseState,
+      notes: [{ id: 'one', body: 'Saved by server', authorName: 'staff', createdAt }],
+    });
     renderDetail('cases', 'case');
     fireEvent.change(await screen.findByRole('textbox', { name: 'Internal note' }), {
       target: { value: '  Please verify price  ' },

@@ -265,19 +265,17 @@ it('opens account controls separately and refreshes the activity directory after
   const detail = '/v1/admin/users/' + user.id;
   let status = 'ACTIVE';
   http.onGet(path + 'users').reply(() => [200, page([{ ...user, status }])]);
-  http
-    .onGet(detail)
-    .reply(() => [
-      200,
-      {
-        ...user,
-        firstName: 'ليلى',
-        lastName: 'منصور',
-        isActive: status === 'ACTIVE',
-        status,
-        updatedAt: createdAt,
-      },
-    ]);
+  http.onGet(detail).reply(() => [
+    200,
+    {
+      ...user,
+      firstName: 'ليلى',
+      lastName: 'منصور',
+      isActive: status === 'ACTIVE',
+      status,
+      updatedAt: createdAt,
+    },
+  ]);
   http.onPatch(detail + '/status').reply(({ data }) => {
     status = JSON.parse(data).status;
     return [200, { user: { ...user, status } }];

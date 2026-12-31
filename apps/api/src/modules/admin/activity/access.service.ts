@@ -66,10 +66,13 @@ export class ActivityAccessService {
     };
     return this.authorized(actor, accessPermissions.chat, async (tx) => {
       const continuation = 'grantId' in input;
-      const access = continuation ? await currentGrant(tx, actor, input.grantId, target) : input;
+      const request = continuation
+        ? { existing: await currentGrant(tx, actor, input.grantId, target) }
+        : { opening: input };
+      const access = request.existing ?? request.opening;
       const scope = await roomScope(tx, actor.id, id);
       await checkReference(tx, actor.id, scope, access);
-      const grant = 'expiresAt' in access ? access : await issueGrant(tx, actor, target, access);
+      const grant = request.existing ?? (await issueGrant(tx, actor, target, access));
       const search = continuation ? input.query?.replace(/[\\%_]/g, '\\$&') : undefined;
       const rows = await tx.message.findMany({
         ...activityPage,
