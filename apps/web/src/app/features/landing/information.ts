@@ -4,7 +4,7 @@ export function informationPages(ar: boolean): SearchPage[] {
   const brand = ar ? ' | بأمرك' : ' | BAmrak';
   const home = { href: '/#services', label: ar ? 'اختر خدمة' : 'Choose a service' };
   const cities = { href: '/cities', label: ar ? 'دليل المدن' : 'City guides' };
-  const guides = { href: '/guides', label: ar ? 'مركز المعرفة' : 'Guides' };
+  const guides = { href: '/guides', label: ar ? 'المدوّنة والأدلة' : 'Blog and guides' };
   const faq = { href: '/faq', label: ar ? 'الأسئلة الشائعة' : 'FAQ' };
   const contact = { href: '/legal/contact', label: ar ? 'تواصل معنا' : 'Contact us' };
   const about = { href: '/about', label: ar ? 'من نحن' : 'About us' };
@@ -74,10 +74,10 @@ export function informationPages(ar: boolean): SearchPage[] {
     ),
     page(
       guides,
-      ar ? 'مركز المعرفة للخدمات المنزلية' : 'Home service guides',
+      ar ? 'مدوّنة بأمرك' : 'BAmrak journal',
       ar
-        ? 'ثلاثة أدلة تساعدك على كتابة طلب واضح، ومقارنة التكلفة، والاتفاق على تفاصيل الزيارة.'
-        : 'Three practical guides for describing your job, comparing costs and organising a visit.',
+        ? 'أفكار للبيت السوري، من أول خطوة في الصيانة إلى اختيار الألوان ومقارنة عروض المهنيين.'
+        : 'Ideas for Syrian homes, from planning a repair to choosing colours and comparing professional quotes.',
       ar
         ? [
             [

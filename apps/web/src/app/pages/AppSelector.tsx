@@ -1,6 +1,6 @@
 import { PrivacyChoices } from '../features/tracking/PrivacyChoices';
 import { nativeRuntime } from '../../runtime/environment';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { BriefcaseBusiness, CircleUserRound, MapPin, Menu, X } from 'lucide-react';
 import { Link } from 'react-router';
 import { useAuth } from '../../lib/auth-provider';
@@ -15,6 +15,7 @@ import {
 import { AppAccess } from '../features/landing/AppAccess';
 import { ServiceDiscovery } from '../features/landing/ServiceDiscovery';
 import { PublicProfessionals } from '../features/landing/PublicProfessionals';
+import { JournalSection } from '../features/landing/JournalSection';
 import { JourneyGuide } from '../features/landing/JourneyGuide';
 import '../features/landing/landing.css';
 
@@ -24,6 +25,7 @@ export function AppSelector() {
   const { lang, dir } = useLang();
   const ar = lang === 'ar';
   const { user, isLoading } = useAuth();
+  const toggle = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const [city, setCity] = useState('');
 
@@ -34,13 +36,17 @@ export function AppSelector() {
     ['tools', ar ? 'أدوات مفيدة' : 'Tools'],
     ['professionals', ar ? 'المهنيون' : 'Professionals'],
     ['how', ar ? 'كيف يعمل؟' : 'How it works'],
+    ['guides', ar ? 'المدوّنة' : 'Blog'],
   ];
   return (
     <div dir={dir} lang={lang} id="start" className="bm">
       <header
         className="bm-header"
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setMenu(false);
+          if (menu && e.key === 'Escape') {
+            setMenu(false);
+            toggle.current?.focus();
+          }
         }}
       >
         <div className="bm-wrap">
@@ -57,8 +63,8 @@ export function AppSelector() {
             aria-label={ar ? 'التنقل الرئيسي' : 'Main navigation'}
           >
             {links.map(([href, label]) =>
-              href === 'tools' ? (
-                <Link key={href} to="/tools" onClick={() => setMenu(false)}>
+              href === 'tools' || href === 'guides' ? (
+                <Link key={href} to={'/' + href} onClick={() => setMenu(false)}>
                   {label}
                 </Link>
               ) : (
@@ -66,6 +72,16 @@ export function AppSelector() {
                   {label}
                 </a>
               ),
+            )}
+            {menu && (
+              <Link className="bm-inspire" to="/guides" onClick={() => setMenu(false)}>
+                <strong>{ar ? 'أفكار لبيتك' : 'Ideas for your home'}</strong>
+                <span>
+                  {ar
+                    ? 'كيف تقارن عروض المهنيين وتخطط لميزانيتك؟'
+                    : 'Learn how to plan your budget and compare quotes.'}
+                </span>
+              </Link>
             )}
           </nav>
           <div className="bm-actions">
@@ -85,10 +101,17 @@ export function AppSelector() {
             <button
               type="button"
               className="bm-menu"
+              ref={toggle}
               aria-label={ar ? 'القائمة' : 'Menu'}
               aria-controls="bm-nav"
               aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
+              onClick={() => {
+                setMenu(!menu);
+                if (!menu)
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLAnchorElement>('#bm-nav a')?.focus(),
+                  );
+              }}
             >
               {menu ? <X /> : <Menu />}
             </button>
@@ -126,6 +149,7 @@ export function AppSelector() {
           </form>
           <PublicProfessionals signedIn={!!user} lang={lang} city={city} />
         </div>
+        <JournalSection />
         <JourneyGuide />
       </main>
       <footer className="market-footer" data-testid="app-cards-secondary">
@@ -154,7 +178,7 @@ export function AppSelector() {
               <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
               <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
               <Link to="/cities">{ar ? 'دليل المدن' : 'City guides'}</Link>
-              <Link to="/guides">{ar ? 'مركز المعرفة' : 'Guides'}</Link>
+              <Link to="/guides">{ar ? 'المدوّنة والأدلة' : 'Blog and guides'}</Link>
               <Link to="/faq">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</Link>
             </section>
             <section>

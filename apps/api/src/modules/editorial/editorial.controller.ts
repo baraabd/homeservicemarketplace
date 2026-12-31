@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { PublicationThrottle } from '../../infrastructure/throttle/publication-throttle';
 import type { Response } from 'express';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
@@ -32,8 +33,8 @@ export class EditorialAdminController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  articles(@Query('page') page: unknown) {
-    return this.service.articles(page);
+  articles(@Query() query: Record<string, unknown>) {
+    return this.service.articles(query.page, query);
   }
 
   @Get(':slug')
@@ -74,11 +75,12 @@ export class PublishedGuideController {
   @Get('guides')
   @Header('Cache-Control', 'no-store')
   @Header('X-Robots-Tag', 'noindex, nofollow')
-  guides(@Query('page') page: unknown) {
-    return this.service.guides(page);
+  guides(@Query() query: Record<string, unknown>) {
+    return this.service.guides(query.page, query);
   }
 
   @Get('guides/:slug')
+  @PublicationThrottle()
   @Header('Cache-Control', 'no-store')
   @Header('Content-Security-Policy', guidePolicy)
   async document(@Param('slug') slug: string, @Res() response: Response) {

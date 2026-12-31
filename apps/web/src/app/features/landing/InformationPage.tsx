@@ -6,12 +6,22 @@ import { informationPages } from './information';
 
 export default function InformationPage() {
   const { pathname } = useLocation();
-  const page = informationPages(useLang().lang === 'ar').find(
+  const ar = useLang().lang === 'ar';
+  const page = informationPages(ar).find(
     (item) => item.path === pathname.toLowerCase().replace(/\/$/, ''),
   );
   return page ? (
     <PublicLayout>
-      <PublicDocument page={page}>{page.path === '/guides' && <PublishedGuides />}</PublicDocument>
+      {page.path === '/guides' ? (
+        <div className="jr-index">
+          <PublicDocument page={page}>
+            <PublishedGuides />
+            <h2 className="jr-short">{ar ? 'أدلّة سريعة' : 'Quick guides'}</h2>
+          </PublicDocument>
+        </div>
+      ) : (
+        <PublicDocument page={page} />
+      )}
     </PublicLayout>
   ) : null;
 }

@@ -225,3 +225,49 @@ test('Arabic app guides open the guest journey for the selected role on a narrow
     await expect(page).toHaveURL((url) => url.pathname === target);
   }
 });
+
+test('the mobile journal links to approved articles and filters results in Arabic', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const story = {
+    category: 'decor',
+    slug: 'wall-colour',
+    title: 'كيف تختار لون غرفة الجلوس؟',
+    summary: 'مقارنة العيّنات في ضوء الصباح والمساء.',
+    publishedAt: '2026-12-29T18:00:00Z',
+  };
+  await seedLanguage(page, 'ar');
+  await prepare(page);
+  await page.route('**/v1/editorial/guides?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    return route.fulfill({
+      json: { items: params.get('category') === 'cleaning' ? [] : [story], more: false },
+    });
+  });
+  const button = page.getByRole('button', { name: 'القائمة', exact: true });
+  await button.click();
+  const menu = page.locator('#bm-nav');
+  await expect(menu.getByText('أفكار لبيتك')).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await page.keyboard.press('Escape');
+  await expect(button).toBeFocused();
+  await page.locator('#journal').scrollIntoViewIfNeeded();
+  await expect(page.getByRole('link', { name: story.title })).toHaveAttribute(
+    'href',
+    '/guides/wall-colour',
+  );
+  await page.locator('#journal').getByRole('link', { name: 'كل المقالات' }).click();
+  await expect(page).toHaveURL(/\/guides$/);
+  await expect(page.getByRole('link', { name: story.title })).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: 'تنظيف', exact: true }).click();
+  await expect(page.getByText(/لا توجد مقالات/)).toBeVisible();
+  await page.getByRole('button', { name: 'عرض الكل', exact: true }).click();
+  await expect(page.getByRole('link', { name: story.title })).toBeVisible();
+  const audit = await new AxeBuilder({ page })
+    .include('.jr-index')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});

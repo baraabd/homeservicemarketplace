@@ -1,31 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ARTICLE_LIMITS,
-  ARTICLE_SLUG,
-  type ArticleDecision,
-  type ArticlePage,
-  type EditorialDocument,
-  type EditorialItem,
+import { BookOpen, Eye, FilePenLine, Plus } from 'lucide-react';
+import type {
+  ArticleDecision,
+  ArticlePage,
+  EditorialDocument,
+  EditorialItem,
 } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { api } from '../../../lib/api';
 import { useLang } from '../../i18n/LanguageContext';
+import { useReportText } from '../admin-tracking/tracking-copy';
+import { hasEdits, newDraft, readyToSave, type DraftPatch } from './article-form';
+import ArticleLibrary, { type LibraryFilters } from './ArticleLibrary';
+import ArticlePreview from './ArticlePreview';
+import DraftFields from './DraftFields';
 import './editorial.css';
 
 const endpoint = '/v1/admin/editorial/articles';
-const empty: EditorialDocument = {
-  slug: '',
-  version: 0,
-  stage: 'draft',
-  live: false,
-  title: '',
-  summary: '',
-  body: '',
-};
-
 type Action = 'save' | 'submit' | ArticleDecision;
 interface Props {
   actorId: string;
@@ -34,15 +28,15 @@ interface Props {
 
 export default function EditorialDesk() {
   const { user } = useAuth();
-  const ar = useLang().lang === 'ar';
+  const { t } = useReportText();
   if (!user?.roles.includes('admin'))
-    return <p role="alert">{ar ? 'يلزم دور المدير.' : 'Administrator access required.'}</p>;
+    return <p role="alert">{t('Administrator access required.', 'يلزم دور المدير.')}</p>;
   return <Editor key={user.id} actorId={user.id} publisher={isPrimaryAdmin(user)} />;
 }
 
 function Editor({ actorId, publisher }: Props) {
-  const ar = useLang().lang === 'ar';
-  const t = (en: string, arabic: string) => (ar ? arabic : en);
+  const { dir } = useLang();
+  const { t, n } = useReportText();
   const states = {
     draft: t('Draft', 'مسوّدة'),
     review: t('In review', 'قيد المراجعة'),
@@ -62,159 +56,179 @@ function Editor({ actorId, publisher }: Props) {
     return: t('Ready for editing.', 'أُعيد المقال للتحرير.'),
     withdraw: t('Removed from the site and sitemap.', 'سُحب المقال من الموقع والخريطة.'),
   };
-  const [page, setPage] = useState(1);
-  const [draft, setDraft] = useState(empty);
-  const [saved, setSaved] = useState(empty);
-  const [confirm, setConfirm] = useState<ArticleDecision | null>(null);
-  const [message, setMessage] = useState('');
+  const [filters, setFilters] = useState<LibraryFilters>({ page: 1 });
+  const [draft, setDraft] = useState(newDraft);
+  const [saved, setSaved] = useState(newDraft);
+  const [preview, setPreview] = useState(false);
+  const [confirm, setConfirm] = useState<'publish' | 'withdraw' | null>(null);
+  const [adReviewed, setAdReviewed] = useState(false);
+  const [notice, setNotice] = useState<Action | null>(null);
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const dirty = hasEdits(draft, saved);
+  const locked = draft.stage === 'review';
   const client = useQueryClient();
   const queryKey = ['editorial', actorId];
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
   const list = useQuery({
-    queryKey: [...queryKey, page],
+    queryKey: [...queryKey, filters],
     queryFn: async ({ signal }) =>
-      (await api.get<ArticlePage<EditorialItem>>(endpoint, { signal, params: { page } })).data,
+      (await api.get<ArticlePage<EditorialItem>>(endpoint, { signal, params: filters })).data,
     gcTime: 0,
     retry: false,
     staleTime: 0,
   });
 
-  function select(row: EditorialDocument, notice = '') {
+  function select(row: EditorialDocument, success: Action | null = null) {
     setSaved(row);
     setDraft(row);
-    setMessage(notice);
+    setNotice(success);
+    setPreview(false);
     setConfirm(null);
+    setAdReviewed(false);
+    if (!success) editorHeading.current?.focus();
   }
   const action = useMutation({
     retry: false,
     gcTime: 0,
     mutationFn: async (request: Action | { open: string }) => {
-      if (typeof request === 'object') {
+      if (typeof request === 'object')
         return (await api.get<EditorialDocument>(endpoint + '/' + encodeURIComponent(request.open)))
           .data;
-      }
-      const { slug, title, summary, body, version } = draft;
+      const { slug, title, summary, body, version, category = 'planning', sponsor = null } = draft;
       const path = endpoint + '/' + encodeURIComponent(slug);
       if (request === 'save')
-        return (await api.put<EditorialDocument>(path, { title, summary, body, version })).data;
+        return (
+          await api.put<EditorialDocument>(path, {
+            title,
+            summary,
+            body,
+            version,
+            category,
+            sponsor,
+          })
+        ).data;
       if (request === 'submit')
         return (await api.post<EditorialDocument>(path + '/submit', { version })).data;
-      return (await api.post<EditorialDocument>(path + '/review', { decision: request, version }))
-        .data;
+      return (
+        await api.post<EditorialDocument>(path + '/review', {
+          decision: request,
+          version,
+          ...(request === 'publish' && sponsor && adReviewed ? { sponsorReviewed: true } : {}),
+        })
+      ).data;
     },
     onMutate: () => {
-      setMessage('');
+      setNotice(null);
       setConfirm(null);
     },
     onSuccess: (row, request) => {
       if (typeof request === 'object') return select(row);
-      select(row, messages[request]);
-      setPage(1);
+      select(row, request);
+      setFilters((previous) => ({ ...previous, page: 1 }));
       void client.invalidateQueries({ queryKey });
-      void client.invalidateQueries({ queryKey: ['published-guides'] });
+      if (request === 'publish' || request === 'withdraw')
+        void client.invalidateQueries({ queryKey: ['published-guides'] });
     },
   });
   const denied = (error: unknown) =>
     isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0);
   if (denied(list.error) || denied(action.error))
     return <p role="alert">{t('Editorial access denied.', 'لا تملك صلاحية إدارة المقالات.')}</p>;
-  const dirty = Object.keys(ARTICLE_LIMITS).some(
-    (key) =>
-      draft[key as keyof typeof ARTICLE_LIMITS] !== saved[key as keyof typeof ARTICLE_LIMITS],
-  );
-  const locked = draft.stage === 'review';
   const pending = action.isPending;
-  const valid =
-    ARTICLE_SLUG.test(draft.slug) &&
-    [draft.title, draft.summary, draft.body].every((field) => field.trim());
-  const switchTo = (slug?: string) => {
+  const conflict = isAxiosError(action.error) && action.error.response?.status === 409;
+  const canSave =
+    !pending && !locked && dirty && readyToSave(draft) && !(conflict && saved.version > 0);
+  function switchTo(slug?: string) {
     if (dirty && !window.confirm(t('Discard your unsaved edits?', 'تجاهل التعديلات غير المحفوظة؟')))
       return;
     if (slug) action.mutate({ open: slug });
     else {
       action.reset();
-      select(empty);
+      select(newDraft);
     }
-  };
-  const field = (name: keyof typeof ARTICLE_LIMITS) => ({
-    name,
-    value: draft[name],
-    readOnly: locked || (name === 'slug' && !!draft.version),
-    maxLength: ARTICLE_LIMITS[name],
-    required: true,
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-      setDraft({ ...draft, [name]: event.currentTarget.value });
-      setMessage('');
-      setConfirm(null);
-    },
-  });
-  const conflict = isAxiosError(action.error) && action.error.response?.status === 409;
+  }
+  function update(patch: DraftPatch) {
+    if (locked || pending) return;
+    if (action.isError && !(conflict && saved.version > 0)) action.reset();
+    setDraft({ ...draft, ...patch });
+    setNotice(null);
+    setConfirm(null);
+    setAdReviewed(false);
+  }
 
   return (
-    <section className="bm-editor" dir={ar ? 'rtl' : 'ltr'}>
+    <section className="bm-editor" dir={dir}>
       <header>
         <div>
-          <h2>{t('Knowledge centre', 'مركز المعرفة')}</h2>
+          <h2>
+            <BookOpen aria-hidden size={22} />
+            {t('Blog editor', 'تحرير المدونة')}
+          </h2>
           <p>
             {t(
-              'Write Arabic guides for home service customers. A primary administrator approves publication.',
-              'أدلة عربية لطالبي الخدمات المنزلية. يعتمد الأدمن الرئيسي النشر بعد المراجعة.',
+              'Prepare an article, review its ad and send it to the primary administrator for publication.',
+              'حضّر المقال وراجع إعلانه ثم أرسله إلى الأدمن الرئيسي لاعتماد النشر.',
             )}
           </p>
         </div>
         <button type="button" onClick={() => switchTo()} disabled={pending}>
+          <Plus size={18} aria-hidden />
           {t('New article', 'مقال جديد')}
         </button>
       </header>
       <div className="bm-editor-grid">
-        <aside aria-label={t('Articles', 'المقالات')}>
-          {list.isPending && <p role="status">{t('Loading…', 'جارٍ التحميل…')}</p>}
-          {list.isError && (
-            <button type="button" onClick={() => void list.refetch()}>
-              {t('Retry loading articles', 'إعادة تحميل المقالات')}
-            </button>
-          )}
-          {list.data?.items.length === 0 && <p>{t('No articles yet.', 'لا توجد مقالات بعد.')}</p>}
-          {list.data?.items.map((row) => (
-            <button
-              type="button"
-              className="bm-article-choice"
-              key={row.slug}
-              aria-current={row.slug === saved.slug ? 'true' : undefined}
-              disabled={pending}
-              onClick={() => switchTo(row.slug)}
-            >
-              <b lang="ar" dir="rtl">
-                {row.title}
-              </b>
-              <small>{states[row.stage]}</small>
-            </button>
-          ))}
-          <div className="bm-editor-actions">
-            {page > 1 && (
-              <button type="button" disabled={pending} onClick={() => setPage(page - 1)}>
-                {t('Previous', 'السابق')}
-              </button>
-            )}
-            {list.data?.more && (
-              <button type="button" disabled={pending} onClick={() => setPage(page + 1)}>
-                {t('Next', 'التالي')}
-              </button>
-            )}
-          </div>
-        </aside>
+        <ArticleLibrary
+          data={list.data}
+          loading={list.isPending}
+          failure={list.isError}
+          pending={pending}
+          filters={filters}
+          selected={saved.slug}
+          states={states}
+          onSearch={setFilters}
+          onOpen={switchTo}
+          onRetry={() => void list.refetch()}
+        />
         <form
+          className="bm-document-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!pending && valid && dirty && !locked) action.mutate('save');
+            if (canSave) action.mutate('save');
           }}
         >
           <fieldset disabled={pending}>
-            <div className="bm-editor-actions">
-              <strong>
-                {states[draft.stage]}
-                {dirty ? t(' • Unsaved', ' • لم يُحفظ') : ''}
-              </strong>
-              {saved.live && (
+            <div className="bm-editor-actions bm-between">
+              <h3 ref={editorHeading} tabIndex={-1}>
+                <span className="bm-stage" data-stage={draft.stage}>
+                  {states[draft.stage]}
+                </span>
+                {draft.version > 0 && (
+                  <small>
+                    {t('Revision ', 'النسخة ')}
+                    {n(draft.version)}
+                  </small>
+                )}
+                {dirty && <small>{t('Unsaved', 'لم يُحفظ')}</small>}
+              </h3>
+              <button type="button" aria-pressed={preview} onClick={() => setPreview(!preview)}>
+                {preview ? <FilePenLine size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
+                {preview
+                  ? t('Article fields', 'حقول المقال')
+                  : t('Preview article', 'معاينة المقال')}
+              </button>
+            </div>
+            {saved.live && (
+              <div className="bm-editor-note">
                 <a
                   href={'/guides/' + encodeURIComponent(saved.slug)}
                   target="_blank"
@@ -222,66 +236,50 @@ function Editor({ actorId, publisher }: Props) {
                 >
                   {t('Open published version', 'مشاهدة النسخة المنشورة')}
                 </a>
-              )}
-            </div>
-            {saved.live && (saved.stage !== 'published' || dirty) && (
+                {(saved.stage !== 'published' || dirty) && (
+                  <p>
+                    {t(
+                      'The published version and its ad schedule remain visible until approval or withdrawal.',
+                      'تبقى النسخة المنشورة وجدول إعلانها ساريين حتى اعتماد التعديلات أو سحب المقال.',
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
+            {preview ? (
+              <ArticlePreview draft={draft} />
+            ) : (
+              <DraftFields draft={draft} update={update} />
+            )}
+            {locked && !publisher && (
               <p>
                 {t(
-                  'The published version stays visible while you edit.',
-                  'تبقى النسخة المنشورة متاحة حتى اعتماد التعديلات أو سحب المقال.',
+                  'Awaiting review by the primary administrator.',
+                  'بانتظار مراجعة الأدمن الرئيسي.',
                 )}
               </p>
             )}
-            <label>
-              {t('Address under /guides/', 'معرّف رابط المقال')}
-              <input
-                {...field('slug')}
-                dir="ltr"
-                spellCheck={false}
-                placeholder="compare-home-repair-offers"
-              />
-              <small>
-                {t(
-                  'Lowercase Latin letters, digits and hyphens. Permanent after saving.',
-                  'أحرف إنجليزية صغيرة وأرقام تفصلها شرطات. يثبت الرابط بعد الحفظ.',
-                )}
-              </small>
-            </label>
-            <label>
-              {t('Arabic title', 'عنوان المقال')}
-              <input {...field('title')} lang="ar" dir="rtl" />
-            </label>
-            <label>
-              {t('Search description', 'وصف نتيجة البحث')}
-              <textarea {...field('summary')} lang="ar" dir="rtl" rows={2} />
-              <small>
-                {draft.summary.length} / {ARTICLE_LIMITS.summary}
-              </small>
-            </label>
-            <label>
-              {t('Article text', 'نص المقال')}
-              <textarea {...field('body')} lang="ar" dir="rtl" rows={10} />
-              <small>
-                {t(
-                  'Plain text. Leave an empty line between paragraphs. Exclude personal data.',
-                  'نص عادي. افصل الفقرات بسطر فارغ وتجنّب البيانات الشخصية.',
-                )}
-              </small>
-            </label>
-            <div className="bm-editor-actions">
+            <div className="bm-editor-actions bm-editor-tools">
               {!locked && (
-                <button type="submit" className="primary" disabled={!dirty || !valid}>
+                <button type="submit" className="primary" disabled={!canSave}>
                   {labels.save}
                 </button>
               )}
               {!dirty && draft.version > 0 && draft.stage === 'draft' && (
-                <button type="button" onClick={() => action.mutate('submit')}>
+                <button type="button" className="primary" onClick={() => action.mutate('submit')}>
                   {labels.submit}
                 </button>
               )}
               {locked && publisher && (
                 <>
-                  <button type="button" className="primary" onClick={() => setConfirm('publish')}>
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => {
+                      setAdReviewed(false);
+                      setConfirm('publish');
+                    }}
+                  >
                     {labels.publish}
                   </button>
                   <button type="button" onClick={() => action.mutate('return')}>
@@ -300,8 +298,12 @@ function Editor({ actorId, publisher }: Props) {
                 </button>
               )}
             </div>
-            {confirm && (
-              <div className="bm-editor-confirm" role="group">
+            {confirm && publisher && (
+              <div
+                className="bm-editor-confirm"
+                role="group"
+                aria-label={t('Confirm decision', 'تأكيد القرار')}
+              >
                 <p>
                   {confirm === 'publish'
                     ? t(
@@ -313,8 +315,35 @@ function Editor({ actorId, publisher }: Props) {
                         'سحب المقال والاحتفاظ بالمسوّدة؟ قد يتأخر تحديث نتائج البحث.',
                       )}
                 </p>
+                {confirm === 'publish' && draft.sponsor && (
+                  <>
+                    <strong>
+                      <bdi>{draft.sponsor.name}</bdi>
+                    </strong>
+                    <bdi dir="ltr">{draft.sponsor.url}</bdi>
+                    <bdi dir="ltr">
+                      {draft.sponsor.startDate} – {draft.sponsor.endDate}
+                    </bdi>
+                    <label className="bm-ad-check">
+                      <input
+                        type="checkbox"
+                        checked={adReviewed}
+                        onChange={(e) => setAdReviewed(e.target.checked)}
+                      />
+                      {t(
+                        'I reviewed the ad, destination and dates and approve this sponsorship.',
+                        'راجعت الإعلان والرابط وفترة العرض وأوافق على هذه الرعاية.',
+                      )}
+                    </label>
+                  </>
+                )}
                 <div className="bm-editor-actions">
-                  <button type="button" onClick={() => action.mutate(confirm)}>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={confirm === 'publish' && !!draft.sponsor && !adReviewed}
+                    onClick={() => action.mutate(confirm)}
+                  >
                     {t('Confirm', 'تأكيد')}
                   </button>
                   <button type="button" onClick={() => setConfirm(null)}>
@@ -331,12 +360,14 @@ function Editor({ actorId, publisher }: Props) {
                       'الرابط مستخدم أو تغيّرت النسخة. انسخ تعديلاتك قبل إعادة فتح المقال.',
                     )
                   : t(
-                      'Could not complete the action. Please try again.',
-                      'تعذّر إتمام الإجراء. حاول مجددًا.',
+                      'Could not complete the action. Check the fields and try again.',
+                      'تعذّر إتمام الإجراء. تحقّق من الحقول وحاول مجددًا.',
                     )}
               </p>
             )}
-            <div role="status">{pending ? t('Working…', 'جارٍ التنفيذ…') : message}</div>
+            <div role="status">
+              {pending ? t('Working…', 'جارٍ التنفيذ…') : notice && messages[notice]}
+            </div>
           </fieldset>
         </form>
       </div>

@@ -1,8 +1,17 @@
 import { createHash } from 'node:crypto';
-import type { PublishedGuide } from '@homeservicemarketplace/contracts';
+import {
+  ARTICLE_CATEGORY_LABELS,
+  articleReadMinutes,
+  articleSponsorAfter,
+  isArticleSponsorUrl,
+  type ArticleSponsor,
+  type PublishedGuide,
+} from '@homeservicemarketplace/contracts';
+import { readerStyle } from './editorial.reader-style';
 
 const site = 'https://bamrak.com';
-const url = (slug: string) => site + '/guides/' + encodeURIComponent(slug);
+const path = (slug: string) => '/guides/' + encodeURIComponent(slug);
+const url = (slug: string) => site + path(slug);
 const escape = (text: string) =>
   text
     .replace(/&/gu, '&amp;')
@@ -11,29 +20,62 @@ const escape = (text: string) =>
     .replace(/"/gu, '&quot;')
     .replace(/'/gu, '&apos;');
 
-const styles = `body{background:#f8fafc;color:#142747;margin:0;font:1.12rem/1.95 system-ui,sans-serif}
-main{max-width:45rem;padding:clamp(1rem,5vw,3rem);margin:auto;overflow-wrap:anywhere}
-nav{display:flex;gap:1.4rem;flex-wrap:wrap;border-bottom:1px solid #d5deeb;padding-bottom:1rem}
-a{color:#144cb7;font-weight:650}nav a:first-child{margin-inline-end:auto;text-decoration:none}
-h1{font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.5;margin:2rem 0 1rem}
-time{font-size:.94rem;color:#495975}p{white-space:pre-line}
-.intro{border-inline-start:4px solid #f47e16;padding-inline-start:1rem;font-weight:600}
-.cta{display:inline-block;background:#1747af;color:white;padding:.65rem 1.4rem;border-radius:.9rem;text-decoration:none}`;
+const digest = createHash('sha256').update(readerStyle).digest('base64');
+export const guidePolicy = `default-src 'none'; img-src 'self' ${site}; style-src 'sha256-${digest}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`;
 
-// Keep active content disabled. Only this constant stylesheet is authorized.
-const digest = createHash('sha256').update(styles).digest('base64');
-export const guidePolicy = `default-src 'none'; style-src 'sha256-${digest}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`;
-
-interface GuideDocument extends PublishedGuide {
+interface GuideDocument extends Omit<PublishedGuide, 'publishedAt'> {
   body: string;
   publishedAt: Date;
   modifiedAt: Date;
+  sponsor?: ArticleSponsor | null;
+  related?: PublishedGuide[];
+}
+
+function sponsorship(ad: ArticleSponsor) {
+  if (!isArticleSponsorUrl(ad.url)) return '';
+  const destination = new URL(ad.url);
+  return `<aside class="sponsor" data-nosnippet aria-label="إعلان مدفوع">
+  <small>إعلان مدفوع · <bdi>${escape(ad.name)}</bdi></small>
+  <p dir="auto">${escape(ad.text)}</p>
+  <div><a class="action" href="${escape(destination.href)}" target="_blank" rel="sponsored nofollow noopener noreferrer" referrerpolicy="no-referrer">${escape(ad.cta)} ↗</a>
+  <bdi dir="ltr">${escape(destination.hostname)}</bdi></div></aside>`;
+}
+
+function story(guide: GuideDocument) {
+  const blocks = guide.body.trim().split(/\n\s*\n/u);
+  const ad = guide.sponsor;
+  const after = ad && articleSponsorAfter(blocks, ad.position);
+  return blocks
+    .map((value, i) => {
+      const text = value.startsWith('## ')
+        ? '<h2>' + escape(value.slice(3)) + '</h2>'
+        : '<p>' + escape(value) + '</p>';
+      return text + (ad && i + 1 === after ? sponsorship(ad) : '');
+    })
+    .join('\n');
+}
+
+function recommended(related: PublishedGuide[]) {
+  if (!related.length) return '';
+  return (
+    '<section><h2>اقرأ أيضًا</h2><ul class="related">' +
+    related
+      .map(
+        (item) =>
+          '<li><a href="' + escape(path(item.slug)) + '">' + escape(item.title) + '</a></li>',
+      )
+      .join('') +
+    '</ul></section>'
+  );
 }
 
 export function guideDocument(guide: GuideDocument) {
   const canonical = url(guide.slug);
   const title = escape(guide.title);
   const summary = escape(guide.summary);
+  const category = guide.category ?? 'planning';
+  const label = ARTICLE_CATEGORY_LABELS[category].ar;
+  const image = site + '/bamrak/journal/' + category + '.webp';
   const publisher = { '@type': 'Organization', name: 'بأمرك', url: site + '/' };
   const schema = JSON.stringify({
     '@context': 'https://schema.org',
@@ -42,12 +84,21 @@ export function guideDocument(guide: GuideDocument) {
     headline: guide.title,
     description: guide.summary,
     inLanguage: 'ar-SY',
+    articleSection: label,
+    image,
+    isPartOf: { '@type': 'Blog', name: 'مدوّنة بأمرك', url: site + '/guides' },
     datePublished: guide.publishedAt.toISOString(),
     dateModified: guide.modifiedAt.toISOString(),
     author: publisher,
     publisher,
   }).replace(/</gu, '\\u003c');
-
+  const share = 'https://wa.me/?text=' + encodeURIComponent(guide.title + ' ' + canonical);
+  const updated = guide.modifiedAt.toLocaleDateString('ar-SY', {
+    dateStyle: 'long',
+    timeZone: 'Asia/Damascus',
+  });
+  const minutes = articleReadMinutes(guide.body);
+  const action = category === 'professional' ? '/apps/professional' : '/#services';
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -55,18 +106,24 @@ export function guideDocument(guide: GuideDocument) {
 <meta name="description" content="${summary}"><link rel="canonical" href="${canonical}">
 <meta property="og:type" content="article"><meta property="og:url" content="${canonical}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${summary}">
-<meta property="og:image" content="${site}/bamrak/villa.webp">
-<style>${styles}</style><script type="application/ld+json">${schema}</script>
-</head><body><main>
-<nav><a href="${site}/">بأمرك • BAmrak</a><a href="${site}/guides">مركز المعرفة</a><a href="${site}/cities">دليل المدن</a></nav>
-<article><h1>${title}</h1>
-<time datetime="${guide.modifiedAt.toISOString()}">آخر تحديث ${guide.modifiedAt.toISOString().slice(0, 10)}</time>
+<meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image">
+<meta property="article:published_time" content="${guide.publishedAt.toISOString()}">
+<meta property="article:modified_time" content="${guide.modifiedAt.toISOString()}">
+<style>${readerStyle}</style><script type="application/ld+json">${schema}</script>
+</head><body>
+<nav aria-label="التنقل الرئيسي"><a href="/"><img width="40" height="40" alt="" src="/bamrak/mark.svg">بأمرك</a><a href="/guides">المدوّنة</a><a href="/cities">دليل المدن</a></nav>
+<main><article>
+<div class="meta"><strong>${label}</strong><span>وقت القراءة · ${minutes.toLocaleString('ar-SY')} د</span></div>
+<h1>${title}</h1>
 <p class="intro">${summary}</p>
-${guide.body
-  .split(/\n\s*\n/u)
-  .map((value) => '<p>' + escape(value) + '</p>')
-  .join('\n')}
-</article><a class="cta" href="${site}/#services">اختر خدمة منزلية</a></main></body></html>`;
+<div class="byline"><b>تحرير بأمرك</b><time datetime="${guide.modifiedAt.toISOString()}">آخر تحديث ${updated}</time></div>
+<img class="cover" width="619" height="410" alt="" src="/bamrak/journal/${category}.webp" fetchpriority="high">
+<div class="story">${story(guide)}</div></article>
+<div class="actions"><a class="action" href="${action}">${category === 'professional' ? 'افتح دليل المهني' : 'اختر خدمة منزلية'}</a>
+<a href="${escape(share)}" target="_blank" rel="noopener noreferrer nofollow">شارك عبر واتساب ↗</a></div>
+${recommended(guide.related ?? [])}
+</main><footer><a href="/guides">كل المقالات</a><a href="/legal/contact">للتواصل والإعلان</a></footer>
+</body></html>`;
 }
 
 export function guideSitemap(rows: { slug: string; modifiedAt: Date | null }[]) {
