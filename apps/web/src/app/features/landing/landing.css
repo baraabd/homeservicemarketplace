@@ -455,21 +455,28 @@
 }
 .market-links {
   display: grid;
-  grid-template-columns: repeat(4, 1fr) 1.4fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 2rem;
 }
 .market-links section {
   display: flex;
   flex-direction: column;
   align-items: start;
-  gap: 0.45rem;
+  gap: 0.2rem;
+  min-inline-size: 0;
 }
 .market-links h3 {
   font-weight: 850;
   margin-bottom: 0.3rem;
 }
 .market-footer a {
-  padding: 0.2rem 0;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  padding: 0.35rem 0;
+  color: #40546d;
+  overflow-wrap: anywhere;
 }
 .market-footer a:hover {
   text-decoration: underline;
@@ -489,16 +496,53 @@
   align-items: center;
   flex-wrap: wrap;
 }
+.market-legal > div {
+  flex: 1;
+  min-inline-size: 0;
+}
+.market-legal > a {
+  color: var(--ink);
+}
+.market-legal small {
+  display: block;
+  margin-block-start: 0.5rem;
+  color: var(--mute);
+}
 @media (max-width: 900px) {
   .market-links {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.3rem;
+    gap: 1.6rem 1rem;
   }
-  .market-links section:last-child {
+  .market-links .market-app-links {
     grid-column: 1/-1;
   }
   .market-legal {
     gap: 1rem;
+  }
+}
+@media (max-width: 760px) {
+  .market-footer {
+    padding-block: 2rem 1.5rem;
+  }
+  .market-links section {
+    border-block-start: 1px solid var(--line);
+    padding-block-start: 0.75rem;
+  }
+  .market-links h3 {
+    font-size: 0.98rem;
+  }
+  .market-legal {
+    flex-direction: column;
+    align-items: start;
+    margin-block-start: 2rem;
+  }
+  .market-legal > div {
+    inline-size: 100%;
+  }
+  .market-legal nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 1rem;
   }
 }
 

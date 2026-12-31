@@ -193,8 +193,6 @@ export function AppSelector() {
             <section>
               <h3>{ar ? 'الموارد' : 'Resources'}</h3>
               <Link to="/tools">{ar ? 'أدوات مفيدة' : 'Useful tools'}</Link>
-              <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
-              <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
               <Link to="/cities">{ar ? 'دليل المدن' : 'City guides'}</Link>
               <Link to="/guides">{ar ? 'المدوّنة والأدلة' : 'Blog and guides'}</Link>
               <Link to="/faq">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</Link>
@@ -230,7 +228,7 @@ export function AppSelector() {
               )}
             </section>
             {!nativeRuntime && (
-              <section>
+              <section className="market-app-links">
                 <h3>{ar ? 'احصل على التطبيق' : 'Get the app'}</h3>
                 <Link to="/apps/customer">{ar ? 'دليل العميل' : 'Customer guide'}</Link>
                 <Link to="/apps/professional">{ar ? 'دليل المهني' : 'Professional guide'}</Link>

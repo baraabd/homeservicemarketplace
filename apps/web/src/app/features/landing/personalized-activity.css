@@ -1,6 +1,12 @@
 .bm-personal {
   --activity-ink: #984104;
   --activity-tint: #fff3e0;
+  /* Inline-size containment removes intrinsic inline sizing. The centered
+     mobile hero uses display: contents, so give this item a definite width. */
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 34rem;
+  text-align: start;
   container-type: inline-size;
 }
 .bm-personal[data-app='provider'] {
@@ -9,11 +15,12 @@
 }
 .bm-personal-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   gap: 0.8rem;
   padding: 0.8rem 1rem;
   margin-block-start: 1rem;
+  min-inline-size: 0;
   border: 1px solid var(--line);
   border-radius: 1rem;
   line-height: 1.55;
@@ -40,6 +47,9 @@
   font-size: 0.85rem;
   color: var(--mute);
 }
+.bm-personal-card > span {
+  min-inline-size: 0;
+}
 .bm-personal-availability,
 .bm-personal-action {
   display: inline-flex;
@@ -50,9 +60,17 @@
   color: var(--activity-ink);
 }
 .bm-personal-availability {
+  display: flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding-inline: 0.25rem;
   min-height: 44px;
+  overflow-wrap: anywhere;
   text-decoration: underline;
   text-underline-offset: 0.22em;
+}
+.bm-personal-action svg {
+  flex-shrink: 0;
 }
 @container (max-width: 24rem) {
   .bm-personal-card {
@@ -61,5 +79,13 @@
   }
   .bm-personal-action {
     grid-column: 2;
+  }
+}
+@media (max-width: 760px) {
+  .bm-personal {
+    max-inline-size: 30rem;
+  }
+  .bm-personal-card {
+    margin-block-start: 0.5rem;
   }
 }

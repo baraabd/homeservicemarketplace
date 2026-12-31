@@ -173,11 +173,50 @@
   border-radius: 1.4rem;
   box-shadow: 0 5px 14px #1e3d6507;
 }
-.bm-tile:nth-child(3n) {
+.bm-service-card {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-inline-size: 0;
+  text-align: center;
+  background: linear-gradient(155deg, #f3f9ff, #fff 68%);
+  border: 1px solid var(--line);
+  border-radius: 1.4rem;
+  box-shadow: 0 5px 14px #1e3d6507;
+}
+.bm-service-card:nth-child(3n) {
   background: linear-gradient(145deg, #fff7e7, #fff 66%);
 }
-.bm-tile:nth-child(4n) {
+.bm-service-card:nth-child(4n) {
   background: linear-gradient(145deg, #effbf7, #fff 66%);
+}
+.bm-service-card .bm-tile {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 1.35rem 1.35rem 0 0;
+}
+.bm-service-details {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-block-size: 44px;
+  padding: 0.45rem 0.4rem;
+  border-block-start: 1px solid var(--line);
+  border-radius: 0 0 1.35rem 1.35rem;
+  color: #154d96;
+  font-size: 0.8rem;
+  font-weight: 750;
+  line-height: 1.45;
+}
+.bm-service-details svg {
+  flex-shrink: 0;
+}
+.bm-service-details:hover {
+  background: #eaf3ff;
+  text-decoration: underline;
 }
 .bm-tile .bm-arrow {
   position: absolute;
@@ -218,14 +257,12 @@
   padding: 0.5rem;
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .bm-tile {
+  .bm-service-card {
     transition:
-      translate 0.2s,
       box-shadow 0.2s,
       border-color 0.2s;
   }
-  button.bm-tile:not(:disabled):hover {
-    translate: 0 -4px;
+  .bm-service-card:has(button.bm-tile:not(:disabled):hover) {
     border-color: #ffbe72;
     box-shadow: 0 10px 24px #31567f14;
   }
@@ -300,6 +337,15 @@
     padding: 0.85rem 0.5rem;
     min-height: 135px;
     border-radius: 1.15rem;
+  }
+  .bm-service-card {
+    border-radius: 1.15rem;
+  }
+  .bm-service-card .bm-tile {
+    border-radius: 1.1rem 1.1rem 0 0;
+  }
+  .bm-service-details {
+    border-radius: 0 0 1.1rem 1.1rem;
   }
   .bm-tile > span {
     width: 66px;
