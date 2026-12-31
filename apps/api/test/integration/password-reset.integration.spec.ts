@@ -14,12 +14,10 @@ export {}; // module marker — see migration-bootstrap.spec.ts.
 // Gated by RUN_DB_INTEGRATION=1 (same pattern as auth-flow.integration.spec.ts)
 // so the default `pnpm test` stays hermetic.
 //
-// SAFETY: this talks to the shared dev database. It NEVER truncates. Every
-// row it creates uses an @itest.local email and is deleted afterward, so the
-// real admin@admin.com and all seeded data are left untouched.
+// Each run owns a migrated test database, including its roles and sessions.
 
 import { emailAuthenticationServices } from '../support/auth-channel';
-import { withAdvisoryLock } from '../support/db-isolation';
+import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 import { makeTestSecret } from '../support/test-secrets';
 import { legalAcceptanceServiceFor } from '../support/legal-acceptance';
 
@@ -36,7 +34,8 @@ function uniqueEmail(tag: string): string {
 }
 
 d('Password reset flow (real Postgres)', () => {
-  let prisma: any;
+  let isolated: IsolatedDatabase | undefined;
+  let prisma: IsolatedDatabase['prisma'];
   let s: any; // service graph
   let tokens: any;
 
@@ -96,13 +95,11 @@ d('Password reset flow (real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    const db =
-      require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');
-    prisma = db.prisma;
-    // Serialised against the other seeders and against the idempotency spec:
-    // seed() upserts a fixed set of shared rows, and two concurrent upserts of
-    // the same row race. The hold is only as long as the seed itself.
-    await withAdvisoryLock('seed', 'exclusive', () => db.seed());
+    // Reset tests only use these memberships. Seeding the entire shared
+    // database waits on unrelated suites that hold the seed lock.
+    isolated = await createIsolatedDatabase('password_reset');
+    prisma = isolated.prisma;
+    await prisma.role.createMany({ data: [{ name: 'customer' }, { name: 'admin' }] });
 
     const { JwtService } = require('@nestjs/jwt');
     const { TransactionRunner } = require('../../src/infrastructure/prisma/transaction.runner');
@@ -231,12 +228,12 @@ d('Password reset flow (real Postgres)', () => {
   afterEach(async () => {
     for (const id of createdUserIds) await cleanupUser(id);
     createdUserIds.clear();
-    s.mail.clear();
+    s?.mail.clear();
     jest.restoreAllMocks();
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    await isolated?.dispose();
   });
 
   // --- tests --------------------------------------------------------------
@@ -262,7 +259,7 @@ d('Password reset flow (real Postgres)', () => {
     });
     expect(await s.sessionsRepo.listActiveByUser(userId)).toHaveLength(2);
 
-    const before = await prisma.user.findUnique({ where: { id: userId } });
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
     await s.auth.forgotPassword(email, ctx);
     const raw = extractResetToken(email);
@@ -277,7 +274,7 @@ d('Password reset flow (real Postgres)', () => {
 
     await s.auth.resetPassword(raw, newPassword, ctx);
 
-    const after = await prisma.user.findUnique({ where: { id: userId } });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(after.passwordHash).not.toBe(before.passwordHash); // password changed
     expect(after.failedLoginCount).toBe(0);
     expect(after.lockedUntil).toBeNull();
@@ -383,7 +380,7 @@ d('Password reset flow (real Postgres)', () => {
   it('atomicity: a session-revocation failure rolls back the whole reset (password unchanged, token still usable)', async () => {
     const email = uniqueEmail('revokefail');
     const userId = await seedUser({ email, password: 'passphrase-revoke-1', roles: ['customer'] });
-    const before = await prisma.user.findUnique({ where: { id: userId } });
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
 
     await s.auth.forgotPassword(email, ctx);
     const raw = extractResetToken(email);
@@ -397,7 +394,7 @@ d('Password reset flow (real Postgres)', () => {
     await expect(s.auth.resetPassword(raw, 'new-passphrase-revoke-2', ctx)).rejects.toThrow();
 
     // Nothing committed: password unchanged, token still unused.
-    const mid = await prisma.user.findUnique({ where: { id: userId } });
+    const mid = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(mid.passwordHash).toBe(before.passwordHash);
     const tokenRow = await s.verifRepo.findByHash(hash);
     expect(tokenRow.usedAt).toBeNull(); // retryable
@@ -405,7 +402,7 @@ d('Password reset flow (real Postgres)', () => {
     // With revocation working, the SAME link now succeeds.
     spy.mockRestore();
     await s.auth.resetPassword(raw, 'new-passphrase-revoke-2', ctx);
-    const done = await prisma.user.findUnique({ where: { id: userId } });
+    const done = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(done.passwordHash).not.toBe(before.passwordHash);
   });
 });
