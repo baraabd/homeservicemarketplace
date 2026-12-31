@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "experiment": "bamrak-private-release-349-security",
-  "priorBaseline": "94b2d28f6138ec950383708977e9203a969335f3",
-  "originalPrBase": "394cb5983da3cfc69c791a1ed2215149450c1884",
+  "experiment": "bamrak-web-startup-351-ws-security",
+  "priorBaseline": "b3c803e443d92e42e13b4a77f4e9d8647b69655f",
+  "originalPrBase": "04f579a7ae153d2e54fced6dc95e63be04032f4d",
   "dependencySha256": {
     "apps/api/package.json": "ec1be14b8c414a20b27703b74b29c0b1a60e84f255427de6edeb3a24f8790461",
     "apps/web/package.json": "2b1f33f6b425bcedf1d64562f26172fad265ad6ea930aa0c16f396feec20ca60",
-    "package.json": "6c07a2dbfd4d963b91830ba98e40ac1b775cb3468ca735547c043798fe812d14",
+    "package.json": "87e233f6afe87ece5748d9c3526a7a3cc26a4ef51a6c725bb658f2d1a7a53804",
     "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
-    "pnpm-lock.yaml": "ac972548612afff1f15853898e29314f7e72cac566e3ce1d1b00ff07d3f89af3",
+    "pnpm-lock.yaml": "515caa7291856b8b48595f2969b7a8a465918aea4c6233bf7bed28defc9f914d",
     "vendor/deepmerge/index.cjs": "8b51276b1720fd68734add9e48cf000d36c15de1775d116fbc03c8bc2110dcf3",
     "vendor/deepmerge/index.d.ts": "d9fe3cb82c11b576a7ea5886ae5de649c8242b20d0a1418fb8203b42453ffd41",
     "vendor/deepmerge/license.txt": "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b",
@@ -32,13 +32,13 @@
     "vendor/picomatch-v4/posix.js": "5695ff5dfcd5a338a40630bd506056f2950bcb08fe1cc068519cbbfe60add480"
   },
   "baseline": {
-    "parent": "94b2d28f6138ec950383708977e9203a969335f3",
-    "tree": "904c02dfe02561c69eeb3c4253950ccc75efc7f2",
-    "commit": "b3c803e443d92e42e13b4a77f4e9d8647b69655f"
+    "parent": "b3c803e443d92e42e13b4a77f4e9d8647b69655f",
+    "tree": "0e7381a3eeaa414fb8b249b511b6b822c22c9266",
+    "commit": "e3b0012bf355a23cd12c0e1ed6ea8e98b97ad5b8"
   },
   "repair": {
-    "parent": "394cb5983da3cfc69c791a1ed2215149450c1884",
-    "tree": "9f85e3f3cf14f7809a781abff6342c35ce0fe483",
-    "commit": "6426852049bd9e34d6620fdbd000bec115d67253"
+    "parent": "04f579a7ae153d2e54fced6dc95e63be04032f4d",
+    "tree": "d94478d7818767825e283efb2b3194243e66fa13",
+    "commit": "eb91fb4f00a64fcfe6e95e98b845aabcae436e85"
   }
 }

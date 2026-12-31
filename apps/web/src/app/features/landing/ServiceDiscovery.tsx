@@ -167,7 +167,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
               src="/bamrak/villa.webp"
               sizes={heroSizes}
               srcSet={heroSrcSet}
-              fetchPriority="high"
+              {...{ fetchpriority: 'high' }}
               decoding="async"
               width="980"
               height="980"

@@ -1,4 +1,3 @@
-import { PUBLIC_MARKETING_PAGES } from '@homeservicemarketplace/contracts';
 import type {
   TrackingContext,
   TrackingPageGroup,
@@ -6,6 +5,13 @@ import type {
   TrackingUtm,
 } from '@homeservicemarketplace/contracts';
 import { runtimeEnvironment } from '../../runtime/environment';
+
+// The public entry must stay isolated from the private contracts runtime.
+// A stale development config can omit the allowlist. Fall back to /other.
+declare const __HSM_PUBLIC_PATHS__: readonly string[];
+const publicPaths = new Set(
+  typeof __HSM_PUBLIC_PATHS__ === 'undefined' ? [] : __HSM_PUBLIC_PATHS__,
+);
 
 export const trackingPlatform: TrackingPlatform =
   runtimeEnvironment === 'mobile-ios'
@@ -61,7 +67,7 @@ export function trackingPage(pathname: string, hash = '') {
   if ((path === '/' || path === '/select') && /^#(services|how|faq)$/u.test(hash))
     path = '/' + hash.slice(1);
   if (Object.prototype.hasOwnProperty.call(PAGE_GROUPS, path)) group = PAGE_GROUPS[path];
-  else if (PUBLIC_MARKETING_PAGES.some((known) => known === path))
+  else if (publicPaths.has(path))
     group = path.startsWith('/cities')
       ? 'city'
       : path.startsWith('/apps/')

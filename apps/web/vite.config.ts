@@ -1,5 +1,6 @@
 import { publishingProxy } from './publishing-proxy';
 import { searchBuild } from './search-build';
+import { PUBLIC_MARKETING_PAGES } from '../../packages/contracts/src/tracking';
 import { appAssociations } from './app-associations';
 import {
   TECHNICAL_ROUTE_OPERATIONS,
@@ -54,6 +55,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
     define: {
       // Only data, no CommonJS or runtime contracts dependency during session restore.
+      __HSM_PUBLIC_PATHS__: JSON.stringify(PUBLIC_MARKETING_PAGES),
       __HSM_DIAGNOSTICS__: JSON.stringify({
         segments: TECHNICAL_ROUTE_SEGMENTS,
         operations: TECHNICAL_OPERATIONS,
