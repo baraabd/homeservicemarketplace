@@ -67,7 +67,7 @@ const EN: ActivationCopy = {
   activateTitle: 'Start as a provider',
   activateHeading: 'Turn your skills into work',
   activateLead:
-    'Add a professional profile to this account. Complete the six steps and submit it for review. You can still use your customer profile.',
+    'Complete six short tasks, then submit your application. Workspace navigation stays hidden until activation.',
   needTitle: 'What you need',
   needBody:
     'Phone number, profile photo, services, work area, availability and a short introduction.',
@@ -109,8 +109,7 @@ const EN: ActivationCopy = {
 const AR: ActivationCopy = {
   activateTitle: 'ابدأ كمهني',
   activateHeading: 'حوّل خبرتك إلى فرص عمل',
-  activateLead:
-    'أضف ملفًا مهنيًا إلى حسابك الحالي. أكمل الخطوات الست وأرسل طلبك للمراجعة. يمكنك متابعة طلباتك كعميل.',
+  activateLead: 'أكمل ست مهام قصيرة، ثم أرسل طلبك للمراجعة. لن يظهر تنقل مساحة العمل قبل التفعيل.',
   needTitle: 'ما الذي تحتاجه؟',
   needBody: 'رقم هاتف، صورة شخصية، خدماتك، منطقة العمل، أوقاتك ونبذة عنك.',
   activateCta: 'تفعيل حساب المهني',
