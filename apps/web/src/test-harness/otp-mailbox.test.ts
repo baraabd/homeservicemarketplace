@@ -9,30 +9,33 @@ afterEach(() => {
 });
 
 describe('real-API OTP mailbox selection (explicit HTTP fixture)', () => {
-  it('finds an OTP behind a newer notification and consumes only its message', async () => {
-    const request = vi
-      .fn()
-      .mockResolvedValueOnce(
-        Response.json({
-          messages: [
-            { ID: 'notice', To: [{ Address: 'owner@example.test' }] },
-            { ID: 'otp', To: [{ Address: 'owner@example.test' }] },
-          ],
-        }),
-      )
-      .mockResolvedValueOnce(Response.json({ Text: 'Your verification needs correction.' }))
-      .mockResolvedValueOnce(Response.json({ Text: 'Your code is 123456.' }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    vi.stubGlobal('fetch', request);
-    await expect(otpFor('OWNER@example.test')).resolves.toBe('123456');
-    expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
-      '/api/v1/messages',
-      '/api/v1/message/notice',
-      '/api/v1/message/otp',
-      '/api/v1/messages',
-    ]);
-    expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ IDs: ['otp'] });
-  });
+  it.each(['Your code is 123456.', 'رمزك هو 123456'])(
+    'finds a localized OTP behind a newer notification and consumes only its message (%s)',
+    async (text) => {
+      const request = vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            messages: [
+              { ID: 'notice', To: [{ Address: 'owner@example.test' }] },
+              { ID: 'otp', To: [{ Address: 'owner@example.test' }] },
+            ],
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ Text: 'Your verification needs correction.' }))
+        .mockResolvedValueOnce(Response.json({ Text: text }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+      vi.stubGlobal('fetch', request);
+      await expect(otpFor('OWNER@example.test')).resolves.toBe('123456');
+      expect(request.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+        '/api/v1/messages',
+        '/api/v1/message/notice',
+        '/api/v1/message/otp',
+        '/api/v1/messages',
+      ]);
+      expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ IDs: ['otp'] });
+    },
+  );
 
   it('never reads or deletes another recipient message or treats metadata as a code', async () => {
     const request = vi
@@ -58,7 +61,7 @@ describe('real-API OTP mailbox selection (explicit HTTP fixture)', () => {
     const request = vi.fn(async (url: string) =>
       Response.json(
         url.includes('/message/')
-          ? { Text: 'A notification without an OTP.' }
+          ? { Text: 'Order 123456. Your code is 1234567. رمزك هو 12345678' }
           : { messages: [{ ID: 'notice', To: [{ Address: 'owner@example.test' }] }] },
       ),
     );

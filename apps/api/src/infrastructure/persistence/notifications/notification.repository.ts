@@ -7,6 +7,7 @@ import type {
   PrismaTx,
 } from '@homeservicemarketplace/database';
 
+import { saveMailLocale, type MailLocale } from '../../mail/mail-locale';
 import { PrismaService } from '../../prisma/prisma.service';
 
 export interface CreateNotificationInput {
@@ -38,6 +39,10 @@ export interface ListNotificationsArgs {
 @Injectable()
 export class NotificationRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  setMailLocale(userId: string, locale: MailLocale): Promise<void> {
+    return saveMailLocale(this.prisma.client, userId, locale);
+  }
 
   private db(tx?: PrismaTx) {
     return tx ?? this.prisma.client;

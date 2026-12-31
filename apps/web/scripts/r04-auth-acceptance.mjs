@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import pg from 'pg';
+import { otpFromText } from '../../../scripts/testing/otp-text.mjs';
 import { acceptOfflineLogout, offlineLogoutCheckpoint } from './r04-offline-logout.mjs';
 
 // No developer/live database is an admissible target. These are fixed loopback
@@ -104,11 +105,7 @@ async function message(address, kind = 'code') {
             await fetch(`${MAIL}/api/v1/message/${encodeURIComponent(mail.ID)}`)
           ).json();
           const candidate = detail.Text ?? '';
-          if (
-            kind === 'code'
-              ? /code is \d{6}/u.test(candidate)
-              : candidate.includes(`/${kind}?token=`)
-          ) {
+          if (kind === 'code' ? otpFromText(candidate) : candidate.includes(`/${kind}?token=`)) {
             mailIds.add(mail.ID);
             text = candidate;
             return true;
@@ -122,7 +119,7 @@ async function message(address, kind = 'code') {
   return text;
 }
 async function code(address) {
-  const value = /code is (\d{6})/u.exec(await message(address))?.[1];
+  const value = otpFromText(await message(address));
   assert.ok(value, 'Expected SMTP code');
   return value;
 }

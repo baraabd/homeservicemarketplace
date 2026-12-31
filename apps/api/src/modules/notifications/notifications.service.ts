@@ -12,6 +12,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import type { Notification } from '@homeservicemarketplace/database';
 
+import type { MailLocale } from '../../infrastructure/mail/mail-locale';
 import { OutboxRepository } from '../../infrastructure/outbox/outbox.repository';
 import { NotificationRepository } from '../../infrastructure/persistence/notifications/notification.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
@@ -31,6 +32,10 @@ export class NotificationsService extends NotificationWriter {
     @Optional() private readonly changes?: ResourceChangeService,
   ) {
     super(notifications, outbox, tx);
+  }
+
+  setMailLocale(userId: string, locale: MailLocale): Promise<void> {
+    return this.notifications.setMailLocale(userId, locale);
   }
 
   // ─── list ──────────────────────────────────────────────────────────────────

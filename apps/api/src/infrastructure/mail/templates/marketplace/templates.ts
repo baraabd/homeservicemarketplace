@@ -1,8 +1,8 @@
-import { escapeHtml, singleLine } from '../escape';
+import { mailThemes, renderEmail, type MailLocale as Locale } from '../email-layout';
+import { singleLine } from '../escape';
 
 export type MarketplaceEvent = 'registered' | 'published' | 'bidReceived' | 'bidAccepted';
 export type MarketplaceAudience = 'customer' | 'provider' | 'admin';
-type Locale = 'ar' | 'en';
 
 export interface MarketplaceMessageInput {
   event: MarketplaceEvent;
@@ -178,13 +178,6 @@ function copyFor({ event, audience, registeredAs }: MarketplaceMessageInput): Tr
   return translations;
 }
 
-// Dark variants of the app accents keep white button text legible.
-const themes = {
-  customer: { accent: '#a43e05', ar: 'بأمرك', en: 'BAmrak' },
-  provider: { accent: '#4338ca', ar: 'بأمرك', en: 'BAmrak' },
-  admin: { accent: '#334155', ar: 'بأمرك للإدارة', en: 'BAmrak Admin' },
-};
-
 const fallback = {
   ar: 'سجّل الدخول إلى «بأمرك» للاطّلاع على التفاصيل.',
   en: 'Sign in to BAmrak to see the details.',
@@ -199,58 +192,21 @@ function appLink(value: string | null): string | null {
 
 export function renderMarketplaceMessage(input: MarketplaceMessageInput) {
   const { audience, locale = 'ar' } = input;
-  const translations = copyFor(input);
-  const primary = translations[locale];
-  const secondary = locale === 'ar' ? 'en' : 'ar';
-  const theme = themes[audience];
+  const { heading, body, action } = copyFor(input)[locale];
   const url = appLink(input.url);
-  const subject = `${primary.heading} · ${translations[secondary].heading}`;
   const welcome = input.event === 'registered' && !input.registeredAs;
-  const whatsappBody = `${primary.heading}. ${primary.body}`;
-
-  function textBlock(lang: Locale) {
-    const { heading, body, action } = translations[lang];
-    return [heading, body, url ? `${action}\n${url}` : fallback[lang]].join('\n\n');
-  }
-
-  function htmlBlock(lang: Locale) {
-    const { heading, body, action } = translations[lang];
-    const main = lang === locale;
-    const tag = main ? 'h1' : 'h2';
-    const button = main
-      ? `background:${theme.accent};color:#fff;text-decoration:none;padding:12px 22px;border-radius:10px`
-      : `color:${theme.accent};text-decoration:underline;padding:10px 0`;
-    const link = url
-      ? `<a href="${escapeHtml(url)}" style="display:inline-block;font-size:16px;line-height:24px;font-weight:bold;${button}">${escapeHtml(action)}</a>`
-      : escapeHtml(fallback[lang]);
-    return `<div lang="${lang}" dir="${lang === 'ar' ? 'rtl' : 'ltr'}" style="text-align:${lang === 'ar' ? 'right' : 'left'};font-family:Tahoma,Arial,sans-serif;color:#334155">
-      ${main && !welcome ? `<p style="margin:0 0 18px;font-size:18px;font-weight:bold;color:${theme.accent}">${escapeHtml(theme[lang])}</p>` : ''}
-      <${tag} style="margin:0 0 10px;color:#0f172a;font-size:${main ? 24 : 19}px;line-height:1.45;text-wrap:balance">${escapeHtml(heading)}</${tag}>
-      <p style="margin:0 0 ${main ? 22 : 6}px;font-size:16px;line-height:1.8;text-wrap:pretty">${escapeHtml(body)}</p>
-      ${link}
-    </div>`;
-  }
-
-  // Bilingual mail follows the existing delivery contract. WhatsApp has one
-  // concise message and the URL on its own line so RTL text cannot obscure it.
-  const html = `<!doctype html>
-<html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f1f5f9">
-  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(primary.body)}</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:16px;border-top:5px solid ${theme.accent}">
-      <tr><td style="padding:26px 24px">${htmlBlock(locale)}</td></tr>
-      <tr><td style="padding:20px 24px;border-top:1px solid #e2e8f0">${htmlBlock(secondary)}</td></tr>
-    </table>
-  </td></tr></table>
-</body></html>`;
-
+  const whatsappBody = `${heading}. ${body}`;
+  const target = url ? `${action}\n${url}` : fallback[locale];
   return {
-    subject,
-    html,
-    text: `${textBlock(locale)}\n\n----\n\n${textBlock(secondary)}\n`,
-    whatsapp: `${welcome ? '' : `*${theme[locale]}*\n`}${whatsappBody}\n\n${url ? `${primary.action}\n${url}` : fallback[locale]}`,
+    ...renderEmail({
+      audience,
+      locale,
+      heading,
+      body,
+      action: url ? { label: action, url } : undefined,
+      footer: url ? undefined : fallback[locale],
+    }),
+    whatsapp: `${welcome ? '' : `*${mailThemes[audience][locale]}*\n`}${whatsappBody}\n\n${target}`,
     whatsappBody,
   };
 }

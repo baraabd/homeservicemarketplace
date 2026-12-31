@@ -1,3 +1,4 @@
+import { mailLocale } from '../../../../infrastructure/mail/mail-locale';
 import { primaryAdminSession } from '../../authorization/primary-admin';
 import {
   BadRequestException,
@@ -609,8 +610,17 @@ function hasAuthErrorCode(error: unknown, allowedCodes: ReadonlySet<string>): bo
 
 function buildContext(req: Request): ClientContext {
   const tracking = req.header('x-tracking-session');
+  // Express negotiates language variants and quality weights. Missing or
+  // wildcard-only headers must not overwrite an existing account choice.
+  const locale = req.header('accept-language')
+    ? req
+        .acceptsLanguages()
+        .map((tag) => mailLocale(tag.split('-')[0].toLowerCase()))
+        .find(Boolean)
+    : undefined;
   return {
     ...(tracking ? { tracking } : {}),
+    ...(locale ? { locale } : {}),
     device: {
       ipAddress: req.ip ?? 'unknown',
       userAgent: req.header('user-agent') ?? 'unknown',
