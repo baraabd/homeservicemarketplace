@@ -1,3 +1,5 @@
+import { otpFromText } from '../../../scripts/testing/otp-text.mjs';
+
 /**
  * Read a one-time code out of the mail catcher.
  *
@@ -23,7 +25,7 @@ export async function readOtpFromMailbox(mailpit: string, email: string): Promis
       const message = await fetch(`${mailpit}/api/v1/message/${hit.ID}`);
       if (!message.ok) throw new Error(`OTP mailbox message failed (${message.status})`);
       const full = (await message.json()) as { Text?: string };
-      const code = (full.Text ?? '').match(/(?:code is|رمزك هو) (\d{6})(?!\d)/u)?.[1];
+      const code = otpFromText(full.Text);
       if (code) {
         // Consume only this OTP. Keep notifications and other workers' mail.
         const consumed = await fetch(`${mailpit}/api/v1/messages`, {

@@ -61,7 +61,7 @@ describe('real-API OTP mailbox selection (explicit HTTP fixture)', () => {
     const request = vi.fn(async (url: string) =>
       Response.json(
         url.includes('/message/')
-          ? { Text: 'A notification without an OTP.' }
+          ? { Text: 'Order 123456. Your code is 1234567. رمزك هو 12345678' }
           : { messages: [{ ID: 'notice', To: [{ Address: 'owner@example.test' }] }] },
       ),
     );
