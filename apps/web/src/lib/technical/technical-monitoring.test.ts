@@ -77,6 +77,14 @@ describe('technical diagnostic metadata boundaries', () => {
     expect(technicalRoute('/v1/auth/mobile/logout')).toBeNull();
     expect(technicalRoute('/v1/me/push?device=private')).toBe('/v1/me/push');
     expect(technicalRoute('/v1/me/account')).toBe('/v1/me/account');
+    expect(technicalRoute('/v1/admin/activity/access/chats/private-room?q=private')).toBe(
+      '/v1/admin/activity/access/chats/:id',
+    );
+    for (const action of ['notes', 'pins']) {
+      expect(technicalRoute(`/v1/admin/activity/access/cases/private-case/${action}#private`)).toBe(
+        `/v1/admin/activity/access/cases/:id/${action}`,
+      );
+    }
     expect(technicalRoute('/v1/provider/bookings/private-trip/location/stop')).toBe(
       '/v1/provider/bookings/:id/location/stop',
     );
