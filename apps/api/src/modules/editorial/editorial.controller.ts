@@ -32,8 +32,8 @@ export class EditorialAdminController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  articles(@Query('page') page: unknown) {
-    return this.service.articles(page);
+  articles(@Query() query: Record<string, unknown>) {
+    return this.service.articles(query.page, query);
   }
 
   @Get(':slug')
@@ -74,8 +74,8 @@ export class PublishedGuideController {
   @Get('guides')
   @Header('Cache-Control', 'no-store')
   @Header('X-Robots-Tag', 'noindex, nofollow')
-  guides(@Query('page') page: unknown) {
-    return this.service.guides(page);
+  guides(@Query() query: Record<string, unknown>) {
+    return this.service.guides(query.page, query);
   }
 
   @Get('guides/:slug')

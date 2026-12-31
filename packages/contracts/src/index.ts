@@ -83,4 +83,15 @@ export * from './tracking';
 export * from './tracking-admin';
 
 export type * from './editorial';
-export { ARTICLE_SLUG, ARTICLE_LIMITS, ARTICLE_PAGE_SIZE } from './editorial';
+export {
+  ARTICLE_LIMITS,
+  ARTICLE_PAGE_SIZE,
+  ARTICLE_SEARCH_LIMIT,
+  ARTICLE_SLUG,
+  ARTICLE_CATEGORIES,
+  ARTICLE_CATEGORY_LABELS,
+  ARTICLE_SPONSOR_LIMITS,
+  isArticleSponsorUrl,
+  articleReadMinutes,
+  articleSponsorAfter,
+} from './editorial';

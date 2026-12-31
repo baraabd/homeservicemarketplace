@@ -1,22 +1,27 @@
 import { Injectable } from '@nestjs/common';
 import {
+  ARTICLE_CATEGORIES,
+  ARTICLE_SEARCH_LIMIT,
   ARTICLE_LIMITS,
   ARTICLE_PAGE_SIZE,
   ARTICLE_SLUG,
+  type ArticleSponsor,
   type ArticleDraft,
   type ArticlePage,
   type EditorialDocument,
   type EditorialItem,
   type PublishedGuide,
 } from '@homeservicemarketplace/contracts';
-import type { EditorialArticle, PrismaTx } from '@homeservicemarketplace/database';
+import { Prisma, type EditorialArticle, type PrismaTx } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 import { AppConfigService } from '../../config/app-config.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../shared/errors/app-error';
 import { hasCurrentAdminMembership } from '../iam/authorization/current-admin';
 import { assertPrimaryAdmin } from '../iam/authorization/primary-admin';
+import { activeSponsor, sponsorSchema } from './editorial.sponsorship';
 
+const categorySchema = z.enum(ARTICLE_CATEGORIES);
 const text = (length: number) =>
   z
     .string()
@@ -30,10 +35,13 @@ const draftSchema = z.strictObject({
   title: text(ARTICLE_LIMITS.title),
   summary: text(ARTICLE_LIMITS.summary),
   body: text(ARTICLE_LIMITS.body),
+  category: categorySchema.optional(),
+  sponsor: sponsorSchema.nullable().optional(),
 });
 const reviewSchema = z.strictObject({
   version: z.int().positive(),
   decision: z.enum(['publish', 'return', 'withdraw']),
+  sponsorReviewed: z.boolean().optional(),
 });
 const submittedSchema = z.strictObject({ version: z.int().positive() });
 const pageSchema = z
@@ -59,6 +67,8 @@ const summaryFields = {
   submittedAt: true,
   publishedAt: true,
   liveVersion: true,
+  category: true,
+  sponsor: true,
 } as const;
 
 export function toItem(row: Pick<EditorialArticle, keyof typeof summaryFields>): EditorialItem {
@@ -67,30 +77,103 @@ export function toItem(row: Pick<EditorialArticle, keyof typeof summaryFields>):
     title: row.title,
     version: row.version,
     live: !!row.publishedAt,
+    category: categorySchema.parse(row.category),
+    sponsored: row.sponsor !== null,
     stage: row.submittedAt ? 'review' : row.liveVersion === row.version ? 'published' : 'draft',
   };
 }
 
 function document(row: EditorialArticle): EditorialDocument {
-  return { ...toItem(row), summary: row.summary, body: row.body };
-}
-
-function pagination(page: unknown) {
   return {
-    skip: (Number(parse(pageSchema, page)) - 1) * ARTICLE_PAGE_SIZE,
-    take: ARTICLE_PAGE_SIZE + 1,
+    ...toItem(row),
+    summary: row.summary,
+    body: row.body,
+    sponsor: row.sponsor === null ? null : sponsorSchema.parse(row.sponsor),
   };
 }
 
-function pageResult<T>(items: T[]): ArticlePage<T> {
-  return { items: items.slice(0, ARTICLE_PAGE_SIZE), more: items.length > ARTICLE_PAGE_SIZE };
+const filtersSchema = z.object({
+  limit: z
+    .string()
+    .regex(/^[1-9][0-9]?$/u)
+    .transform(Number)
+    .pipe(z.int().max(ARTICLE_PAGE_SIZE))
+    .default(ARTICLE_PAGE_SIZE),
+  category: categorySchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .max(ARTICLE_SEARCH_LIMIT)
+    .refine((q) => !/[\p{Cc}\p{Cs}]/u.test(q))
+    .optional(),
+});
+
+function pagination(page: unknown, filters: unknown) {
+  const { limit, category, q } = parse(filtersSchema, filters);
+  // Escape SQL LIKE wildcards in literal reader searches. Prisma binds values.
+  const match = q
+    ? { contains: q.replace(/[\\_%]/gu, '\\$&'), mode: 'insensitive' as const }
+    : undefined;
+  return {
+    category,
+    match,
+    limit,
+    window: { skip: (Number(parse(pageSchema, page)) - 1) * limit, take: limit + 1 },
+  };
+}
+
+function pageResult<T>(items: T[], limit: number): ArticlePage<T> {
+  return { items: items.slice(0, limit), more: items.length > limit };
+}
+
+const publicFields = {
+  slug: true,
+  liveTitle: true,
+  liveSummary: true,
+  liveCategory: true,
+  publishedAt: true,
+} as const;
+
+function publicItem(row: Pick<EditorialArticle, keyof typeof publicFields>) {
+  return {
+    slug: slugSchema.parse(row.slug),
+    title: row.liveTitle!,
+    summary: row.liveSummary!,
+    category: categorySchema.parse(row.liveCategory),
+    publishedAt: row.publishedAt!.toISOString(),
+  };
+}
+
+type Revision = Partial<ArticleDraft> &
+  Partial<
+    Pick<
+      EditorialArticle,
+      | 'submittedAt'
+      | 'publishedAt'
+      | 'modifiedAt'
+      | 'liveVersion'
+      | 'liveTitle'
+      | 'liveSummary'
+      | 'liveBody'
+      | 'liveCategory'
+    >
+  > & { liveSponsor?: { revision: number; placement: ArticleSponsor } | null };
+
+// An omitted sponsor (older editor) preserves the draft. An explicit null
+// removes the placement. Prisma distinguishes SQL NULL from JSON null.
+function values<T extends Revision>({ sponsor, liveSponsor, ...fields }: T) {
+  return {
+    ...fields,
+    ...(sponsor !== undefined ? { sponsor: sponsor ?? Prisma.DbNull } : {}),
+    ...(liveSponsor !== undefined ? { liveSponsor: liveSponsor ?? Prisma.DbNull } : {}),
+  };
 }
 
 type Command =
   | { action: 'save'; draft: ArticleDraft }
-  | { action: 'submit' | 'publish' | 'return' | 'withdraw' };
+  | { action: 'submit' | 'publish' | 'return' | 'withdraw'; sponsorReviewed?: boolean };
 
-export function changes(row: EditorialArticle, command: Command, now: Date) {
+export function changes(row: EditorialArticle, command: Command, now: Date): Revision {
   // A submitted draft is frozen until accepted or explicitly returned. A
   // separate live snapshot keeps unapproved revisions off the public site.
   switch (command.action) {
@@ -102,6 +185,8 @@ export function changes(row: EditorialArticle, command: Command, now: Date) {
       return { submittedAt: now };
     case 'publish':
       if (!row.submittedAt) throw stale();
+      if (row.sponsor !== null && !command.sponsorReviewed)
+        throw new AppError('VALIDATION_ERROR', 'Review the sponsor before publication.', 400);
       return {
         submittedAt: null,
         publishedAt: row.publishedAt ?? now,
@@ -110,6 +195,14 @@ export function changes(row: EditorialArticle, command: Command, now: Date) {
         liveTitle: row.title,
         liveSummary: row.summary,
         liveBody: row.body,
+        liveCategory: row.category,
+        liveSponsor:
+          row.sponsor === null
+            ? null
+            : {
+                revision: row.version + 1,
+                placement: parse(sponsorSchema, row.sponsor),
+              },
       };
     case 'return':
       if (!row.submittedAt) throw stale();
@@ -124,6 +217,8 @@ export function changes(row: EditorialArticle, command: Command, now: Date) {
         liveTitle: null,
         liveSummary: null,
         liveBody: null,
+        liveCategory: 'planning',
+        liveSponsor: null,
       };
   }
 }
@@ -135,13 +230,18 @@ export class EditorialService {
     private readonly config: AppConfigService,
   ) {}
 
-  async articles(page: unknown) {
+  async articles(page: unknown, filters: unknown = {}) {
+    const { window, match, category, limit } = pagination(page, filters);
     const rows = await this.db.client.editorialArticle.findMany({
-      ...pagination(page),
+      ...window,
+      where: {
+        category,
+        ...(match && { OR: [{ title: match }, { summary: match }, { slug: match }] }),
+      },
       orderBy: [{ updatedAt: 'desc' }, { slug: 'asc' }],
       select: summaryFields,
     });
-    return pageResult(rows.map(toItem));
+    return pageResult(rows.map(toItem), limit);
   }
 
   async article(slug: string) {
@@ -162,8 +262,8 @@ export class EditorialService {
   }
 
   review(actorId: string, slug: string, input: unknown) {
-    const { version, decision } = parse(reviewSchema, input);
-    return this.write(actorId, slug, version, { action: decision });
+    const { version, decision, sponsorReviewed } = parse(reviewSchema, input);
+    return this.write(actorId, slug, version, { action: decision, sponsorReviewed });
   }
 
   private write(actorId: string, slug: string, version: number, command: Command) {
@@ -180,7 +280,7 @@ export class EditorialService {
       let row: EditorialArticle | undefined;
       if (command.action === 'save' && version === 0) {
         [row] = await tx.editorialArticle.createManyAndReturn({
-          data: [{ slug, ...command.draft, updatedAt: now }],
+          data: [{ ...values(command.draft), slug, updatedAt: now }],
           skipDuplicates: true,
         });
       } else {
@@ -188,7 +288,11 @@ export class EditorialService {
         if (!previous || previous.version !== version) throw stale();
         [row] = await tx.editorialArticle.updateManyAndReturn({
           where: { slug, version },
-          data: { ...changes(previous, command, now), updatedAt: now, version: { increment: 1 } },
+          data: {
+            ...values(changes(previous, command, now)),
+            updatedAt: now,
+            version: { increment: 1 },
+          },
         });
       }
       if (!row) throw stale();
@@ -199,22 +303,21 @@ export class EditorialService {
     });
   }
 
-  // The SQL completeness constraint guarantees the six public fields are
-  // either present together or absent together. Draft columns are never fetched.
-  async guides(page: unknown): Promise<ArticlePage<PublishedGuide>> {
+  // Search and related articles deliberately select only approved metadata.
+  // Never search a pending revision or send sponsor targets in list responses.
+  async guides(page: unknown, filters: unknown = {}): Promise<ArticlePage<PublishedGuide>> {
+    const { window, match, category, limit } = pagination(page, filters);
     const rows = await this.db.client.editorialArticle.findMany({
-      ...pagination(page),
-      where: live,
+      ...window,
+      where: {
+        ...live,
+        liveCategory: category,
+        ...(match && { OR: [{ liveTitle: match }, { liveSummary: match }] }),
+      },
       orderBy: [{ publishedAt: 'desc' }, { slug: 'asc' }],
-      select: { slug: true, liveTitle: true, liveSummary: true },
+      select: publicFields,
     });
-    return pageResult(
-      rows.map(({ slug, liveTitle, liveSummary }) => ({
-        slug,
-        title: liveTitle!,
-        summary: liveSummary!,
-      })),
-    );
+    return pageResult(rows.map(publicItem), limit);
   }
 
   async guide(slug: string) {
@@ -222,22 +325,27 @@ export class EditorialService {
     const row = await this.db.client.editorialArticle.findFirst({
       where: { slug, ...live },
       select: {
-        slug: true,
-        liveTitle: true,
-        liveSummary: true,
+        ...publicFields,
         liveBody: true,
-        publishedAt: true,
         modifiedAt: true,
+        liveVersion: true,
+        liveSponsor: true,
       },
     });
     if (!row) throw missing();
+    const related = await this.db.client.editorialArticle.findMany({
+      where: { ...live, slug: { not: slug }, liveCategory: row.liveCategory },
+      orderBy: [{ publishedAt: 'desc' }, { slug: 'asc' }],
+      select: publicFields,
+      take: 3,
+    });
     return {
-      slug,
-      title: row.liveTitle!,
-      summary: row.liveSummary!,
+      ...publicItem(row),
       body: row.liveBody!,
       publishedAt: row.publishedAt!,
       modifiedAt: row.modifiedAt!,
+      sponsor: activeSponsor(row.liveSponsor, row.liveVersion, new Date()),
+      related: related.map(publicItem),
     };
   }
 

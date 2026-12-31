@@ -1,0 +1,305 @@
+.jr-index .bm-lead {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #102946;
+  padding-block: clamp(2rem, 7vw, 5rem);
+}
+.jr-index .bm-lead::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #102746 5%, #102746e8 43%, #1027460a),
+    url('/bamrak/journal/journal.webp') right 52% / 75% auto no-repeat;
+  z-index: -1;
+}
+[dir='rtl'] .jr-index .bm-lead::before {
+  transform: scaleX(-1);
+}
+.jr-index .bm-lead p {
+  max-width: 55%;
+}
+.jr-index .bm-lead h1 {
+  font-size: clamp(2rem, 5vw, 3rem);
+}
+.jr-index .bm-lead h1::before {
+  content: '';
+  background: #ffac52;
+  width: 2.8rem;
+  height: 4px;
+  display: block;
+  margin-bottom: 0.75rem;
+}
+.jr-head,
+.jr-topics,
+.jr-pages,
+.jr-find,
+.jr-go,
+.jr-kicker {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.jr-head {
+  justify-content: space-between;
+  margin-top: 2rem;
+}
+.jr-find {
+  background: white;
+  border: 1px solid #72859c;
+  min-height: 48px;
+  flex-wrap: nowrap;
+  border-radius: 1rem;
+  padding-inline: 0.9rem 0.15rem;
+  max-width: 100%;
+}
+.jr-find input {
+  flex: 1;
+  min-width: 0;
+  width: 17rem;
+  color: #10243e;
+  text-align: inherit;
+}
+.jr-find input::placeholder {
+  color: #516076;
+}
+.jr-find button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 0.85rem;
+  color: white;
+  background: #154c94;
+}
+.jr-topics {
+  margin-block: 1.1rem 1.6rem;
+  gap: 0.4rem;
+}
+.jr-topics button,
+.jr-pages button,
+.jr-notice button {
+  font-size: 0.92rem;
+  font-weight: 750;
+  border: 1px solid #becbda;
+  padding: 0.4rem 1rem;
+  border-radius: 1.5rem;
+  background: white;
+  color: #1a3e68;
+  min-height: 44px;
+}
+.jr-topics [aria-pressed='true'],
+.jr-topics button:hover,
+.jr-pages button:enabled:hover,
+.jr-notice button:hover {
+  background: #11355c;
+  border-color: #11355c;
+  color: white;
+}
+.jr-pages {
+  justify-content: center;
+  margin-top: 1.2rem;
+  gap: 1rem;
+}
+.jr-notice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  color: #344a65;
+}
+.jr-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.jr-card,
+.jr-collection {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  background: white;
+  border: 1px solid #d6e0e9;
+  border-radius: 1.35rem;
+  box-shadow: 0 6px 26px #142b4409;
+  transition: box-shadow 0.24s;
+}
+.jr-card:not(.jr-main) {
+  display: flex;
+  flex-direction: column;
+}
+.jr-card img,
+.jr-collection img {
+  height: auto;
+  aspect-ratio: 16/9;
+  width: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.4s ease;
+}
+.jr-caption,
+.jr-collection div {
+  padding: clamp(1rem, 2vw, 1.55rem);
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.65rem;
+}
+.jr-card .jr-kicker {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: #415a76;
+}
+.jr-card .jr-kicker span {
+  font-weight: 800;
+  color: #16498c;
+}
+.jr-kicker time {
+  font-size: 0.825rem;
+}
+.bm .jr-card h3,
+.bm .jr-collection h3 {
+  font-size: clamp(1.23rem, 2.1vw, 1.55rem);
+  line-height: 1.6;
+}
+.jr-card h3 a:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.jr-card:focus-within {
+  outline: 3px solid #1455bd;
+  outline-offset: 3px;
+}
+.jr-card:hover,
+.jr-collection:hover {
+  box-shadow: 0 8px 26px #142b4424;
+}
+.bm .jr-caption p {
+  font-size: 0.98rem;
+  line-height: 1.85;
+}
+.jr-go {
+  color: #154da0;
+  font-weight: 800;
+  margin-top: auto;
+}
+.jr-collection,
+.jr-main {
+  grid-column: 1/-1;
+  background: #102946;
+  color: white;
+  min-height: clamp(17rem, 31vw, 24rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.jr-collection img,
+.jr-main img {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  aspect-ratio: auto;
+  z-index: -2;
+}
+.jr-main::before,
+.jr-collection::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, #0719291a 0%, #071929cd 56%, #071929fa 100%);
+}
+.jr-collection div,
+.jr-main .jr-caption {
+  padding: clamp(1.25rem, 3vw, 2.1rem);
+  flex: none;
+  max-width: 45rem;
+}
+.bm .jr-main h3,
+.bm .jr-collection h3 {
+  font-size: clamp(1.42rem, 3.55vw, 2.1rem);
+}
+.bm :is(.jr-main, .jr-collection) :is(.jr-kicker, p, span) {
+  color: white;
+}
+.bm :is(.jr-main, .jr-collection) .jr-go {
+  color: #ffcb86;
+}
+.bm .jr-short {
+  margin-top: 2.5rem;
+}
+.jr-index .bm-reading {
+  margin-top: 1rem;
+}
+@media (min-width: 800px) {
+  .bm-journal .jr-list:has(.jr-card:nth-child(3)) {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+  }
+  .bm-journal .jr-list:has(.jr-card:nth-child(3)) .jr-main {
+    grid-column: 1;
+    grid-row: 1/3;
+  }
+  .bm-journal .jr-card:not(.jr-main) {
+    display: grid;
+    grid-template-columns: 33% 1fr;
+  }
+  .bm-journal .jr-card:not(.jr-main) img {
+    height: 100%;
+    aspect-ratio: auto;
+  }
+  .bm-journal .jr-card:not(.jr-main) p {
+    display: none;
+  }
+  .bm-journal .jr-card:not(.jr-main) h3 {
+    font-size: 1.14rem;
+  }
+  .bm-journal .jr-list:has(.jr-card:nth-child(2):last-child) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bm-journal .jr-list:has(.jr-card:nth-child(2):last-child) .jr-main {
+    grid-column: 1;
+  }
+}
+@media (max-width: 620px) {
+  .jr-index .bm-lead::before {
+    background:
+      linear-gradient(0deg, #071c35f5 0%, #071c35de 46%, #071c3538),
+      url('/bamrak/journal/journal.webp') center / cover;
+  }
+  .jr-index .bm-lead {
+    padding-top: 6rem;
+  }
+  .jr-index .bm-lead p {
+    max-width: 100%;
+    font-size: 1rem;
+  }
+  .jr-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jr-find {
+    width: 100%;
+  }
+  .jr-topics button {
+    padding-inline: 0.8rem;
+  }
+  .jr-main::before,
+  .jr-collection::before {
+    background: linear-gradient(180deg, #07192900, #071929e8 40%, #071929 100%);
+  }
+  .jr-main,
+  .jr-collection {
+    padding-block-start: 5rem;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jr-card:hover img,
+  .jr-collection:hover img {
+    transform: scale(1.035);
+  }
+}

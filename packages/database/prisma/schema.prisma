@@ -117,17 +117,22 @@ model EditorialArticle {
   title        String
   summary      String
   body         String
+  category     String   @default("planning") @db.VarChar(24)
+  sponsor      Json?
   submittedAt  DateTime?
   liveVersion  Int?
   liveTitle    String?
   liveSummary  String?
   liveBody     String?
+  liveCategory String   @default("planning") @db.VarChar(24)
+  liveSponsor  Json?
   publishedAt  DateTime?
   modifiedAt   DateTime?
   updatedAt    DateTime @updatedAt
 
   @@index([publishedAt, slug])
   @@index([updatedAt, slug])
+  @@index([liveCategory, publishedAt, slug])
 }
 
 /// Audit only. No raw drafts or private reviewer notes in the ledger.

@@ -10,6 +10,12 @@ import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
 import { EditorialAdminController, PublishedGuideController } from './editorial.controller';
 import { guideDocument, guidePolicy, guideSitemap } from './editorial.documents';
 import { changes, EditorialService, toItem } from './editorial.service';
+import { activeSponsor, sponsorSchema } from './editorial.sponsorship';
+import {
+  articleReadMinutes,
+  articleSponsorAfter,
+  type ArticleSponsor,
+} from '@homeservicemarketplace/contracts';
 
 const now = new Date('2026-12-30T12:40:00Z');
 const content = { title: 'مقارنة عرضين', summary: 'الأجرة والمواد', body: 'المواد\n\nالأجرة' };
@@ -17,6 +23,10 @@ const draft: EditorialArticle = {
   slug: 'offers',
   ...content,
   version: 1,
+  category: 'planning',
+  liveCategory: 'planning',
+  sponsor: null,
+  liveSponsor: null,
   submittedAt: null,
   updatedAt: now,
   publishedAt: null,
@@ -26,7 +36,24 @@ const draft: EditorialArticle = {
   liveSummary: null,
   liveBody: null,
 };
-const published = { ...content, slug: draft.slug, publishedAt: now, modifiedAt: now };
+const published = {
+  ...content,
+  slug: draft.slug,
+  publishedAt: now,
+  modifiedAt: now,
+  category: 'planning' as const,
+  sponsor: null,
+  related: [],
+};
+const sponsor: ArticleSponsor = {
+  name: 'دهانات الشام',
+  text: 'تعرّف إلى باقات الألوان الجديدة',
+  cta: 'عرض الألوان',
+  position: 'mid',
+  url: 'https://example.com/offers?theme=winter&city=aleppo',
+  startDate: '2027-01-03',
+  endDate: '2027-01-04',
+};
 
 describe('Editorial review state', () => {
   it('only publishes a frozen submission and keeps the next revision private', () => {
@@ -70,7 +97,7 @@ describe('Editorial review state', () => {
   it('escapes hostile content in text, metadata and structured data without inline active content', () => {
     const probe = '"><script>alert(1)</script><img src=x>';
     const html = guideDocument({ ...published, title: probe, body: probe, summary: probe });
-    expect(html).not.toContain('<img');
+    expect(html).not.toContain('<img src=x>');
     expect(html).not.toContain('<script>alert');
     expect(html).toContain('&lt;script&gt;');
     const json = html.match(/<script type="application\/ld\+json">(.+?)<\/script>/u)![1];
@@ -80,6 +107,124 @@ describe('Editorial review state', () => {
     expect(guidePolicy).toContain(createHash('sha256').update(css).digest('base64'));
     expect(guidePolicy).not.toContain('unsafe-inline');
     expect(guideSitemap([published])).toContain('<loc>https://bamrak.com/guides/offers</loc>');
+  });
+});
+
+describe('Reviewed sponsorships and bounded listings', () => {
+  it('pins ad and category to a reviewed revision and clears the ad on withdrawal', () => {
+    const frozen = { ...draft, submittedAt: now, version: 2, sponsor, category: 'decor' };
+    expect(() => changes(frozen, { action: 'publish' }, now)).toThrow('Review the sponsor');
+    const approval = changes(frozen, { action: 'publish', sponsorReviewed: true }, now);
+    expect(approval).toMatchObject({
+      liveVersion: 3,
+      liveCategory: 'decor',
+      liveSponsor: { revision: 3, placement: sponsor },
+    });
+    const removed = changes({ ...frozen, ...approval, version: 3 }, { action: 'withdraw' }, now);
+    expect(removed.liveSponsor).toBeNull();
+    const paragraphs = ['one', 'two', 'three'];
+    expect(articleSponsorAfter(paragraphs, 'mid')).toBe(2);
+    expect(articleSponsorAfter(['one'], 'mid')).toBe(1);
+    expect(articleSponsorAfter(paragraphs, 'end')).toBe(3);
+    expect(articleSponsorAfter(['one', '## heading', 'two'], 'mid')).toBe(1);
+    expect(articleSponsorAfter(['## heading', 'two'], 'mid')).toBe(2);
+    expect(articleReadMinutes('كلمة '.repeat(201))).toBe(2);
+  });
+
+  it('stops stale, malformed, not-yet-active and expired ads at Damascus midnight', () => {
+    const snapshot = { revision: 8, placement: sponsor };
+    for (const [instant, visible] of [
+      ['2027-01-02T20:59:59.999Z', false],
+      ['2027-01-02T21:00:00.000Z', true],
+      ['2027-01-04T20:59:59.999Z', true],
+      ['2027-01-04T21:00:00.000Z', false],
+    ] as const) {
+      expect(activeSponsor(snapshot, 8, new Date(instant))).toEqual(visible ? sponsor : null);
+    }
+    const start = new Date('2027-01-03T00:00:00Z');
+    expect(activeSponsor(snapshot, 9, start)).toBeNull();
+    expect(
+      activeSponsor(
+        { ...snapshot, placement: { ...sponsor, url: 'javascript:alert(1)' } },
+        8,
+        start,
+      ),
+    ).toBeNull();
+  });
+
+  it('accepts only direct HTTPS domain links and rejects ad script, unsafe copy and malformed dates', () => {
+    expect(sponsorSchema.safeParse(sponsor).success).toBe(true);
+    for (const url of [
+      'javascript:alert(1)',
+      'http://example.com',
+      'https://user@ads.example.com',
+      'https://ads.example.com:8443/path',
+      'https://127.0.0.1/',
+      'https://[::1]',
+      'https://0x7f000001',
+      'https://localhost',
+      'https://example.com/\\path',
+      'https://example.com/\u202edownload',
+      'https://example.com/\nnext',
+    ])
+      expect(sponsorSchema.safeParse({ ...sponsor, url }).success).toBe(false);
+    for (const patch of [
+      { name: '<script>' },
+      { cta: 'more\u202eclick' },
+      { text: '   ' },
+      { endDate: '2027-01-01' },
+      { endDate: '2027-02-29' },
+      { pixel: 'https://example.com' },
+      { position: 'overlay' },
+      { text: 'x'.repeat(181) },
+    ])
+      expect(sponsorSchema.safeParse({ ...sponsor, ...patch }).success).toBe(false);
+  });
+
+  it('discloses a single paid link in its selected slot and keeps ad copy out of structured data', () => {
+    const injected = '<img src=x onerror=alert(1)>';
+    for (const position of ['mid', 'end'] as const) {
+      const html = guideDocument({
+        ...published,
+        sponsor: { ...sponsor, position, text: injected },
+        related: [{ slug: 'other', title: 'أعمال منزلية', summary: 'المزيد' }],
+      });
+      const start = html.indexOf('<aside');
+      const first = html.indexOf('<p>المواد</p>');
+      const last = html.indexOf('<p>الأجرة</p>');
+      expect(first).toBeGreaterThan(-1);
+      expect(start).toBeGreaterThan(first);
+      expect(last).toBeGreaterThan(first);
+      expect(position === 'mid' ? start < last : start > last).toBe(true);
+      expect(html.match(/<aside/gu)).toHaveLength(1);
+      expect(html).toContain('إعلان مدفوع');
+      expect(html).toContain('data-nosnippet');
+      expect(html).toContain('rel="sponsored nofollow noopener noreferrer"');
+      expect(html).toContain('referrerpolicy="no-referrer"');
+      expect(html).toContain('theme=winter&amp;city=aleppo');
+      expect(html).toContain('href="/guides/other"');
+      expect(html).not.toContain(injected);
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(html.split('</head>')[0]).not.toContain(sponsor.name);
+    }
+    for (const ad of [null, { ...sponsor, url: 'javascript:alert(1)' }]) {
+      const html = guideDocument({ ...published, sponsor: ad });
+      expect(html).not.toContain('<aside');
+      expect(html).not.toContain('javascript:');
+    }
+  });
+
+  it('rejects invalid filters before querying storage', async () => {
+    const service = new EditorialService({} as PrismaService, {} as AppConfigService);
+    for (const patch of [
+      { limit: '21' },
+      { limit: '-1' },
+      { limit: '0' },
+      { category: 'hidden' },
+      { q: 'a'.repeat(81) },
+      { q: ['one', 'two'] },
+    ])
+      await expect(service.guides('1', patch)).rejects.toMatchObject({ status: 400 });
   });
 });
 
