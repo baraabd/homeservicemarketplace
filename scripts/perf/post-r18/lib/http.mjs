@@ -72,7 +72,7 @@ export async function otpFor(email) {
     );
     if (hit) {
       const full = await (await fetch(`${LANE.mailpit}/api/v1/message/${hit.ID}`)).json();
-      const code = (full.Text ?? '').match(/code is (\d{6})/)?.[1];
+      const code = (full.Text ?? '').match(/(?:code is|رمزك هو) (\d{6})(?!\d)/u)?.[1];
       if (code) {
         await fetch(`${LANE.mailpit}/api/v1/messages`, {
           method: 'DELETE',

@@ -106,9 +106,17 @@ suite('marketplace mail and WhatsApp on PostgreSQL', () => {
     });
     await processEvent({ ...publication, payload: { requestId: 'r1', reopenEventId: 'again' } });
     expect(await client.emailDelivery.count()).toBe(0);
+    await client.userMailPreference.create({ data: { userId: 'customer', locale: 'en' } });
     await processEvent(publication);
+    // A replay must retain the choice captured when the message was queued.
+    await client.userMailPreference.update({
+      where: { userId: 'customer' },
+      data: { locale: 'ar' },
+    });
     await processEvent(publication);
     expect(await dispatcher.runOnce()).toBe(4);
+    expect(smtp.lastSentTo('customer@example.test')?.html).toContain('<html lang="en" dir="ltr">');
+    expect(smtp.lastSentTo('admin@example.test')?.html).toContain('<html lang="ar" dir="rtl">');
     expect(smtp.lastSentTo('customer@example.test')?.html).toContain('/home/requests/r1');
     expect(smtp.lastSentTo('admin@example.test')?.html).toContain('/admin/marketplace/requests/r1');
 

@@ -364,6 +364,21 @@ describe('Authentication controller (e2e)', () => {
       ...overrides,
     });
 
+    it.each([
+      ['en-US;q=0.4, ar-SY;q=0.9', 'ar'],
+      ['en-GB, ar;q=0', 'en'],
+      ['sv, *;q=0.5', undefined],
+    ])('selects a supported app language from %s for the challenge', async (language, locale) => {
+      app = await bootApp();
+      authService.login.mockResolvedValueOnce(issuedChallenge());
+      await request(app.getHttpServer())
+        .post('/v1/auth/login')
+        .set('Accept-Language', language!)
+        .send({ email: 'ada@example.com', password: 'pw' })
+        .expect(200);
+      expect(authService.login.mock.calls[0][1].locale).toBe(locale);
+    });
+
     it('WEB client: returns { otpRequired, challengeId, ... } and sets NO auth cookies', async () => {
       app = await bootApp();
       authService.login.mockResolvedValueOnce(issuedChallenge());

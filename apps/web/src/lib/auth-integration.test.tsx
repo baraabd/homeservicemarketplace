@@ -4,6 +4,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { LanguageProvider, LangToggle } from '../app/i18n/LanguageContext';
 import { AuthProvider, createAuthQueryClient, useAuth } from './auth-provider';
 import { RequireAuth, GuestOnly } from './route-guards';
 
@@ -101,6 +102,33 @@ afterEach(() => {
   document.cookie.split(';').forEach((c) => {
     const name = c.split('=')[0]?.trim();
     if (name) document.cookie = `${name}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/`;
+  });
+});
+
+describe('email language preference', () => {
+  it('only syncs explicit changes made by the signed-in user', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
+    mock.onPut('/v1/me/notifications/mail-locale').reply(204);
+    localStorage.setItem('hsm.lang', 'en');
+    try {
+      render(
+        <AuthProvider client={qc}>
+          <LanguageProvider>
+            <HomeStub />
+            <LangToggle />
+          </LanguageProvider>
+        </AuthProvider>,
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('user-email')).toHaveTextContent(MOCK_ME.email),
+      );
+      expect(mock.history.put).toHaveLength(0);
+      await act(async () => screen.getByTestId('lang-toggle').click());
+      await waitFor(() => expect(mock.history.put).toHaveLength(1));
+      expect(JSON.parse(mock.history.put[0]!.data)).toEqual({ locale: 'ar' });
+    } finally {
+      localStorage.removeItem('hsm.lang');
+    }
   });
 });
 

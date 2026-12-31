@@ -19,6 +19,7 @@ describe('scrubText', () => {
     ['a query token', '/reset?token=t0k3nvalue&x=1', 't0k3nvalue'],
     ['an AWS signature', '?X-Amz-Signature=abcdef0123&X-Amz-Credential=AKIAXX', 'abcdef0123'],
     ['an AWS credential', '?X-Amz-Signature=a&X-Amz-Credential=AKIAXXSECRET', 'AKIAXXSECRET'],
+    ['a webhook secret', 'BAMRAK_RESEND_WEBHOOK_SECRET=' + syntheticKey, syntheticKey],
     ['a B2 application key', ['B2_APPLICATION_KEY', syntheticKey].join('='), syntheticKey],
     ['a key: value secret', 'password: s3cr3t!', 's3cr3t!'],
     ['a JSON-quoted secret', '{"refresh_token":"rt-123456"}', 'rt-123456'],
@@ -134,6 +135,9 @@ describe('scrubLogArgument', () => {
 
   it('classifies keys case- and separator-insensitively', () => {
     expect(classifyKey('B2_APPLICATION_KEY')).toBe('secret');
+    expect(classifyKey('svix-signature')).toBe('secret');
+    expect(classifyKey('RESEND_WEBHOOK_SECRET')).toBe('secret');
+    expect(classifyKey('MAIL_FEEDBACK_SIGNING_SECRET')).toBe('secret');
     expect(classifyKey('GSC_PRIVATE_KEY')).toBe('secret');
     expect(classifyKey('GSC_CLIENT_EMAIL')).toBe('secret');
     expect(classifyKey('B2_KEY_ID')).toBe('secret');

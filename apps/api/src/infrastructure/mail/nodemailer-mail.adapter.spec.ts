@@ -20,7 +20,10 @@ function makeConfig(overrides: Record<string, unknown> = {}): AppConfigService {
     SMTP_FROM: 'noreply@test.local',
     ...overrides,
   };
-  return { get: (k: string) => values[k], isProduction: values.hardened === true } as unknown as AppConfigService;
+  return {
+    get: (k: string) => values[k],
+    isProduction: values.hardened === true,
+  } as unknown as AppConfigService;
 }
 
 describe('NodemailerMailAdapter', () => {
@@ -32,15 +35,21 @@ describe('NodemailerMailAdapter', () => {
   it.each([false, true])('requires verified TLS in hardened mode (implicit=%s)', (secure) => {
     const adapter = new NodemailerMailAdapter(makeConfig({ hardened: true, SMTP_SECURE: secure }));
     adapter.onModuleInit();
-    expect(mockedCreateTransport).toHaveBeenCalledWith(expect.objectContaining({
-      secure, requireTLS: !secure, tls: { rejectUnauthorized: true },
-    }));
+    expect(mockedCreateTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        secure,
+        requireTLS: !secure,
+        tls: { rejectUnauthorized: true },
+      }),
+    );
   });
 
   it('retains plaintext SMTP for disposable local mail fixtures only', () => {
     const adapter = new NodemailerMailAdapter(makeConfig());
     adapter.onModuleInit();
-    expect(mockedCreateTransport).toHaveBeenCalledWith(expect.objectContaining({ requireTLS: false }));
+    expect(mockedCreateTransport).toHaveBeenCalledWith(
+      expect.objectContaining({ requireTLS: false }),
+    );
   });
 
   it('calls transporter.sendMail with correct from/to/subject/text', async () => {
@@ -55,7 +64,7 @@ describe('NodemailerMailAdapter', () => {
 
     expect(mockSendMail).toHaveBeenCalledTimes(1);
     expect(mockSendMail).toHaveBeenCalledWith({
-      from: 'noreply@test.local',
+      from: 'بأمرك | BAmrak <noreply@test.local>',
       to: 'user@example.com',
       subject: 'Verify your email',
       text: 'Click here: https://example.com/verify?token=abc',
@@ -88,5 +97,58 @@ describe('NodemailerMailAdapter', () => {
 
     const opts = mockedCreateTransport.mock.calls[0]![0] as Record<string, unknown>;
     expect(opts).toHaveProperty('auth', { user: 'u', pass: 'p' });
+  });
+});
+
+describe('BAmrak delivery routing', () => {
+  const id = 'c'.repeat(25);
+  const mail = {
+    to: 'someone@example.test',
+    subject: 'Access',
+    text: 'demo',
+    messageId: `<${id}@example.test>`,
+  };
+  const resend = {
+    SMTP_HOST: 'smtp.resend.com',
+    SMTP_FROM: 'notify@example.test',
+    SMTP_REPLY_TO: 'help@example.test',
+    SMTP_PASS: 'dummy',
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('reuses an opaque id across SMTP retries without placing user data in the key', async () => {
+    const adapter = new NodemailerMailAdapter(makeConfig(resend));
+    adapter.onModuleInit();
+    await adapter.send(mail);
+    await adapter.send(mail);
+    expect(mockSendMail).toHaveBeenCalledTimes(2);
+    for (const [options] of mockSendMail.mock.calls) {
+      expect(options).toEqual({
+        ...mail,
+        from: 'بأمرك | BAmrak <notify@example.test>',
+        replyTo: 'help@example.test',
+        headers: { 'Resend-Idempotency-Key': `bamrak/${id}` },
+      });
+    }
+  });
+
+  it('omits provider-specific headers for generic relays', async () => {
+    const adapter = new NodemailerMailAdapter(
+      makeConfig({ SMTP_HOST: 'smtp.resend.com.other.test' }),
+    );
+    adapter.onModuleInit();
+    await adapter.send(mail);
+    expect(mockSendMail.mock.calls[0][0]).not.toHaveProperty('headers');
+  });
+
+  it('never retries over SMTP when a tagged API submission times out', async () => {
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('timeout'));
+    const adapter = new NodemailerMailAdapter(
+      makeConfig({ ...resend, RESEND_WEBHOOK_SECRET: 'fixture' }),
+    );
+    adapter.onModuleInit();
+    await expect(adapter.send(mail)).rejects.toMatchObject({ code: 'ECONNECTION' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(mockSendMail).not.toHaveBeenCalled();
   });
 });

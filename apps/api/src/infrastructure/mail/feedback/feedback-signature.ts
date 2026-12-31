@@ -2,12 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 // R21 — "generic-hmac-v1" feedback signature.
 //
-// This is the provider-NEUTRAL contract the feedback endpoint accepts. No
-// email service has been selected (infra/production/STAGING.md), so no vendor
-// format is implemented: a vendor's native callback (SNS-signed SES
-// notifications, a signed event webhook, …) is translated into this contract
-// by an adapter once the owner chooses one. Tests exercise it with a
-// contract double, labelled as such.
+// Provider-neutral contract. Native Resend callbacks use their own route and secret.
 //
 //   x-mail-feedback-timestamp: <unix seconds>
 //   x-mail-feedback-signature: v1=<hex HMAC-SHA256(secret, "<timestamp>.<raw body>")>
@@ -50,6 +45,10 @@ export function verifyFeedbackSignature(
 
   // Freshness is checked only after authenticity, so an unauthenticated
   // caller learns nothing about the tolerance window.
+  return feedbackFreshness(timestamp, nowMs);
+}
+
+export function feedbackFreshness(timestamp: number, nowMs: number): SignatureVerdict {
   const nowSeconds = Math.floor(nowMs / 1000);
   if (timestamp < nowSeconds - SIGNATURE_TOLERANCE_SECONDS) return 'stale';
   if (timestamp > nowSeconds + FUTURE_SKEW_SECONDS) return 'stale';

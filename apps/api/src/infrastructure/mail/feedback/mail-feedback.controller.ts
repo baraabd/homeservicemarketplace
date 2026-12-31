@@ -10,12 +10,14 @@ import {
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
+import type { z } from 'zod';
 
 import { AppConfigService } from '../../../config/app-config.service';
 import { Public } from '../../../modules/iam/authentication/decorators/public.decorator';
 import { MailMetrics } from '../mail.metrics';
-import { verifyFeedbackSignature } from './feedback-signature';
+import { verifyFeedbackSignature, type SignatureVerdict } from './feedback-signature';
 import { feedbackBody, MailFeedbackService } from './mail-feedback.service';
+import { resendFeedback, verifyResendSignature } from './resend-feedback';
 
 /**
  * R21 — signed delivery feedback (bounces, complaints, deliveries).
@@ -47,7 +49,50 @@ export class MailFeedbackController {
   async receive(
     @Req() req: Request,
   ): Promise<{ applied: number; duplicate: number; unmatched: number }> {
-    const secret = this.config.get('MAIL_FEEDBACK_SIGNING_SECRET');
+    const payload = this.authenticatedBody(
+      req,
+      this.config.get('MAIL_FEEDBACK_SIGNING_SECRET'),
+      (secret, raw) =>
+        verifyFeedbackSignature(
+          secret,
+          req.header('x-mail-feedback-timestamp'),
+          req.header('x-mail-feedback-signature'),
+          raw,
+        ),
+      feedbackBody,
+    );
+    return this.feedback.apply(payload);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 600, ttl: 60 * 1000 } })
+  @Post('resend')
+  @HttpCode(200)
+  async receiveResend(@Req() req: Request): Promise<{ received: true }> {
+    const id = req.header('svix-id') ?? '';
+    const payload = this.authenticatedBody(
+      req,
+      this.config.get('RESEND_WEBHOOK_SECRET'),
+      (secret, raw) =>
+        verifyResendSignature(
+          secret,
+          id,
+          req.header('svix-timestamp'),
+          req.header('svix-signature'),
+          raw,
+        ),
+      resendFeedback,
+    );
+    await this.feedback.applyResend(id, payload);
+    return { received: true };
+  }
+
+  private authenticatedBody<T extends z.ZodType>(
+    req: Request,
+    secret: string | undefined,
+    verify: (secret: string, raw: Buffer) => SignatureVerdict,
+    schema: T,
+  ): z.infer<T> {
     if (!secret) {
       this.metrics.feedbackRejectedTotal.inc({ reason: 'disabled' });
       throw new NotFoundException();
@@ -60,12 +105,7 @@ export class MailFeedbackController {
       throw new BadRequestException();
     }
 
-    const verdict = verifyFeedbackSignature(
-      secret,
-      req.header('x-mail-feedback-timestamp'),
-      req.header('x-mail-feedback-signature'),
-      raw,
-    );
+    const verdict = verify(secret, raw);
     if (verdict !== 'ok') {
       this.metrics.feedbackRejectedTotal.inc({ reason: verdict });
       throw new UnauthorizedException();
@@ -73,7 +113,7 @@ export class MailFeedbackController {
 
     let parsed;
     try {
-      parsed = feedbackBody.safeParse(JSON.parse(raw.toString('utf8')));
+      parsed = schema.safeParse(JSON.parse(raw.toString('utf8')));
     } catch {
       parsed = null;
     }
@@ -81,6 +121,6 @@ export class MailFeedbackController {
       this.metrics.feedbackRejectedTotal.inc({ reason: 'malformed' });
       throw new BadRequestException();
     }
-    return this.feedback.apply(parsed.data);
+    return parsed.data;
   }
 }

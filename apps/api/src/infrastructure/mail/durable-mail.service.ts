@@ -13,6 +13,7 @@ import { nextAttemptAt, type RetryPolicy } from '../outbox/outbox.retry';
 import { EmailDeliveryRepository } from './email-delivery.repository';
 import { MailEnvelopeCipher, recipientHash } from './mail-envelope.cipher';
 import { classifyMailFailure } from './mail-errors';
+import { mailLocale } from './mail-locale';
 import { MailMetrics } from './mail.metrics';
 import {
   MAIL_TRANSPORT,
@@ -140,6 +141,7 @@ export class DurableMailService extends MailPort {
           to: intent.to.trim(),
           vars,
           channel: intent.channel ?? 'email',
+          ...(intent.channel !== 'whatsapp' && intent.locale ? { locale: intent.locale } : {}),
         }),
         expiresAt: intent.expiresAt,
         maxAttempts: MAX_ATTEMPTS[category],
@@ -213,7 +215,10 @@ export class DurableMailService extends MailPort {
 
     let rendered: RenderedMail;
     try {
-      rendered = renderMail(row.template, envelope.vars as never, this.renderContext());
+      rendered = renderMail(row.template, envelope.vars as never, {
+        ...this.renderContext(),
+        locale: envelope.channel === 'whatsapp' ? undefined : mailLocale(envelope.locale),
+      });
     } catch {
       return close('FAILED', 'invalid_vars', row.attempts);
     }
