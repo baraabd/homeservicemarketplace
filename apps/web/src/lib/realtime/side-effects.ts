@@ -10,6 +10,7 @@ import type {
 import { triggerNotificationUX } from './notification-ux';
 import { translateRealtime } from './realtime-i18n';
 import { getRealtimeNavigator } from './realtime-navigator';
+import { inboxDestination, unifiedInbox } from '../marketplace-inbox';
 import { getRealtimeExperience } from './realtime-experience';
 import {
   resolveNotificationTarget,
@@ -323,13 +324,20 @@ function buildToastOptions(args: {
 function resolveNotificationTargetForToast(
   payload: NotificationSummaryLike,
 ): NotificationTarget | null {
-  const experience = getRealtimeExperience();
+  const current = getRealtimeExperience();
+  const destination = inboxDestination(payload.deepLink);
+  if (unifiedInbox && payload.deepLink && !destination) return null;
+  const experience = destination?.startsWith('/provider/')
+    ? 'provider'
+    : destination?.startsWith('/home/')
+      ? 'seeker'
+      : current;
   return resolveNotificationTarget(
     {
       type: payload.type ?? null,
       resourceType: payload.resourceType ?? null,
       resourceId: payload.resourceId ?? null,
-      deepLink: payload.deepLink ?? null,
+      deepLink: destination ?? payload.deepLink ?? null,
       metadata: payload.metadata ?? null,
     },
     experience,

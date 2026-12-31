@@ -35,7 +35,8 @@ function completed(t) {
   }
   sign(review);
   review.approvedBy = 'fixture';
-  for (const { surface } of apps) review.accounts[surface].vaultRef = 'vault://qa/' + surface;
+  for (const role of Object.keys(review.accounts))
+    review.accounts[role].vaultRef = 'vault://qa/' + role;
   for (const item of Object.values(review.targets)) {
     item.device = 'test device';
     item.os = 'test OS 1';
@@ -57,11 +58,13 @@ function attachments(data) {
   const { file, review } = data;
   writeFileSync(file('review-notes.md'), 'Demo review steps');
   let i = 0;
-  for (const key of Object.keys(review.targets)) {
-    const png = new PNG({ width: 320, height: 640 });
-    png.data.fill(255);
-    png.data[0] = ++i;
-    writeFileSync(file(key + '.png'), PNG.sync.write(png));
+  for (const role of ['seeker', 'provider']) {
+    for (const platform of ['web', 'ios', 'android']) {
+      const png = new PNG({ width: 320, height: 640 });
+      png.data.fill(255);
+      png.data[0] = ++i;
+      writeFileSync(file(role + '-' + platform + '.png'), PNG.sync.write(png));
+    }
   }
   execFileSync(
     'python3',
@@ -117,23 +120,42 @@ test('templates fail closed, bind independent inputs and cannot overwrite a revi
   assert.throws(() => releaseGate([...args, '--template']), /EEXIST/);
   for (const markets of ['SA,AE', 'SY,SY', 'SY', 'SY,aa'])
     assert.throws(() => releaseGate([...args.slice(0, 3), markets, '--template']), /target market/);
-  assert.equal(Object.keys(review.targets).length, apps.length * 3);
-  assert.equal(review.targets['provider-web'].markets.SY.authenticatedFallbackPurchase, false);
-  assert.equal(review.targets['provider-ios'].markets.SY.saleBlocked, false);
-  assert.equal(review.targets['provider-android'].markets.SA.storefrontOutcome, null);
+  assert.equal(review.schema, 2);
+  assert.deepEqual(Object.keys(review.targets), ['unified-web', 'unified-ios', 'unified-android']);
+  assert.deepEqual(Object.keys(review.accounts), ['seeker', 'provider']);
+  for (const target of Object.values(review.targets)) {
+    assert.equal(target.sameAccountOnboarding, false);
+    assert.equal(target.roleSwitching, false);
+    assert.equal(target.roles.seeker.markets.SY.noDigitalPrompt, false);
+    assert.equal(target.roles.provider.checks.accountDeletion, false);
+    if (target.channel === 'browser') {
+      assert.equal(target.roles.provider.markets.SY.authenticatedFallbackPurchase, false);
+    } else {
+      assert.equal(target.appId, 'com.bamrak.client');
+      assert.equal(target.roles.provider.markets.SY.saleBlocked, false);
+      assert.equal(target.roles.provider.markets.SA.storefrontOutcome, null);
+    }
+  }
 });
 
 test('missing checks, simulator runs, unknown fields and incomplete regional tests all block approval', (t) => {
   const { review, save, seal } = completed(t);
-  const target = review.targets['provider-ios'];
+  const target = review.targets['unified-ios'];
+  const { seeker, provider } = target.roles;
   for (const [object, key, bad] of [
     [target, 'physicalDevice', false],
     [target, 'device', 'iPhone Simulator'],
-    [target.checks, 'accountDeletion', undefined],
-    [target.markets, 'AE', undefined],
-    [target.markets.SY, 'applePayHidden', false],
-    [target.markets.SA, 'storefrontOutcome', 'skipped'],
-    [review.targets['provider-web'].markets.SY, 'proofAccepted', false],
+    [target, 'sameAccountOnboarding', false],
+    [target, 'roleSwitching', false],
+    [target.roles, 'provider', undefined],
+    [seeker.checks, 'accountDeletion', undefined],
+    [provider.checks, 'camera', false],
+    [seeker.markets.SY, 'noDigitalPrompt', false],
+    [provider.markets.SY, 'saleBlocked', false],
+    [provider.markets, 'AE', undefined],
+    [provider.markets.SY, 'applePayHidden', false],
+    [provider.markets.SA, 'storefrontOutcome', 'skipped'],
+    [review.targets['unified-web'].roles.provider.markets.SY, 'proofAccepted', false],
     [review.accounts.seeker, 'loginAfterRestart', false],
     [review.accounts.seeker, 'password', 'unwanted'],
     [review.accounts.seeker, 'vaultRef', review.accounts.provider.vaultRef],
@@ -146,7 +168,7 @@ test('missing checks, simulator runs, unknown fields and incomplete regional tes
   }
 });
 
-test('an approval covers one exact reviewed set, including native role identities and binary bytes', (t) => {
+test('an approval covers one exact reviewed set, including role evidence and both native binaries', (t) => {
   const data = completed(t);
   const { args, file, seal } = data;
   assert.throws(seal, /ENOENT/);
@@ -168,7 +190,7 @@ test('an approval covers one exact reviewed set, including native role identitie
   data.save();
   writeFileSync(file('review-notes.md'), 'Different notes');
   assert.throws(() => releaseGate(args, digest), /differs/);
-  copyFileSync(file('provider.ipa'), file('seeker.ipa'));
+  copyFileSync(file('unified.aab'), file('unified.ipa'));
   assert.throws(seal, /Distribution manifest/);
   copyFileSync(file('provider-web.png'), file('provider-ios.png'));
   assert.throws(seal, /Duplicate/);
@@ -180,7 +202,7 @@ test('approved releases reject substituted receipts, simulator evidence and anot
   const data = completed(t);
   const { file, seal } = data;
   attachments(data);
-  const key = 'seeker-ios';
+  const key = 'unified-ios';
   const name = file(key + '.manifest.json');
   const current = JSON.parse(readFileSync(name));
   writeFileSync(name, '{}');
@@ -190,7 +212,9 @@ test('approved releases reject substituted receipts, simulator evidence and anot
     { runId: '307' },
     { attempt: '3' },
     { platform: 'android' },
-    { appId: apps[1].id },
+    { appId: 'com.bamrak.professional' },
+    { surface: 'seeker' },
+    { surface: 'provider' },
     { stage: 'installation' },
     { status: 'failed' },
     { files: {} },

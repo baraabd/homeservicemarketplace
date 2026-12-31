@@ -101,6 +101,25 @@ describe('ProviderActivationScreen — screen 0, activation', () => {
     );
   });
 
+  it('closes to the role selector without looping through activation or ending the session', () => {
+    renderActivation();
+    fireEvent.click(screen.getByTestId('onboarding-v2-close'));
+    expect(screen.getByTestId('location')).toHaveTextContent('/select');
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('uses support instead of retrying an upgrade the server denied', async () => {
+    mock.onPost(UPGRADE_URL).reply(403, { code: 'FORBIDDEN' });
+    renderActivation();
+    fireEvent.click(screen.getByTestId('activation-cta'));
+    expect(await screen.findByTestId('activation-upgrade-error')).toHaveTextContent(
+      ACTIVATION_COPY.en.upgradeDeniedBody,
+    );
+    fireEvent.click(screen.getByRole('button', { name: ACTIVATION_COPY.en.contactSupportCta }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/provider/support');
+    expect(mock.history.post.map((request) => request.url)).toEqual([UPGRADE_URL]);
+  });
+
   it('disables the button while the upgrade is in flight, so it cannot be submitted twice', async () => {
     // Never resolves: the point is the pending state, not the outcome.
     mock.onPost(UPGRADE_URL).reply(() => new Promise(() => {}));

@@ -5,9 +5,9 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/customer',
       title: ar
-        ? 'تطبيق بأمرك للعميل | اطلب خدمات منزلية في سوريا'
+        ? 'وضع العميل في تطبيق بأمرك | اطلب خدمات منزلية في سوريا'
         : 'BAmrak for customers | Request home services in Syria',
-      heading: ar ? 'تطبيق بأمرك للعميل' : 'BAmrak for customers',
+      heading: ar ? 'وضع العميل في تطبيق بأمرك' : 'BAmrak for customers',
       description: ar
         ? 'هل تحتاج إلى فني تكييف في حلب أو كهربائي في دمشق؟ اختر الخدمة في تطبيق بأمرك (BAmrak) في سوريا، وصِف العطل وقارن عروض المهنيين قبل الحجز.'
         : 'Need AC repair in Aleppo or an electrician in Damascus? Choose a home service in Syria with BAmrak, describe the job and compare quotes before booking.',
@@ -57,12 +57,12 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/professional',
       title: ar
-        ? 'تطبيق بأمرك للمهني | التسجيل وتقديم العروض في سوريا'
+        ? 'وضع المهني في تطبيق بأمرك | التسجيل وتقديم العروض في سوريا'
         : 'BAmrak for professionals | Register and quote for work in Syria',
-      heading: ar ? 'تطبيق بأمرك للمهني' : 'BAmrak for professionals',
+      heading: ar ? 'وضع المهني في تطبيق بأمرك' : 'BAmrak for professionals',
       description: ar
-        ? 'تعمل في الصيانة أو الخدمات المنزلية في سوريا؟ سجّل في تطبيق بأمرك (BAmrak) للمهني، وحدّد تخصصك ومنطقة عملك، وتعرّف على طريقة تقديم عرض سعر بعد اعتماد ملفك.'
-        : 'Work in home services in Syria? Register with BAmrak, choose your trade and service area, and learn how to quote for work once your profile is approved.',
+        ? 'تعمل في الصيانة أو الخدمات المنزلية في سوريا؟ أضف ملفًا مهنيًا إلى حسابك في بأمرك (BAmrak)، وحدّد تخصصك ومنطقة عملك، وتعرّف على طريقة تقديم عرض سعر بعد اعتماد ملفك.'
+        : 'Work in home services in Syria? Add a professional profile to your BAmrak account, choose your trade and service area, and learn how to quote for work once your profile is approved.',
       sections: ar
         ? [
             {

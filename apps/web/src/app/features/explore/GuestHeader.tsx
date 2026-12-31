@@ -13,7 +13,7 @@ export function GuestHeader({ app, returnTo }: { app: GuestApp; returnTo?: strin
       <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2 md:px-6">
         <Link
           to="/select"
-          aria-label={lang === 'ar' ? 'العودة لاختيار التطبيق' : 'Back to app selection'}
+          aria-label={lang === 'ar' ? 'العودة لاختيار الدور' : 'Back to role selection'}
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-base font-extrabold text-slate-900 dark:text-white"
         >
           <BrandMark />

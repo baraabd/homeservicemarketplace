@@ -1,3 +1,5 @@
+import { unifiedInbox } from '../marketplace-inbox';
+import { seekerQueryKeys } from '../seeker/query-keys';
 import type {
   ListAvailableJobsQuery,
   ListProviderBookingsQuery,
@@ -105,15 +107,17 @@ export const providerQueryKeys = {
     chart: (range: string, currency?: string) =>
       ['provider', 'wallet', 'chart', range, currency ?? null] as const,
   },
-  notifications: {
-    // Provider notifications drawer (Sprint 5.5). Mark-one /
-    // mark-all mutations invalidate the root so list + count
-    // refetch together.
-    root: ['provider', 'notifications'] as const,
-    list: (filters: { unread?: boolean } = {}) =>
-      ['provider', 'notifications', 'list', filters] as const,
-    unreadCount: () => ['provider', 'notifications', 'unread-count'] as const,
-  },
+  notifications: unifiedInbox
+    ? seekerQueryKeys.notifications
+    : {
+        // Provider notifications drawer (Sprint 5.5). Mark-one /
+        // mark-all mutations invalidate the root so list + count
+        // refetch together.
+        root: ['provider', 'notifications'] as const,
+        list: (filters: { unread?: boolean } = {}) =>
+          ['provider', 'notifications', 'list', filters] as const,
+        unreadCount: () => ['provider', 'notifications', 'unread-count'] as const,
+      },
   chat: {
     // Provider chat (Sprint 5.5). Send-message invalidates the
     // messages(id) slot AND the conversations list so the preview

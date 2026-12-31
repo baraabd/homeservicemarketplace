@@ -7,8 +7,10 @@ import {
   HttpCode,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { AppError } from '../../../shared/errors/app-error';
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
 import { CsrfGuard } from '../../iam/authentication/guards/csrf.guard';
@@ -31,8 +33,14 @@ export class PushController {
 
   @Post()
   @HttpCode(204)
-  enroll(@CurrentUser() user: AuthenticatedUser, @Body() input: unknown) {
-    return this.push.enroll(user, input);
+  enroll(@Req() req: Request, @CurrentUser() user: AuthenticatedUser, @Body() input: unknown) {
+    return this.push.enroll(user, input, req.authTransport);
+  }
+
+  @Post('unified')
+  @HttpCode(204)
+  upgrade(@Req() req: Request, @CurrentUser() user: AuthenticatedUser, @Body() input: unknown) {
+    return this.push.upgrade(user, input, req.authTransport);
   }
 
   @Delete()

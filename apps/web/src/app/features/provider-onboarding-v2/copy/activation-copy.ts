@@ -56,6 +56,7 @@ export interface ActivationCopy {
   /** The upgrade request itself failed. */
   upgradeFailedTitle: string;
   upgradeFailedBody: string;
+  upgradeDeniedBody: string;
   upgradeRetryCta: string;
   /** Support route for the states a retry cannot clear. */
   contactSupportCta: string;
@@ -99,6 +100,8 @@ const EN: ActivationCopy = {
   upgradeFailedTitle: 'We could not activate your provider account',
   upgradeFailedBody:
     'Something went wrong on our side and nothing was changed on your account. You can try again.',
+  upgradeDeniedBody:
+    'Contact support to review your professional access. Your account has not changed.',
   upgradeRetryCta: 'Try again',
   contactSupportCta: 'Contact support',
 };
@@ -130,6 +133,7 @@ const AR: ActivationCopy = {
     'حدّثنا جلستك ولا تزال لا تتضمن صلاحية المهني. هذه ليست مشكلة تسجيل دخول، وإعادة المحاولة لن تغيّرها. تواصل مع الدعم واذكر تفعيل حساب المهني.',
   upgradeFailedTitle: 'تعذّر تفعيل حسابك المهني',
   upgradeFailedBody: 'حدث خطأ لدينا ولم يتغيّر أي شيء في حسابك. يمكنك المحاولة مرة أخرى.',
+  upgradeDeniedBody: 'تواصل مع الدعم لمراجعة صلاحية العمل كمهني. لم يتغيّر حسابك.',
   upgradeRetryCta: 'حاول مرة أخرى',
   contactSupportCta: 'تواصل مع الدعم',
 };

@@ -73,7 +73,7 @@ function verifyBundle(bundle, expected, opts, dir) {
     const values = JSON.parse(
       run('localized permissions', 'plutil', ['-convert', 'json', '-o', '-', strings]),
     );
-    for (const [key, descriptions] of Object.entries(usageDescriptions(opts.app.surface))) {
+    for (const [key, descriptions] of Object.entries(usageDescriptions())) {
       if (values[key] !== descriptions[index])
         throw new Error('Invalid localized permission ' + lang + ' ' + key);
     }

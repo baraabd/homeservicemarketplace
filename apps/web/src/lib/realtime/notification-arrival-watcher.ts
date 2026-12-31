@@ -37,6 +37,7 @@ import type {
   RealtimeEvent,
 } from '@homeservicemarketplace/contracts';
 
+import { inboxExperience } from '../marketplace-inbox';
 import { providerQueryKeys } from '../provider/query-keys';
 import { newestNotificationPage } from '../notification-pages';
 import { seekerQueryKeys } from '../seeker/query-keys';
@@ -109,7 +110,7 @@ function remember(state: WatermarkState, id: string): void {
 }
 
 function watermarkKey(userId: string, experience: NotificationExperience): string {
-  return `${experience}:${userId}`;
+  return `${inboxExperience(experience)}:${userId}`;
 }
 
 function getWatermark(userId: string, experience: NotificationExperience): WatermarkState {

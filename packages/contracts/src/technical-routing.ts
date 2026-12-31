@@ -298,6 +298,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'organic-posts',
   'tracking',
   'transactions',
+  'unified',
   'unread-count',
   'upgrade',
   'upload',

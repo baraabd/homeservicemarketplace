@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type {
   AuthResponse,
@@ -18,7 +19,14 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
   jest.setTimeout(240_000);
   let h: DisputeHttpApp;
   beforeAll(async () => {
-    h = await disputeHttpApp();
+    h = await disputeHttpApp({
+      env: {
+        PUSH_ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+        PUSH_APNS_TEAM_ID: 'synthetic-team',
+        PUSH_APNS_KEY_ID: 'synthetic-key',
+        PUSH_APNS_PRIVATE_KEY: 'synthetic-private',
+      },
+    });
   });
   afterAll(async () => h?.dispose());
 
@@ -154,5 +162,39 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
     expect((await fetch(h.url + catalog, { headers })).status).toBe(403);
     const swapped = { Cookie: ACCESS_COOKIE + '=' + accessToken, 'X-Client-Kind': 'web' };
     expect((await fetch(h.url + catalog, { headers: swapped })).status).toBe(403);
+  });
+
+  it('upgrades one existing native registration and never reinstates a disabled one', async () => {
+    const { users, db } = h.fixture;
+    const { accessToken } = await signIn(users.seeker);
+    const endpoint = h.url + '/v1/me/push';
+    const headers = {
+      Authorization: 'Bearer ' + accessToken,
+      'X-Client-Kind': 'mobile',
+      'Content-Type': 'application/json',
+    };
+    const upgrade = () =>
+      fetch(endpoint + '/unified', {
+        headers,
+        method: 'POST',
+        body: JSON.stringify({ channel: 'apns' }),
+      });
+    const where = { userId: users.seeker, channel: 'apns' };
+    const body = JSON.stringify({
+      channel: 'apns',
+      surface: 'seeker',
+      language: 'ar',
+      address: randomBytes(32).toString('hex'),
+    });
+    expect((await fetch(endpoint, { headers, method: 'POST', body })).status).toBe(204);
+    const original = await db.pushDevice.findFirstOrThrow({ where });
+    expect((await upgrade()).status).toBe(204);
+    expect((await upgrade()).status).toBe(204);
+    expect(await db.pushDevice.findMany({ where })).toMatchObject([
+      { id: original.id, familyId: original.familyId, surface: 'both' },
+    ]);
+    expect((await fetch(endpoint, { headers, method: 'DELETE' })).status).toBe(204);
+    expect((await upgrade()).status).toBe(204);
+    expect(await db.pushDevice.count({ where })).toBe(0);
   });
 });

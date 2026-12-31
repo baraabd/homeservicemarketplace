@@ -125,6 +125,7 @@ export function checkSignedInfo(info, { app, versionCode, versionName }) {
   if (
     info.CFBundleExecutable !== 'App' ||
     info.CFBundleIdentifier !== app.id ||
+    info.CFBundleDisplayName !== app.name ||
     info.CFBundleVersion !== String(versionCode) ||
     info.CFBundleShortVersionString !== versionName ||
     !['false', 'NO', false].includes(info.CAPACITOR_DEBUG) ||
@@ -141,6 +142,6 @@ export function checkSignedInfo(info, { app, versionCode, versionName }) {
     ].every((key) => ats[key] === false)
   )
     throw new Error('Unsafe or unexpected iOS release metadata');
-  for (const [key, [text]] of Object.entries(usageDescriptions(app.surface)))
+  for (const [key, [text]] of Object.entries(usageDescriptions()))
     if (info[key] !== text) throw new Error('Missing archived permission ' + key);
 }

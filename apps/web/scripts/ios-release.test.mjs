@@ -49,12 +49,13 @@ function fixture(t, app, overrides = {}) {
     GeolocationPlugin: 'CapacitorGeolocation',
     PushNotificationsPlugin: 'CapacitorPushNotifications',
     CAPNetworkPlugin: 'CapacitorNetwork',
-    ...(app.surface === 'provider' ? { PurchasesPlugin: 'RevenuecatPurchasesCapacitor' } : {}),
+    PurchasesPlugin: 'RevenuecatPurchasesCapacitor',
   };
   write(
     bridge,
     JSON.stringify({
       appId: app.id,
+      appName: app.name,
       packageClassList: Object.keys(plugins),
       loggingBehavior: 'none',
       ios: { webContentsDebuggingEnabled: false },
@@ -100,7 +101,7 @@ test('unsigned developer previews retain development APNs and a production-only 
 });
 
 test('tampering with generated native settings fails closed before signing', (t) => {
-  const { opts, read, write } = fixture(t, apps[1]);
+  const { opts, read, write } = fixture(t, apps[0]);
   for (const [file, before, after] of [
     [project, 'CAPACITOR_DEBUG = "false"', 'CAPACITOR_DEBUG = "true"'],
     [project, 'DEAD_CODE_STRIPPING = "YES"', 'DEAD_CODE_STRIPPING = "NO"'],
@@ -109,6 +110,7 @@ test('tampering with generated native settings fails closed before signing', (t)
     [info, 'NSCameraUsageDescription', 'MissingPurpose'],
     [bridge, '"cleartext":false', '"cleartext":true'],
     [bridge, '"webContentsDebuggingEnabled":false', '"webContentsDebuggingEnabled":true'],
+    [bridge, opts.app.name, 'BAmrak Pro'],
     [bridge, 'SecureStorage', 'UnsafeStorage'],
     [bridge, 'PurchasesPlugin', 'MissingPlugin'],
     ['App/App/public/index.html', 'viewport-fit=cover', 'viewport-fit=auto'],
@@ -120,6 +122,7 @@ test('tampering with generated native settings fails closed before signing', (t)
     ['App/App/SceneDelegate.swift', 'continue: userActivity', 'missingContinuation'],
     ['App/App/SceneDelegate.swift', 'willConnectTo: session', 'missingLaunchContinuation'],
     ['App/CapApp-SPM/Package.swift', 'CapacitorGeolocation', 'MissingGPS'],
+    ['App/CapApp-SPM/Package.swift', 'RevenuecatPurchasesCapacitor', 'MissingBilling'],
   ]) {
     const original = read(file);
     write(file, original.replace(before, after));
@@ -175,7 +178,7 @@ test('distribution refuses wildcards on signed domains, debug entitlements, shar
     { 'com.apple.security.get-task-allow': true },
     { 'keychain-access-groups': [team + '.shared'] },
     { 'aps-environment': 'development' },
-    { 'application-identifier': team + '.' + apps[1].id },
+    { 'application-identifier': team + '.com.bamrak.professional' },
     { 'com.apple.developer.associated-domains': '*' },
   ])
     assert.throws(
@@ -244,6 +247,7 @@ test('signed app verification enforces the SDK floor, app version, ATS and priva
   const data = {
     CFBundleExecutable: 'App',
     CFBundleIdentifier: opts.app.id,
+    CFBundleDisplayName: opts.app.name,
     CFBundleVersion: String(opts.versionCode),
     CFBundleShortVersionString: opts.versionName,
     DTSDKName: 'iphoneos26.0',
@@ -254,13 +258,12 @@ test('signed app verification enforces the SDK floor, app version, ATS and priva
       NSAllowsArbitraryLoadsForMedia: false,
       NSAllowsLocalNetworking: false,
     },
-    ...Object.fromEntries(
-      Object.entries(usageDescriptions(opts.app.surface)).map(([key, [en]]) => [key, en]),
-    ),
+    ...Object.fromEntries(Object.entries(usageDescriptions()).map(([key, [en]]) => [key, en])),
   };
   checkSignedInfo(data, opts);
   for (const patch of [
     { CFBundleVersion: '1' },
+    { CFBundleDisplayName: 'BAmrak Pro' },
     { DTSDKName: 'iphoneos18.5' },
     { CAPACITOR_DEBUG: 'true' },
     { NSCameraUsageDescription: '' },

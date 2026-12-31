@@ -36,7 +36,7 @@ describe('Native digital plan entry points', () => {
         <LanguageProvider>
           <QueryClientProvider client={new QueryClient()}>
             <MemoryRouter>
-              <AppAccess signedIn={false} />
+              <AppAccess user={null} />
               <GuestProvider />
             </MemoryRouter>
           </QueryClientProvider>

@@ -7,9 +7,9 @@
 // The server derives the experience from the notification's
 // `deepLink` prefix (`/home/...` => seeker, `/provider/...` =>
 // provider, `/admin/...` => admin) — no schema column needed.
-// Passing `seeker` on the seeker app + `provider` on the provider
-// app keeps cross-experience notifications out of the wrong drawer.
-export type NotificationExperience = 'seeker' | 'provider' | 'admin';
+// The installed app requests one paginated participant inbox. Administrative
+// notices remain separate. Existing per-workspace filters are still supported.
+export type NotificationExperience = 'seeker' | 'provider' | 'admin' | 'marketplace';
 
 export interface ListNotificationsQuery {
   unread?: boolean;

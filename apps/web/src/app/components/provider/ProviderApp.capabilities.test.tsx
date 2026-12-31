@@ -387,7 +387,7 @@ describe('ProviderApp — canonical access survives navigation and authenticatio
     });
     renderProvider();
     expect(await screen.findByText('Work access is not active')).toBeInTheDocument();
-    expect(screen.queryByText('You can now use the Provider app.')).toBeNull();
+    expect(screen.queryByText('You can now open your professional workspace.')).toBeNull();
     expectNoWorkspace();
   });
 

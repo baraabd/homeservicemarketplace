@@ -59,7 +59,7 @@ const javaVars = [
   'PATHEXT',
   'LC_ALL',
 ];
-const base = {
+const plugins = {
   '@aparajita/capacitor-secure-storage': 'com.aparajita.capacitor.securestorage.SecureStorage',
   '@capacitor/app': 'com.capacitorjs.plugins.app.AppPlugin',
   '@capacitor/camera': 'com.capacitorjs.plugins.camera.CameraPlugin',
@@ -67,15 +67,8 @@ const base = {
   '@capacitor/network': 'com.capacitorjs.plugins.network.NetworkPlugin',
   '@capacitor/push-notifications':
     'com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin',
+  '@revenuecat/purchases-capacitor': 'com.revenuecat.purchases.capacitor.PurchasesPlugin',
 };
-function plugins(app) {
-  return app.surface === 'provider'
-    ? {
-        ...base,
-        '@revenuecat/purchases-capacitor': 'com.revenuecat.purchases.capacitor.PurchasesPlugin',
-      }
-    : base;
-}
 
 function read(directory, path) {
   return readFileSync(join(directory, path), 'utf8').replaceAll('\r\n', '\n');
@@ -84,12 +77,12 @@ function requireCheck(ok, message) {
   if (!ok) throw new Error('Android release rejected. ' + message);
 }
 
-function keepRules(app) {
+function keepRules() {
   // Class.forName loads exactly these classes from capacitor.plugins.json.
   return (
     read(policy, 'bridge.pro') +
     '\n' +
-    Object.values(plugins(app))
+    Object.values(plugins)
       .map((name) => '-keep,allowoptimization public class ' + name + ' { public <init>(); }\n')
       .join('')
   );
@@ -112,7 +105,7 @@ function sdkLevel(dir) {
 
 // Patch only the pinned scaffold. Replacing the default signing and R8 block
 // entirely avoids an unsigned variant when credentials are absent.
-export function configureAndroid({ androidDir: dir, app, versionCode, versionName }) {
+export function configureAndroid({ androidDir: dir, versionCode, versionName }) {
   sdkLevel(dir);
   requireCheck(
     Number.isInteger(versionCode) && versionCode > 0 && versionCode <= 2100000000,
@@ -155,7 +148,7 @@ apply from: 'release.gradle'
     read(dir, 'gradle.properties') + '\n' + optimize + '\norg.gradle.configuration-cache=false\n',
   );
   copyFileSync(join(policy, 'release.gradle'), join(dir, 'app/release.gradle'));
-  writeFileSync(join(dir, rules), keepRules(app));
+  writeFileSync(join(dir, rules), keepRules());
   mkdirSync(join(dir, 'app/src/main/res/raw'), { recursive: true });
   copyFileSync(join(policy, 'resources.xml'), join(dir, resourceRules));
   // An otherwise unused resource must disappear. A check on the final bundle
@@ -211,8 +204,8 @@ function inspect(
     versionName,
     String(sdkLevel(dir)),
     host.hostname,
-    app.paths.map((p) => p.slice(0, -1)).join(','),
-    Object.values(plugins(app)).join(','),
+    app.paths.join(','),
+    Object.values(plugins).join(','),
   ];
   if (bundle) args.push(bundle, env.ANDROID_UPLOAD_SHA256.replaceAll(':', ''));
   java(env, args, 'Manifest and signer verification', { input: manifest });
@@ -252,15 +245,23 @@ export function verifyAndroid(options) {
     'Signing or optimization policy changed.',
   );
   requireCheck(
-    read(dir, rules) === keepRules(app) &&
+    read(dir, rules) === keepRules() &&
       read(dir, resourceRules) === read(policy, 'resources.xml') &&
       existsSync(join(dir, probe)),
     'Review the code and resource keep rules.',
+  );
+  const labels = read(dir, 'app/src/main/res/values/strings.xml');
+  requireCheck(
+    ['app_name', 'title_activity_main'].every((name) =>
+      labels.includes('<string name="' + name + '">' + app.name + '</string>'),
+    ),
+    'Unexpected app display name.',
   );
   const assets = 'app/src/main/assets/';
   const config = JSON.parse(read(dir, assets + 'capacitor.config.json'));
   requireCheck(
     config.appId === app.id &&
+      config.appName === app.name &&
       config.server?.androidScheme === 'https' &&
       !config.server.url &&
       config.server.cleartext === false &&
@@ -270,7 +271,7 @@ export function verifyAndroid(options) {
     'Unsafe WebView configuration.',
   );
   const registry = JSON.parse(read(dir, assets + 'capacitor.plugins.json'));
-  const expected = Object.entries(plugins(app));
+  const expected = Object.entries(plugins);
   requireCheck(
     registry.length === expected.length &&
       expected.every(([pkg, name]) => registry.some((p) => p.pkg === pkg && p.classpath === name)),

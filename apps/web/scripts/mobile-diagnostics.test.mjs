@@ -44,14 +44,14 @@ function web(t) {
       sourcesContent: ['sensitiveSource'],
     }),
   );
-  env.MOBILE_MANIFEST_SHA256 = recordWebBuild('seeker', dist, env);
+  env.MOBILE_MANIFEST_SHA256 = recordWebBuild('unified', dist, env);
   assert.ok(!existsSync(chunk + '.map'));
   const symbols = join(input, webSymbols);
   assert.doesNotMatch(gunzipSync(readFileSync(symbols)).toString(), /sensitiveSource|private/);
   const payload =
     'TypeError: checkout bearer sample\n    at f (https://localhost/assets/ui-0abf7epd.js:1:1)\n';
   writeFileSync(log, gzipSync(payload.repeat(3)));
-  return { env, log, dir, symbols, args: ['web', 'seeker', input, dir, log] };
+  return { env, log, dir, symbols, args: ['web', 'unified', input, dir, log] };
 }
 
 test('replays a matching gzip web failure, preserving indentation while removing source data', async (t) => {
@@ -95,11 +95,11 @@ test('streams only recorded logs from a failed farm run and rejects substitution
   const dir = scratch(t);
   const manifest = {
     appId: 'com.bamrak.client',
-    surface: 'seeker',
+    surface: 'unified',
     runId: '14',
     attempt: '2',
     sha: 'a'.repeat(40),
-    prefix: 'bamrak/14/2/seeker/',
+    prefix: 'bamrak/14/2/unified/',
   };
   const path = '001-logcat.gz';
   const logfile = join(dir, path);
@@ -183,10 +183,10 @@ test('early native failure records the build stage even before symbols or an app
   ]) {
     const dir = scratch(t);
     const env = { GITHUB_SHA: 'a'.repeat(40), GITHUB_RUN_ID: '44', GITHUB_RUN_ATTEMPT: '2' };
-    const report = evidence(env, { surface: 'seeker', id: 'com.bamrak.client' }, platform, dir);
+    const report = evidence(env, { surface: 'unified', id: 'com.bamrak.client' }, platform, dir);
     report.stage(stage);
     const summary = await publishDiagnostics(
-      { surface: 'seeker', platform, env, evidenceDir: report.dir, outputDir: report.dir },
+      { surface: 'unified', platform, env, evidenceDir: report.dir, outputDir: report.dir },
       [],
     );
     report.finish(false);

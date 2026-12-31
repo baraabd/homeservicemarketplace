@@ -39,7 +39,7 @@ export function ProviderDirectoryCard() {
         <h2>{ar ? 'بطاقة مهنتي' : 'My directory card'}</h2>
         <p>
           {ar
-            ? 'امسح الرمز لفتح ملفك في تطبيق العميل.'
+            ? 'امسح الرمز لعرض ملفك كما يراه العملاء.'
             : 'Scan to open your customer-facing profile.'}
         </p>
         <Link to={path} className="ap-button">

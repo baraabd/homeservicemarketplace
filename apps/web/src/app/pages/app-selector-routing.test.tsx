@@ -473,7 +473,7 @@ describe('Provider intent survives the entire auth flow', () => {
 describe('Auth theme follows the selected experience', () => {
   it.each([
     ['/home', 'BAmrak', 'بأمرك'],
-    ['/provider', 'BAmrak Pro', 'بأمرك للمهنيين'],
+    ['/provider', 'BAmrak', 'بأمرك'],
     ['/admin', 'BAmrak Admin', 'بأمرك'],
   ])(
     'keeps the %s login identity and return control when switching to Arabic',
@@ -526,7 +526,7 @@ describe('Auth theme follows the selected experience', () => {
     // Seeker gradient.
     expect(hero.className).not.toMatch(/amber|orange/);
     expect(screen.queryByTestId('auth-hero-seeker')).toBeNull();
-    expect(screen.getByText('BAmrak Pro')).toBeInTheDocument();
+    expect(screen.getByText('BAmrak')).toBeInTheDocument();
     expect(screen.getByText('Professional workspace')).toBeInTheDocument();
   });
 
