@@ -1,3 +1,5 @@
+import type { TRACKING_SCROLL } from './tracking-transport';
+
 export const TRACKING_CUSTOMER_STEPS = [
   'signup_started',
   'contact_entered',
@@ -71,6 +73,26 @@ export const PUBLIC_MARKETING_PAGES = [
   '/guides',
   '/apps/customer',
   '/apps/professional',
+  '/tools/paint',
+  '/tools/tiles',
+  '/tools/wallpaper',
+  '/tools/drywall',
+  '/tools/renovation',
+  '/tools/masonry',
+  '/tools/parquet',
+  '/tools/glass',
+  '/tools/upholstery',
+  '/tools/curtains',
+  '/tools/solar-panels',
+  '/tools/battery-runtime',
+  '/tools/solar-payback',
+  '/tools/appliance-cost',
+  '/tools/ac-capacity',
+  '/tools/led-savings',
+  '/tools/water-tank',
+  '/tools/water-leak',
+  '/tools/cleaning',
+  '/tools/irrigation',
   '/cities',
   '/cities/aleppo',
   '/cities/damascus',
@@ -99,8 +121,6 @@ export const TRACKING_DESTINATIONS = [
   '/provider/onboarding',
   ...PUBLIC_MARKETING_PAGES,
 ] as const;
-export const TRACKING_SCROLL = [25, 50, 75, 90] as const;
-export const TRACKING_BATCH_LIMIT = 25;
 export type TrackingStep =
   | (typeof TRACKING_CUSTOMER_STEPS)[number]
   | (typeof TRACKING_PROVIDER_STEPS)[number];

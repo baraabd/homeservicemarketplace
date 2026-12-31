@@ -16,8 +16,13 @@ h2{font-size:clamp(1.4rem,3vw,1.8rem);margin:2rem 0 .4rem}
 .meta strong{padding:.12rem .85rem;background:#fff3dd;border-radius:20px;color:#83400c}
 .intro{font-size:1.18rem;line-height:1.85;color:#354e6c;margin:0 0 1rem}
 .cover{display:block;width:100%;height:auto;aspect-ratio:2/1;object-fit:cover;border-radius:1.3rem;margin:1.6rem 0}
+.cover.illustrated{aspect-ratio:auto 5/3}
 .story,.actions{max-width:40rem;margin-inline:auto}
 .story p{white-space:pre-line;margin:1.2rem 0}
+.story figure{margin:2rem 0}
+.story figure img{display:block;width:100%;height:auto;border-radius:1rem}
+.story figcaption{margin-top:.6rem;font-size:.95rem;line-height:1.7;color:#4b617a}
+.story .source a{display:inline-block;padding-block:.4rem;font-size:1rem}
 .sponsor{margin:2.4rem 0;padding:1.5rem;background:#f2f6fb;border:1px solid #c8d6e5;border-radius:1.15rem}
 .sponsor small{font-weight:750;color:#414e60}
 .story .sponsor p{font-size:1.25rem;font-weight:650;margin:.65rem 0 1.1rem}

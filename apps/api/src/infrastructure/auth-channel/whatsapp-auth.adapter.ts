@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { AppConfigService } from '../../config/app-config.service';
+import type { WhatsAppOtpContext } from './whatsapp-otp';
 import { GreenApiWhatsAppAuthTransport } from './green-api-whatsapp-auth.transport';
 import { MetaWhatsAppAuthTransport } from './meta-whatsapp-auth.transport';
 import {
@@ -32,9 +33,13 @@ export class WhatsAppAuthAdapter {
     return this.transport?.isConfigured() ?? false;
   }
 
-  async sendCode(destination: string, code: string): Promise<WhatsAppProviderAcceptance> {
+  async sendCode(
+    destination: string,
+    code: string,
+    context?: WhatsAppOtpContext,
+  ): Promise<WhatsAppProviderAcceptance> {
     const signal = this.validate(destination, this.isConfigured(), /^[0-9]{6}$/.test(code));
-    return this.transport!.sendCode(destination, code, signal);
+    return this.transport!.sendCode(destination, code, signal, context);
   }
 
   async sendNotice(

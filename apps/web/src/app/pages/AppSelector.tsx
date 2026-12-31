@@ -44,7 +44,7 @@ export function AppSelector() {
   const links = [
     ['services', ar ? 'الخدمات' : 'Services'],
     ['apps', ar ? 'حسابك' : 'Your account'],
-    ['tools', ar ? 'أدوات مفيدة' : 'Tools'],
+    ['tools', ar ? 'الحاسبات' : 'Calculators'],
     ['professionals', ar ? 'المهنيون' : 'Professionals'],
     ['how', ar ? 'كيف يعمل؟' : 'How it works'],
     ['guides', ar ? 'المدوّنة' : 'Blog'],

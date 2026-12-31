@@ -11,6 +11,7 @@ import {
   ARTICLE_CATEGORY_LABELS,
   ARTICLE_SEARCH_LIMIT,
   ARTICLE_SLUG,
+  guideArt,
 } from '../../../../../../packages/contracts/src/editorial';
 import { api } from '../../../lib/api';
 import { nativeRuntime } from '../../../runtime/environment';
@@ -42,10 +43,18 @@ function Card({ item, lead }: { item: PublishedGuide; lead: boolean }) {
   const category = ARTICLE_CATEGORIES.find((key) => key === item.category) ?? 'planning';
   const date = item.publishedAt ? new Date(item.publishedAt) : null;
   if (!ARTICLE_SLUG.test(item.slug)) return null;
+  const art = guideArt(item.slug);
   const href = (nativeRuntime ? 'https://bamrak.com' : '') + '/guides/' + item.slug;
   return (
     <article className={'jr-card' + (lead ? ' jr-main' : '')} lang="ar" dir="rtl">
-      <img alt="" src={cover(category)} width={619} height={410} loading="lazy" decoding="async" />
+      <img
+        alt={art?.coverAlt ?? ''}
+        src={art?.cover ?? cover(category)}
+        width={619}
+        height={410}
+        loading="lazy"
+        decoding="async"
+      />
       <div className="jr-caption">
         <div className="jr-kicker">
           <span>{ARTICLE_CATEGORY_LABELS[category].ar}</span>

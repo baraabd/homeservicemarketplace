@@ -192,7 +192,7 @@ export const router = createBrowserRouter([
         path,
         Component: lazyPage(() => import('./features/landing/InformationPage')),
       })),
-      { path: 'tools', Component: lazyPage(() => import('./features/landing/ToolsPage')) },
+      { path: 'tools/:slug?', Component: lazyPage(() => import('./features/landing/ToolsPage')) },
       {
         path: 'services/:slug',
         Component: lazyPage(() => import('./features/landing/PublicService')),

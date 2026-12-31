@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/com
 import { randomBytes, randomInt } from 'node:crypto';
 import type { PrismaTx, TokenPurpose, VerificationToken } from '@homeservicemarketplace/database';
 
+import { OTP_TTL_MINUTES } from '../../../../shared/identity/otp-policy';
 import { lockAuthAccount } from '../../../../infrastructure/persistence/iam/auth-account-lock';
 import { AppConfigService } from '../../../../config/app-config.service';
 import { VerificationTokenRepository } from '../../../../infrastructure/persistence/iam/verification-token.repository';
@@ -20,7 +21,7 @@ import {
 // Limits. The numbers are conservative: short-lived, few attempts, fewer
 // resends. Increasing them should be a deliberate security decision.
 export const OTP_CODE_LENGTH = 6;
-export const OTP_TTL_MINUTES = 5;
+export { OTP_TTL_MINUTES };
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_MAX_RESENDS = 3;
 

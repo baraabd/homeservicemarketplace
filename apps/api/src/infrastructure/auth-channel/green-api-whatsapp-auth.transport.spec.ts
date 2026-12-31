@@ -42,7 +42,10 @@ describe('GREEN-API WhatsApp authentication transport', () => {
     const timeout = jest.spyOn(AbortSignal, 'timeout');
 
     await expect(
-      adapter({ GREEN_API_URL: `${values.GREEN_API_URL}/` }).sendCode(destination, otp),
+      adapter({ GREEN_API_URL: `${values.GREEN_API_URL}/` }).sendCode(destination, otp, {
+        template: 'auth.login_otp',
+        minutes: 5,
+      }),
     ).resolves.toEqual({ provider: 'greenapi', messageId: 'message-accepted' });
 
     expect(fetcher).toHaveBeenCalledTimes(2);
@@ -56,8 +59,17 @@ describe('GREEN-API WhatsApp authentication transport', () => {
     expect(sendInit?.headers).toEqual({ 'content-type': 'application/json' });
     expect(JSON.parse(String(sendInit?.body))).toEqual({
       chatId: '966500000001@c.us',
-      message:
-        'الخدمات المنزلية | Home Services\nرمز التحقق / Verification code: 012345\nلا تشارك هذا الرمز. Do not share this code.',
+      message: [
+        '*بأمرك · رمز تسجيل الدخول*',
+        '',
+        '012345',
+        '',
+        'صالح لمدة 5 دقائق من وقت الطلب.',
+        'لا تشارك الرمز مع أحد، حتى فريق بأمرك.',
+        '',
+        'BAmrak sign-in code · 5 min',
+        'Never share this code.',
+      ].join('\n'),
       linkPreview: false,
     });
     expect(stateInit?.redirect).toBe('error');
@@ -73,7 +85,10 @@ describe('GREEN-API WhatsApp authentication transport', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(jsonResponse({ stateInstance: 'authorized' }))
       .mockResolvedValueOnce(jsonResponse({ idMessage: 'template-accepted' }));
-    await adapter({ GREEN_API_AUTH_TEMPLATE_ID: 'auth-template-id' }).sendCode(destination, otp);
+    await adapter({ GREEN_API_AUTH_TEMPLATE_ID: 'auth-template-id' }).sendCode(destination, otp, {
+      template: 'auth.login_otp',
+      minutes: 5,
+    });
     expect(fetcher).toHaveBeenCalledTimes(2);
     const [url, init] = fetcher.mock.calls[1]!;
     expect(url).toBe(`${base}/sendTemplate/green-test-token-not-real`);

@@ -5,12 +5,12 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/customer',
       title: ar
-        ? 'وضع العميل في تطبيق بأمرك | طلب خدمات منزلية في سوريا'
-        : 'BAmrak for customers | Home services in Syria',
+        ? 'وضع العميل في تطبيق بأمرك | اطلب خدمات منزلية في سوريا'
+        : 'BAmrak for customers | Request home services in Syria',
       heading: ar ? 'وضع العميل في تطبيق بأمرك' : 'BAmrak for customers',
       description: ar
-        ? 'صِف العمل في منزلك، واستقبل عروض المهنيين وقارن بينها قبل تأكيد الحجز. يمكنك البدء من متصفّح الهاتف.'
-        : 'Describe the job at home and compare quotes before booking. Start in your mobile browser.',
+        ? 'هل تحتاج إلى فني تكييف في حلب أو كهربائي في دمشق؟ اختر الخدمة في تطبيق بأمرك (BAmrak) في سوريا، وصِف العطل وقارن عروض المهنيين قبل الحجز.'
+        : 'Need AC repair in Aleppo or an electrician in Damascus? Choose a home service in Syria with BAmrak, describe the job and compare quotes before booking.',
       sections: ar
         ? [
             {
@@ -18,8 +18,8 @@ export function appGuides(ar: boolean): SearchPage[] {
               text: 'اذكر نوع العمل وعدد القطع والموعد المناسب. مثال من حلب، «لديّ مكيّف سبليت يعمل دون تبريد. أحتاج معاينة بعد الظهر. ما أجرة الكشف؟» تجنّب إظهار عنوانك أو وثائقك في الصور.',
             },
             {
-              heading: 'كيف أقارن بين عرضين؟',
-              text: 'تحقّق من أجور الزيارة والمواد والنقل ومدة التنفيذ. إذا شمل أحد العرضين القطع، اطلب من صاحب العرض الآخر توضيح تكلفتها قبل المقارنة.',
+              heading: 'هل يشمل عرض الصيانة أجرة الكشف؟',
+              text: 'قد يشمل عرضٌ زيارة الفني فقط، ويشمل آخر الكشف والإصلاح. اسأل إن كانت أجرة الكشف تُخصم عند تنفيذ العمل، واطلب تقديرًا منفصلًا للقطع والنقل قبل مقارنة الإجماليين.',
             },
             {
               heading: 'متى ألتزم بالحجز؟',
@@ -32,8 +32,8 @@ export function appGuides(ar: boolean): SearchPage[] {
               text: 'Include the task, quantity and preferred time. For example, “My split AC runs without cooling. Can you inspect it after noon? What is the visit fee?” Keep addresses and documents out of photos.',
             },
             {
-              heading: 'Compare like for like',
-              text: 'Ask about travel, parts, labour and timing. If only one quote includes parts, confirm the missing costs before deciding.',
+              heading: 'Does the quote include the inspection?',
+              text: 'One quote may cover a visit while another includes the repair. Ask if the inspection fee counts towards the repair bill and check parts and travel costs before comparing totals.',
             },
             {
               heading: 'Confirm your booking',
@@ -41,6 +41,14 @@ export function appGuides(ar: boolean): SearchPage[] {
             },
           ],
       links: [
+        {
+          href: '/cities/aleppo/ac-repair',
+          label: ar ? 'اطلب صيانة مكيّف في حلب' : 'Request AC repair in Aleppo',
+        },
+        {
+          href: '/cities/damascus/electrical',
+          label: ar ? 'اطلب كهربائيًا في دمشق' : 'Request an electrician in Damascus',
+        },
         { href: '/cities', label: ar ? 'اختر مدينتك' : 'Find your city' },
         { href: '/guides', label: ar ? 'دليل اختيار العرض' : 'Compare offers' },
         { href: '/apps/professional', label: ar ? 'تعمل في الصيانة؟' : 'Are you a professional?' },
@@ -49,12 +57,12 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/professional',
       title: ar
-        ? 'وضع المهني في تطبيق بأمرك | خدمات وصيانة في سوريا'
-        : 'BAmrak for professionals | Home repair work in Syria',
+        ? 'وضع المهني في تطبيق بأمرك | التسجيل وتقديم العروض في سوريا'
+        : 'BAmrak for professionals | Register and quote for work in Syria',
       heading: ar ? 'وضع المهني في تطبيق بأمرك' : 'BAmrak for professionals',
       description: ar
-        ? 'أضف ملفًا مهنيًا إلى حسابك في بأمرك. حدّد تخصصك ومنطقة عملك وساعاتك ثم أرسل ملفّك للمراجعة. يمكنك التبديل بين الوضعين من ملفك الشخصي.'
-        : 'Add a professional profile to your BAmrak account. Choose your specialty, area and hours, then submit for review. Switch roles from your profile.',
+        ? 'تعمل في الصيانة أو الخدمات المنزلية في سوريا؟ أضف ملفًا مهنيًا إلى حسابك في بأمرك (BAmrak)، وحدّد تخصصك ومنطقة عملك، وتعرّف على طريقة تقديم عرض سعر بعد اعتماد ملفك.'
+        : 'Work in home services in Syria? Add a professional profile to your BAmrak account, choose your trade and service area, and learn how to quote for work once your profile is approved.',
       sections: ar
         ? [
             {
@@ -63,7 +71,11 @@ export function appGuides(ar: boolean): SearchPage[] {
             },
             {
               heading: 'متى أستطيع تقديم عرض؟',
-              text: 'بعد مراجعة الملف واعتماده، تظهر الفرص وفق تخصصك ونطاق العمل وشروط باقتك. حدّد أجرة العمل والقطع والمدة في كل عرض. التسجيل لا يضمن وصول طلبات.',
+              text: 'بعد مراجعة الملف واعتماده، تظهر الفرص وفق تخصصك ونطاق العمل وشروط باقتك. التسجيل لا يضمن وصول طلبات.',
+            },
+            {
+              heading: 'كيف أكتب عرض سعر واضحًا؟',
+              text: 'لتركيب إنارة مثلًا، حدّد عدد الوحدات ووقت التنفيذ ومن يشتري القطع. يمكنك كتابة «يشمل العرض فكّ وحدتين وتركيب بديلتين يقدّمهما العميل خلال زيارة واحدة. أتفق معك على أي تمديد إضافي قبل بدء العمل». احسب صافي العرض بعد خصم النقل والمواد.',
             },
             {
               heading: 'كيف أحمي خصوصيتي؟',
@@ -77,7 +89,11 @@ export function appGuides(ar: boolean): SearchPage[] {
             },
             {
               heading: 'When can I send offers?',
-              text: 'After approval, opportunities depend on your skills, service area and plan. Quote labour, parts and time separately. Registration does not guarantee jobs.',
+              text: 'After approval, opportunities depend on your skills, service area and plan. Registration does not guarantee jobs.',
+            },
+            {
+              heading: 'How do I write a clear quote?',
+              text: 'For a lighting job, specify who supplies the fixtures and when you can finish. For example, “I can remove two lights and install your replacements in one visit. We’ll agree on the cost of any extra wiring before I start.” Deduct materials and travel to estimate your net earnings.',
             },
             {
               heading: 'Manage privacy',
@@ -85,7 +101,7 @@ export function appGuides(ar: boolean): SearchPage[] {
             },
           ],
       links: [
-        { href: '/tools', label: ar ? 'أدوات المهني' : 'Professional tools' },
+        { href: '/tools', label: ar ? 'احسب صافي عرض السعر' : 'Estimate your net earnings' },
         { href: '/faq', label: ar ? 'الأسئلة الشائعة' : 'FAQ' },
         { href: '/apps/customer', label: ar ? 'تحتاج إلى خدمة؟' : 'Need a service?' },
       ],

@@ -262,6 +262,24 @@
   border-radius: 1rem;
   object-fit: cover;
 }
+.bm-preview figure {
+  margin: 0;
+}
+.bm-preview figure img {
+  display: block;
+  aspect-ratio: auto;
+}
+.bm-preview figcaption,
+.bm-preview-source {
+  font-size: 0.9rem;
+  color: var(--ed-subtle);
+}
+.bm-preview figcaption {
+  margin-top: 0.45rem;
+}
+.bm-preview-source {
+  overflow-wrap: anywhere;
+}
 .bm-preview h3 {
   font-size: clamp(1.45rem, 4cqi, 2rem);
   font-weight: 800;
