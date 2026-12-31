@@ -137,6 +137,9 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
     }),
   );
   expect(screen.getByTestId('location')).toBeEmptyDOMElement();
+  await screen.findByRole('button', { name: user.name });
+  expect(screen.getByText('layla@example.com').closest('tr')).toBeTruthy();
+  expect(button(/إزالة.*نص البحث/)).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: user.name }));
   expect(await screen.findByRole('heading', { name: user.name })).toBeVisible();
   expect(await screen.findByText(provider.name)).toBeVisible();

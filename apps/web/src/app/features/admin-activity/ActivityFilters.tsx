@@ -422,7 +422,6 @@ function filterDescription(
     priority: ar ? 'الأولوية' : 'Priority',
     unit: ar ? 'التسعير' : 'Pricing',
     sort: ar ? 'ترتيب حسب' : 'Sort by',
-    q: ar ? 'البحث' : 'Search',
     role: ar ? 'الدور' : 'Role',
     city: ar ? 'المدينة' : 'City',
     service: ar ? 'الخدمة' : 'Service',
@@ -437,6 +436,10 @@ function filterDescription(
   const label = titles[key];
   let content = value;
   switch (key) {
+    // The full query stays editable in the search box. Avoid repeating
+    // contact details on a remove button directly above the matching account.
+    case 'q':
+      return ar ? 'نص البحث' : 'Search term';
     case 'activity':
       content =
         activityOptions(section, summary.canReadCases, lang).find(([k]) => k === value)?.[1] ??
