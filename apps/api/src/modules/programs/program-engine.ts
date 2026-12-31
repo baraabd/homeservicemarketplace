@@ -150,7 +150,7 @@ export class ProgramEngine implements OnModuleInit, OnModuleDestroy {
     private readonly config: AppConfigService,
   ) {}
   onModuleInit() {
-    if (!this.config.isTest) {
+    if (!this.config.isTest && this.config.get('PROGRAMS_WORKER_ENABLED')) {
       this.timer = setInterval(() => void this.tick(), 60_000);
       this.timer.unref();
     }
