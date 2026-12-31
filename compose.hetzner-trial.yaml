@@ -3,7 +3,7 @@
 # Supply only runtime secrets via Coolify, never via Docker build arguments.
 services:
   tlsinit:
-    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:32c50f361f7cf1b45d616e101cdd0de02928a302aff79de48234557dc9dc3c30"
+    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:d794afd52f55ee2385fa787fa18b1ef1f51a777f3ede8022ed56e74e1a23035b"
     networks: [bootstrap]
     restart: "no"
     exclude_from_hc: true
@@ -89,7 +89,7 @@ services:
         SQL
 
   migrate:
-    image: "ghcr.io/baraabd/bamrak-migrate@sha256:b358b171c55c8358db3e1000a26f25121f17c9245c881ff376beb5a8b63d79b9"
+    image: "ghcr.io/baraabd/bamrak-migrate@sha256:9a25a90b45f6854fae1eb508573f9e4456347a031e4212bc3b149ecdd336f784"
     restart: "no"
     exclude_from_hc: true
     volumes:
@@ -150,7 +150,7 @@ services:
   api:
     command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
     networks: [default, scanner]
-    image: "ghcr.io/baraabd/bamrak-api@sha256:dbe35d95ce1769b3e3c562f3b92e940fb303c786d44ef1a4fe238ca9e4a77b6d"
+    image: "ghcr.io/baraabd/bamrak-api@sha256:b1ba9dd5111c15a400c175484e975bfac097aeecca519a35b81aa3ec65a885e5"
     restart: unless-stopped
     depends_on:
       grants:
@@ -212,6 +212,8 @@ services:
       SMTP_USER: "${BAMRAK_SMTP_USER:-}"
       SMTP_PASS: "${BAMRAK_SMTP_PASS:-}"
       SMTP_FROM: "${BAMRAK_SMTP_FROM:?Set a sender verified by the SMTP provider in Coolify}"
+      SMTP_REPLY_TO: "${BAMRAK_SMTP_REPLY_TO:-}"
+      RESEND_WEBHOOK_SECRET: "${BAMRAK_RESEND_WEBHOOK_SECRET:-}"
       SMTP_SECURE: "${BAMRAK_SMTP_SECURE:-auto}"
       EVIDENCE_SCANNER_DRIVER: clamav
       EVIDENCE_SCAN_WORKER_ENABLED: "true"
@@ -326,7 +328,7 @@ services:
 
 
   backup:
-    image: "ghcr.io/baraabd/bamrak-backup@sha256:51268d3607400d944e2fab3567a9551cb56b109f5b414341bc3809e7a9f941df"
+    image: "ghcr.io/baraabd/bamrak-backup@sha256:80e6d23af2d4c41c3c53a7f359e1d18eae7bec5d518d652340c952ae325be290"
     restart: unless-stopped
     depends_on:
       grants:
