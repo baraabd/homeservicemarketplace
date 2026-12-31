@@ -41,12 +41,25 @@ describe('public app entry', () => {
     expect(first.consume('one')).toEqual(entry);
     expect(first.consume('one')).toBeNull();
   });
+  it('keeps the device draft handoff one-shot and separate from a new request', () => {
+    const channel = createRequestEntryChannel();
+    channel.prepareDevice('opaque', 'private');
+    expect(channel.takeDevice('wrong')).toBeNull();
+    expect(channel.takeDevice('opaque')).toBe('private');
+    expect(channel.takeDevice('opaque')).toBeNull();
+    channel.prepareDevice('stale', 'old');
+    channel.prepare({ key: 'new', categoryId: null, label: 'General', notes: '' });
+    expect(channel.takeDevice('stale')).toBeNull();
+  });
   it('matches actual services in both languages and keeps ambiguous choices', () => {
     const items = [
       { slug: 'ac-repair', labelAr: 'صيانة تكييف', labelEn: 'AC repair' },
       { slug: 'plumbing', labelAr: 'سباكة', labelEn: 'Plumbing' },
       { slug: 'electrical', labelAr: 'كهرباء', labelEn: 'Electrical' },
     ];
+    expect(matchServices(items, 'المكيّف شغّال بس ما عم يبرّد')).toEqual([items[0]]);
+    expect(matchServices(items, 'بدي بريز بالمطبخ')).toEqual([items[2]]);
+    expect(matchServices(items, 'ما عم')).toEqual([]);
     expect(matchServices(items, 'تسريب تحت المجلى')).toEqual([items[1]]);
     expect(matchServices(items, 'صيانة البراد')).toEqual([items[0]]);
     expect(matchServices(items, 'repair leaking sink')).toEqual([items[1]]);

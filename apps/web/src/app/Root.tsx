@@ -1,7 +1,11 @@
 import { getChoice, observeChoice } from '../lib/tracking/consent';
 import { RuntimeLinks } from '../runtime/RuntimeLinks';
 import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
-import { RequestEntryContext, createRequestEntryChannel } from './features/landing/request-entry';
+import {
+  RequestEntryContext,
+  createRequestEntryChannel,
+  type AccountDraft,
+} from './features/landing/request-entry';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { lazy, Suspense, useState, useEffect, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -126,6 +130,7 @@ export interface RootContext {
     categoryId?: string | null,
     target?: DirectRequestTarget,
     notes?: string,
+    resume?: AccountDraft,
   ) => void;
 }
 
@@ -153,6 +158,7 @@ function RootInner() {
     open: boolean;
     loaded: boolean;
     initialNotes?: string;
+    resumeId?: string;
     service: string;
     categoryId: string | null;
     recovery?: RequestIntakeRecovery | null;
@@ -239,9 +245,18 @@ function RootInner() {
     categoryId: string | null = null,
     target?: DirectRequestTarget,
     initialNotes?: string,
+    resume?: AccountDraft,
   ) => {
-    if (!canPost) return;
-    setWizard({ service, categoryId, open: true, loaded: true, target, initialNotes });
+    if (!canPost || (resume && resume.ownerId !== user?.id)) return;
+    setWizard({
+      service,
+      categoryId,
+      open: true,
+      loaded: true,
+      target,
+      initialNotes,
+      resumeId: resume?.id,
+    });
   };
   const closeWizard = () => setWizard((value) => ({ ...value, open: false }));
   const resumeRecovery = () => {
@@ -373,6 +388,7 @@ function RootInner() {
               <JobWizardModal
                 key={wizard.target?.handle ?? 'public'}
                 initialNotes={wizard.initialNotes}
+                resumeId={wizard.resumeId}
                 onViewRequest={(requestId) => {
                   setWizard((value) => ({
                     ...value,

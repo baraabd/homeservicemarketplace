@@ -95,6 +95,7 @@ interface JobWizardModalProps {
   guest?: GuestWizard;
   target?: DirectRequestTarget;
   initialNotes?: string;
+  resumeId?: string;
   onViewRequest?: (requestId: string) => void;
   onDirectComplete?: () => void;
   service: string;
@@ -117,6 +118,7 @@ export function JobWizardModal({
   guest,
   target,
   initialNotes,
+  resumeId,
   onViewRequest,
   onDirectComplete,
   service,
@@ -170,6 +172,31 @@ export function JobWizardModal({
     onSessionExpired,
     onRecoveryConsumed,
   });
+  // The intent cannot install cached answers. Reopen through the editor's
+  // authenticated resume path, after the current category and owner resolve.
+  const resumed = useRef<string | null>(null);
+  const wantsResume = Boolean(isOpen && resumeId && !guest && ownerId && intake.supported);
+  const awaitingResume =
+    wantsResume &&
+    !intake.session &&
+    (!intake.drafts.isFetchedAfterMount || intake.busy === 'resume');
+  useEffect(() => {
+    if (!isOpen) resumed.current = null;
+    if (
+      !wantsResume ||
+      !resumeId ||
+      resumed.current === resumeId ||
+      intake.session ||
+      intake.busy ||
+      !intake.drafts.isFetchedAfterMount
+    )
+      return;
+    // Consume this intent even if the draft has disappeared. A later
+    // background refresh must never replace a newly typed description.
+    resumed.current = resumeId;
+    if (intake.drafts.isSuccess && intake.ownDrafts.some((d) => d.id === resumeId))
+      void intake.resume(resumeId);
+  }, [intake, isOpen, resumeId, wantsResume]);
   const [intakeReviewMode, setIntakeReviewMode] = useState(false);
   const intakeCanAdvance = intake.resolved && (!intake.supported || intake.canReview);
   useEffect(() => {
@@ -862,16 +889,22 @@ export function JobWizardModal({
                     (lang === 'ar' ? ' · انتظار الدور التالي' : ' · Next available slot')}
                 </p>
               )}
-              {effectiveCategoryId && (
-                <RequestIntakePanel
-                  key={intake.session?.id ?? effectiveCategoryId}
-                  controller={intake}
-                  reviewMode={intakeReviewMode}
-                  reviewAction={detailsAction}
-                  categoryPicker={categoryPicker}
-                  onEdit={() => setIntakeReviewMode(false)}
-                  onCloseWithoutSaving={handleCloseWithoutSaving}
-                />
+              {awaitingResume ? (
+                <p role="status" className="mb-4 text-sm text-slate-600">
+                  {t('intakeLoading')}
+                </p>
+              ) : (
+                effectiveCategoryId && (
+                  <RequestIntakePanel
+                    key={intake.session?.id ?? effectiveCategoryId}
+                    controller={intake}
+                    reviewMode={intakeReviewMode}
+                    reviewAction={detailsAction}
+                    categoryPicker={categoryPicker}
+                    onEdit={() => setIntakeReviewMode(false)}
+                    onCloseWithoutSaving={handleCloseWithoutSaving}
+                  />
+                )
               )}
               {!intake.supported && intake.resolved && (
                 <div className="mb-4">

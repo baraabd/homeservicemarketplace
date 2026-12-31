@@ -1,5 +1,6 @@
 import { trackGuestStep } from '../../../lib/seeker/guest-funnel';
-import { lazy, useEffect, useRef, useState } from 'react';
+import { lazy, useContext, useEffect, useRef, useState } from 'react';
+import { RequestEntryContext } from '../landing/request-entry';
 import { CUSTOMER_ROUTES } from '../../components/home/home-paths';
 import { generatePath, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { FilePenLine, Trash2 } from 'lucide-react';
@@ -15,6 +16,19 @@ import type { GuestDraft } from './draft';
 const Wizard = lazy(() =>
   import('../../components/wizard/JobWizardModal').then((m) => ({ default: m.JobWizardModal })),
 );
+
+function useDeviceResume(
+  seed: GuestDraft | null | undefined,
+  ready: boolean,
+  resume: (draft: GuestDraft) => void,
+) {
+  const { state } = useLocation();
+  const entry = useContext(RequestEntryContext);
+  useEffect(() => {
+    if (!ready || !seed || !state?.resumeDevice || !entry) return;
+    if (entry.takeDevice(state.resumeDevice) === seed.id) resume(seed);
+  }, [entry, ready, resume, seed, state]);
+}
 
 export default function ExploreLayout() {
   const { user, isLoading } = useAuth();
@@ -35,6 +49,16 @@ export default function ExploreLayout() {
   useEffect(() => {
     if (!isLoading && !user && !pro) trackGuestStep('explore');
   }, [isLoading, user, pro]);
+  const start = (next: GuestDraft) => {
+    trackGuestStep('service');
+    draft.start(next);
+    setActive(next);
+  };
+  useDeviceResume(
+    seed,
+    !isLoading && !pro && !blocked && !active && seed?.ownerId === (user?.id ?? null),
+    start,
+  );
   if ((isLoading && !active) || (!pro && seed === undefined))
     return (
       <div role="status" className="p-6 text-center">
@@ -51,11 +75,6 @@ export default function ExploreLayout() {
   }
   if (active?.ownerId && active.ownerId !== user?.id) return <Navigate to="/home" replace />;
 
-  const start = (next: GuestDraft) => {
-    trackGuestStep('service');
-    draft.start(next);
-    setActive(next);
-  };
   const openWizard: RootContext['openWizard'] = (
     service,
     categoryId = null,

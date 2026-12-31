@@ -56,3 +56,12 @@ export interface EquipmentCatalogSummary {
 export interface EquipmentCatalogListResponse {
   items: EquipmentCatalogSummary[];
 }
+
+/** GET /v1/services/activity. Lower bounds for the preceding 24 hours in Syria.
+ * A null metric is withheld, not a claim that there was no activity. */
+export interface PublicServiceActivity {
+  asOf: string;
+  requests: number | null;
+  offers: number | null;
+  completed: number | null;
+}
