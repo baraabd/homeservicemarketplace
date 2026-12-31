@@ -115,6 +115,28 @@ describe('private campaign handling', () => {
     expect(outbound.href).not.toContain(session.session_token);
     expect(outbound.href).not.toContain(session.anonymous_id);
   });
+  it.each([
+    ['?ref=1234abcd5678&token=private&returnTo=/admin#secret', '/explore/pro?ref=1234ABCD5678'],
+    ['?ref=1234abcd5678&ref=111111111111', '/explore/pro'],
+    ['?ref=abc%2F123', '/explore/pro'],
+  ])(
+    'opens professional invitations without a campaign read or a claim for %s',
+    async (query, expected) => {
+      const origin = 'https://bamrak.example';
+      const url = origin + '/r/provider/invitation' + query;
+      expect(appLink(url, origin, 'unified')).toBe(expected);
+      expect(appLink(url, origin, 'seeker')).toBeNull();
+      expect(appLink(url, 'https://different.example', 'unified')).toBeNull();
+      expect(await smartDestination('invitation', 'provider', new Request(url))).toBe(expected);
+      expect(mock.history.get).toHaveLength(0);
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+  it('preserves ordinary campaign links that do not contain a referral parameter', () => {
+    const origin = 'https://bamrak.example';
+    const path = '/r/provider/invitation?utm_source=local';
+    expect(appLink(origin + path, origin, 'unified')).toBe(path);
+  });
   it('keeps universal links role-specific and refuses untrusted destinations', async () => {
     const origin = 'https://bamrak.example';
     expect(appLink(origin + '/r/provider/offer', origin, 'provider')).toBe('/r/provider/offer');

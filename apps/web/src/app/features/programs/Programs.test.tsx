@@ -141,7 +141,7 @@ describe('Professional invitations', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copy invite link' }));
     await screen.findByText('Link copied');
     const url = new URL(write.mock.calls[0][0]);
-    expect(url.pathname + url.search).toBe('/explore/pro?ref=AABBCC012345');
+    expect(url.pathname + url.search).toBe('/r/provider/invitation?ref=AABBCC012345');
     expect(screen.getByRole('link', { name: 'Share on WhatsApp' }).getAttribute('href')).toContain(
       encodeURIComponent(url.href),
     );

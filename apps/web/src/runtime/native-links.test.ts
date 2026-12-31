@@ -81,12 +81,14 @@ it('handles taps and verified links for both roles through one listener set', as
     await vi.waitFor(() => expect(open).toHaveBeenCalledWith('/home/bookings/initial'));
     await vi.waitFor(() => expect(stub.action.getMockImplementation()).toBeDefined());
     stub.url({ url: 'https://bamrak.example/r/provider/professionals' });
+    stub.url({ url: 'https://bamrak.example/r/provider/invitation?ref=ABCDEF123456' });
     stub.url({ url: 'https://bamrak.example/admin/accounts' });
     for (const path of ['/provider/messages/abc', '/home/messages/xyz', '/admin/bookings/private'])
       stub.action({ actionId: 'tap', notification: { data: { path } } });
     expect(open.mock.calls).toEqual([
       ['/home/bookings/initial'],
       ['/r/provider/professionals'],
+      ['/explore/pro?ref=ABCDEF123456'],
       ['/provider/messages/abc'],
       ['/home/messages/xyz'],
     ]);
