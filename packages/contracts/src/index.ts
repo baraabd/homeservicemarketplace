@@ -80,6 +80,7 @@ export {
   ORGANIC_STAGES,
 } from './tracking';
 export * from './tracking';
+export * from './tracking-transport';
 export * from './tracking-admin';
 
 export type * from './editorial';

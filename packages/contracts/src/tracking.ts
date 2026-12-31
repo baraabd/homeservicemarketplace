@@ -1,3 +1,5 @@
+import type { TRACKING_SCROLL } from './tracking-transport';
+
 export const TRACKING_CUSTOMER_STEPS = [
   'signup_started',
   'contact_entered',
@@ -119,8 +121,6 @@ export const TRACKING_DESTINATIONS = [
   '/provider/onboarding',
   ...PUBLIC_MARKETING_PAGES,
 ] as const;
-export const TRACKING_SCROLL = [25, 50, 75, 90] as const;
-export const TRACKING_BATCH_LIMIT = 25;
 export type TrackingStep =
   | (typeof TRACKING_CUSTOMER_STEPS)[number]
   | (typeof TRACKING_PROVIDER_STEPS)[number];
