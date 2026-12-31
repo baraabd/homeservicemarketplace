@@ -151,9 +151,9 @@ export const AUTH_EXPERIENCES: Readonly<Record<AuthExperienceId, AuthExperience>
       iconChipText: 'text-blue-600',
     },
     brand: {
-      title: 'BAmrak Pro',
+      title: 'BAmrak',
       subtitle: 'Professional workspace',
-      ar: { title: 'بأمرك للمهنيين', subtitle: 'إدارة الطلبات والعروض والحجوزات' },
+      ar: { title: 'بأمرك', subtitle: 'مساحة المهني لإدارة الطلبات والعروض والحجوزات' },
     },
   },
   admin: {

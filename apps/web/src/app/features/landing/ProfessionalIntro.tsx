@@ -75,8 +75,8 @@ export function ProfessionalIntro({ ar, services, selected, onSelect, signedIn, 
           >
             {signedIn
               ? ar
-                ? 'افتح تطبيق المهني'
-                : 'Open professional app'
+                ? 'افتح قسم المهني'
+                : 'Open professional area'
               : ar
                 ? 'انضم كمهني'
                 : 'Join as a professional'}

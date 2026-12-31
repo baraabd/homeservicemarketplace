@@ -6,6 +6,7 @@ import { INTENDED_APP_PATHS, setIntendedApp } from '../../../lib/intended-app';
 import { useLang } from '../../i18n/LanguageContext';
 import { PublicDocument, PublicLayout } from './PublicDocument';
 import { storeLinks } from './app-destinations';
+import { marketplaceEntry } from './app-entry';
 import { appGuides } from './app-guides';
 
 export default function AppGuidePage() {
@@ -17,22 +18,24 @@ export default function AppGuidePage() {
   const professional = page.path === '/apps/professional';
   const role = professional ? 'provider' : 'seeker';
   const Icon = professional ? BriefcaseBusiness : House;
-  const stores = nativeRuntime ? [] : storeLinks(role);
+  const stores = storeLinks(role);
+  const entry = marketplaceEntry(user);
+  const available = !user || (professional ? entry.professional || entry.canApply : entry.customer);
   const target = user ? INTENDED_APP_PATHS[role] : professional ? '/explore/pro' : '/explore';
   return (
     <PublicLayout>
       <PublicDocument page={page}>
         <section className="bm-guide-start">
-          {!isLoading && (
+          {!isLoading && available && (
             <Link className="bm-button" to={target} onClick={() => setIntendedApp(role)}>
               <Icon aria-hidden size={19} />
               {professional
                 ? ar
-                  ? 'افتح تطبيق المهني'
-                  : 'Open professional app'
+                  ? 'افتح قسم المهني'
+                  : 'Open professional area'
                 : ar
-                  ? 'افتح تطبيق العميل'
-                  : 'Open customer app'}
+                  ? 'افتح قسم العميل'
+                  : 'Open customer area'}
             </Link>
           )}
           {stores.map(({ url, label, onClick }) => (

@@ -56,6 +56,7 @@ export interface ActivationCopy {
   /** The upgrade request itself failed. */
   upgradeFailedTitle: string;
   upgradeFailedBody: string;
+  upgradeDeniedBody: string;
   upgradeRetryCta: string;
   /** Support route for the states a retry cannot clear. */
   contactSupportCta: string;
@@ -66,7 +67,7 @@ const EN: ActivationCopy = {
   activateTitle: 'Start as a provider',
   activateHeading: 'Turn your skills into work',
   activateLead:
-    'Complete six short tasks, then submit your application. Workspace navigation stays hidden until activation.',
+    'Add a professional profile to this account. Complete the six steps and submit it for review. You can still use your customer profile.',
   needTitle: 'What you need',
   needBody:
     'Phone number, profile photo, services, work area, availability and a short introduction.',
@@ -99,6 +100,8 @@ const EN: ActivationCopy = {
   upgradeFailedTitle: 'We could not activate your provider account',
   upgradeFailedBody:
     'Something went wrong on our side and nothing was changed on your account. You can try again.',
+  upgradeDeniedBody:
+    'Contact support to review your professional access. Your account has not changed.',
   upgradeRetryCta: 'Try again',
   contactSupportCta: 'Contact support',
 };
@@ -106,7 +109,8 @@ const EN: ActivationCopy = {
 const AR: ActivationCopy = {
   activateTitle: 'ابدأ كمهني',
   activateHeading: 'حوّل خبرتك إلى فرص عمل',
-  activateLead: 'أكمل ست مهام قصيرة، ثم أرسل طلبك للمراجعة. لن يظهر تنقل مساحة العمل قبل التفعيل.',
+  activateLead:
+    'أضف ملفًا مهنيًا إلى حسابك الحالي. أكمل الخطوات الست وأرسل طلبك للمراجعة. يمكنك متابعة طلباتك كعميل.',
   needTitle: 'ما الذي تحتاجه؟',
   needBody: 'رقم هاتف، صورة شخصية، خدماتك، منطقة العمل، أوقاتك ونبذة عنك.',
   activateCta: 'تفعيل حساب المهني',
@@ -130,6 +134,7 @@ const AR: ActivationCopy = {
     'حدّثنا جلستك ولا تزال لا تتضمن صلاحية المهني. هذه ليست مشكلة تسجيل دخول، وإعادة المحاولة لن تغيّرها. تواصل مع الدعم واذكر تفعيل حساب المهني.',
   upgradeFailedTitle: 'تعذّر تفعيل حسابك المهني',
   upgradeFailedBody: 'حدث خطأ لدينا ولم يتغيّر أي شيء في حسابك. يمكنك المحاولة مرة أخرى.',
+  upgradeDeniedBody: 'تواصل مع الدعم لمراجعة صلاحية العمل كمهني. لم يتغيّر حسابك.',
   upgradeRetryCta: 'حاول مرة أخرى',
   contactSupportCta: 'تواصل مع الدعم',
 };

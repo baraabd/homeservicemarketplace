@@ -1,6 +1,5 @@
 import { nativeRuntime } from '../runtime/environment';
 import { createBrowserRouter, redirect } from 'react-router';
-import { appEntry } from './features/landing/app-entry';
 import { Root } from './Root';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
@@ -139,7 +138,6 @@ const ManualPaymentPage = lazyPage(() =>
 // container the Root layout enforces. Unauthenticated visitors get
 // /login themed Admin + returnTo=/admin; authenticated non-admins see
 // the AdminAccessRequired surface; admins see the dashboard.
-const installedEntry = appEntry(import.meta.env.VITE_APP_SURFACE);
 export const router = createBrowserRouter([
   { path: 'technical/login', Component: TechnicalLoginPage },
   {
@@ -164,12 +162,9 @@ export const router = createBrowserRouter([
     path: '/',
     Component: Root,
     children: [
-      installedEntry
-        ? {
-            index: true,
-            loader: ({ request }) => redirect(installedEntry + new URL(request.url).search),
-          }
-        : { index: true, Component: AppSelector },
+      // The website and the installed app share one launcher. Only the index
+      // matches here, leaving verified deep links with their original routes.
+      { index: true, Component: AppSelector },
 
       // ── Public ──────────────────────────────────────────────────────
       {

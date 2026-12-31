@@ -127,9 +127,10 @@ test.describe('provider activation → session sync → V2 (real browser, real A
     const statuses = recordProviderStatuses(page);
     const { email, jar } = await registerSeeker();
 
-    // ── 1-2. sign in, then open the activation surface ────────────────────
+    // Follow the same-account customer profile action, without a second sign-in.
     await signIn(page, email);
-    await page.goto('/provider/profile');
+    await page.goto('/home/profile');
+    await page.getByTestId('profile-open-provider').click();
 
     // The flag routes a profile-less provider to the approved activation
     // screen (prototype screen 0).

@@ -186,14 +186,14 @@ test('dual-role session can reach shared tools and switch surfaces from profile'
   await seedLanguage(page, 'en');
   await prepare(page, true);
   await page.goto('/home/profile');
-  const apps = page.getByRole('navigation', { name: 'Switch apps' });
-  await expect(apps.getByRole('link', { name: 'Professional app' })).toHaveAttribute(
+  const apps = page.getByRole('navigation', { name: 'Switch roles' });
+  await expect(apps.getByRole('link', { name: 'Switch to professional' })).toHaveAttribute(
     'href',
     '/provider',
   );
   await apps.getByRole('link', { name: 'Useful tools' }).click();
   await expect(page).toHaveURL(/\/tools$/);
-  await apps.getByRole('link', { name: 'Customer app' }).click();
+  await apps.getByRole('link', { name: 'Switch to customer' }).click();
   await expect(page).toHaveURL(/\/home$/);
   const mark = page.getByTestId('home-header-avatar');
   await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();
@@ -210,8 +210,8 @@ test('Arabic app guides open the guest journey for the selected role on a narrow
   await page.setViewportSize({ width: 360, height: 800 });
   await stubApi(page, { me: null, extra: { '/v1/services': { items } } });
   for (const [role, label, target] of [
-    ['customer', 'افتح تطبيق العميل', '/explore'],
-    ['professional', 'افتح تطبيق المهني', '/explore/pro'],
+    ['customer', 'افتح قسم العميل', '/explore'],
+    ['professional', 'افتح قسم المهني', '/explore/pro'],
   ]) {
     await page.goto('/apps/' + role);
     const open = page.getByRole('link', { name: label, exact: true });

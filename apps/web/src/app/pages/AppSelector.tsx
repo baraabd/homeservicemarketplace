@@ -5,7 +5,7 @@ import { BriefcaseBusiness, CircleUserRound, MapPin, Menu, X } from 'lucide-reac
 import { Link } from 'react-router';
 import { useAuth } from '../../lib/auth-provider';
 import { setIntendedApp } from '../../lib/intended-app';
-import { isTechnicalOnlySession } from '../../lib/technical-access';
+import { marketplaceEntry } from '../features/landing/app-entry';
 import { LangToggle, useLang } from '../i18n/LanguageContext';
 import {
   LEGAL_PAGE_IDS,
@@ -29,17 +29,28 @@ export function AppSelector() {
   const [menu, setMenu] = useState(false);
   const [city, setCity] = useState('');
 
-  const blocked = Boolean(user?.customerRoleRevoked || isTechnicalOnlySession(user?.roles));
+  const { customer, professional, canApply } = marketplaceEntry(user);
+  const blocked = !!user && !customer;
+  const showProfessional = !user || professional || canApply;
+  const stores = storeLinks(professional && !customer ? 'provider' : 'seeker');
+  const access =
+    nativeRuntime && isLoading ? (
+      <p className="bm-wrap bm-section" role="status">
+        {ar ? 'جارٍ استعادة الجلسة…' : 'Restoring session…'}
+      </p>
+    ) : (
+      <AppAccess user={user} />
+    );
   const links = [
     ['services', ar ? 'الخدمات' : 'Services'],
-    ['apps', ar ? 'التطبيقات' : 'Apps'],
+    ['apps', ar ? 'حسابك' : 'Your account'],
     ['tools', ar ? 'أدوات مفيدة' : 'Tools'],
     ['professionals', ar ? 'المهنيون' : 'Professionals'],
     ['how', ar ? 'كيف يعمل؟' : 'How it works'],
     ['guides', ar ? 'المدوّنة' : 'Blog'],
   ];
   return (
-    <div dir={dir} lang={lang} id="start" className="bm">
+    <div dir={dir} lang={lang} id="start" className={nativeRuntime ? 'bm bm-installed' : 'bm'}>
       <header
         className="bm-header"
         onKeyDown={(e) => {
@@ -90,14 +101,16 @@ export function AppSelector() {
               <CircleUserRound size={19} aria-hidden />
               {user ? (ar ? 'حسابي' : 'My account') : ar ? 'تسجيل الدخول' : 'Sign in'}
             </a>
-            <Link
-              className="bm-button bm-orange bm-join"
-              to={user ? '/provider' : '/explore/pro'}
-              onClick={() => setIntendedApp('provider')}
-            >
-              <BriefcaseBusiness size={17} aria-hidden />
-              {ar ? 'للمهنيين' : 'For pros'}
-            </Link>
+            {showProfessional && (
+              <Link
+                className="bm-button bm-orange bm-join"
+                to={user ? '/provider' : '/explore/pro'}
+                onClick={() => setIntendedApp('provider')}
+              >
+                <BriefcaseBusiness size={17} aria-hidden />
+                {ar ? 'للمهنيين' : 'For pros'}
+              </Link>
+            )}
             <button
               type="button"
               className="bm-menu"
@@ -122,8 +135,9 @@ export function AppSelector() {
         <div className="bm-wrap flex justify-end text-slate-700">
           <PrivacyChoices />
         </div>
+        {nativeRuntime && access}
         <ServiceDiscovery signedIn={!!user} loading={isLoading} blocked={blocked} />
-        <AppAccess signedIn={!!user} />
+        {!nativeRuntime && access}
         <div className="bm-wrap bm-section">
           <form
             className="bm-city"
@@ -160,17 +174,21 @@ export function AppSelector() {
               <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
               <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
               <a href="#how">{ar ? 'كيف يعمل؟' : 'How it works'}</a>
-              <a href="#apps">{ar ? 'التطبيقات' : 'Apps'}</a>
-              <Link
-                data-testid="app-card-admin"
-                to="/admin"
-                onClick={() => setIntendedApp('admin')}
-              >
-                {ar ? 'الإدارة' : 'Administration'}
-              </Link>
-              <Link to="/technical/login">
-                {ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}
-              </Link>
+              <a href="#apps">{ar ? 'حسابك' : 'Your account'}</a>
+              {!nativeRuntime && (
+                <>
+                  <Link
+                    data-testid="app-card-admin"
+                    to="/admin"
+                    onClick={() => setIntendedApp('admin')}
+                  >
+                    {ar ? 'الإدارة' : 'Administration'}
+                  </Link>
+                  <Link to="/technical/login">
+                    {ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}
+                  </Link>
+                </>
+              )}
             </section>
             <section>
               <h3>{ar ? 'الموارد' : 'Resources'}</h3>
@@ -181,62 +199,52 @@ export function AppSelector() {
               <Link to="/guides">{ar ? 'المدوّنة والأدلة' : 'Blog and guides'}</Link>
               <Link to="/faq">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</Link>
             </section>
-            <section>
-              <h3>{ar ? 'للمهنيين' : 'For professionals'}</h3>
-              <Link to="/explore/pro">
-                {nativeRuntime
-                  ? ar
-                    ? 'مزايا العمل'
-                    : 'Professional benefits'
-                  : ar
-                    ? 'مزايا العمل والباقات'
-                    : 'Benefits and plans'}
-              </Link>
-              <Link
-                to={user ? '/provider' : '/explore/pro'}
-                onClick={() => setIntendedApp('provider')}
-              >
-                {ar ? 'تطبيق المهني' : 'Professional app'}
-              </Link>
-            </section>
+            {showProfessional && (
+              <section>
+                <h3>{ar ? 'للمهنيين' : 'For professionals'}</h3>
+                <Link to="/explore/pro">
+                  {nativeRuntime
+                    ? ar
+                      ? 'مزايا العمل'
+                      : 'Professional benefits'
+                    : ar
+                      ? 'مزايا العمل والباقات'
+                      : 'Benefits and plans'}
+                </Link>
+                <Link
+                  to={user ? '/provider' : '/explore/pro'}
+                  onClick={() => setIntendedApp('provider')}
+                >
+                  {ar ? 'قسم المهني' : 'Professional area'}
+                </Link>
+              </section>
+            )}
             <section>
               <h3>{ar ? 'لأصحاب المنازل' : 'For homeowners'}</h3>
               <a href="#services">{ar ? 'تصفّح الخدمات' : 'Browse services'}</a>
               <a href="#professionals">{ar ? 'دليل المهنيين' : 'Find professionals'}</a>
-              <Link to={user ? '/home' : '/explore'} onClick={() => setIntendedApp('seeker')}>
-                {ar ? 'تطبيق العميل' : 'Customer app'}
-              </Link>
+              {!blocked && (
+                <Link to={user ? '/home' : '/explore'} onClick={() => setIntendedApp('seeker')}>
+                  {ar ? 'قسم العميل' : 'Customer area'}
+                </Link>
+              )}
             </section>
             {!nativeRuntime && (
               <section>
                 <h3>{ar ? 'احصل على التطبيق' : 'Get the app'}</h3>
-                {(['seeker', 'provider'] as const).map((role) => {
-                  const links = storeLinks(role);
-                  const title =
-                    role === 'provider'
-                      ? ar
-                        ? 'المهني'
-                        : 'Professional'
-                      : ar
-                        ? 'العميل'
-                        : 'Customer';
-                  return (
-                    <div key={role} className="flex flex-wrap items-center gap-2">
-                      <Link to={role === 'provider' ? '/apps/professional' : '/apps/customer'}>
-                        <strong>{ar ? 'دليل تطبيق ' + title : title + ' app guide'}</strong>
-                      </Link>
-                      {links.length ? (
-                        links.map(({ url, label, onClick }) => (
-                          <a key={url} className="market-badge" href={url} onClick={onClick}>
-                            {label}
-                          </a>
-                        ))
-                      ) : (
-                        <a href="#apps">{ar ? 'استخدم الويب' : 'Use the web'}</a>
-                      )}
-                    </div>
-                  );
-                })}
+                <Link to="/apps/customer">{ar ? 'دليل العميل' : 'Customer guide'}</Link>
+                <Link to="/apps/professional">{ar ? 'دليل المهني' : 'Professional guide'}</Link>
+                {stores.length ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {stores.map(({ url, label, onClick }) => (
+                      <a key={url} className="market-badge" href={url} onClick={onClick}>
+                        {label}
+                      </a>
+                    ))}
+                  </div>
+                ) : (
+                  <a href="#apps">{ar ? 'استخدم الويب' : 'Use the web'}</a>
+                )}
               </section>
             )}
           </div>

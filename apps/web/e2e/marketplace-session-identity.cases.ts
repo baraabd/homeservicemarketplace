@@ -217,7 +217,7 @@ async function publishRequest(
   await expect(accountNotice).toContainText(accountName);
   if (accountName === 'Pat Provider') {
     await expect(accountNotice).toContainText(
-      'It will not appear among your own job opportunities in the provider app.',
+      'It will not appear among your own job opportunities.',
     );
   }
   const created = page.waitForResponse(
