@@ -110,7 +110,7 @@ export function informationPages(ar: boolean): SearchPage[] {
       [
         home,
         cities,
-        { href: '/tools', label: ar ? 'حاسبات الدهان والبلاط' : 'Paint and tile calculators' },
+        { href: '/tools', label: ar ? 'حاسبات منزلية مجانية' : 'Free home calculators' },
         faq,
       ],
     ),
