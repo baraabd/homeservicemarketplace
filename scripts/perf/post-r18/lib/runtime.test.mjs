@@ -60,6 +60,22 @@ test('measurement profiles exclude asynchronous mail queries despite ambient or 
   }
 });
 
+test('measurement profiles isolate scheduled tracking and program queries', () => {
+  for (const key of ['TRACKING_WORKER_ENABLED', 'PROGRAMS_WORKER_ENABLED']) {
+    const inherited = process.env[key];
+    process.env[key] = 'true';
+    try {
+      for (const profile of ['fixture', 'production']) {
+        assert.equal(apiEnv({ profile })[key], 'false');
+        assert.throws(() => apiEnv({ profile, overrides: { [key]: 'true' } }), /not allowed/);
+      }
+    } finally {
+      if (inherited === undefined) delete process.env[key];
+      else process.env[key] = inherited;
+    }
+  }
+});
+
 test('port probe refuses a silent non-HTTP listener without connecting or killing it', async () => {
   const listener = createServer(() =>
     assert.fail('probe must not send traffic to another process'),

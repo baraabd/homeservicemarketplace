@@ -61,6 +61,7 @@ afterEach(() => {
 
 describe('Admin navigation scroll and focus', () => {
   it.each([
+    ['/admin/programs?tab=rewards', 'programs'],
     ['/admin/reviews', 'providers'],
     ['/admin/verification', 'providers'],
     ['/admin/identity-cases?status=RETURNED', 'providers'],

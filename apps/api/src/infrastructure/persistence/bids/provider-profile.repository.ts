@@ -17,6 +17,7 @@ import {
   type ProfileAccountRow,
 } from '../provider/provider-capability.query';
 import { PrismaService } from '../../prisma/prisma.service';
+import { founderBadge } from '../provider/founder-badge';
 import {
   resolveWorkAreaCity,
   type WorkAreaCitySelection,
@@ -112,6 +113,7 @@ export interface UpdateProviderProfileInput {
 // Returned by the read paths so the service layer can hand the controller
 // a single denormalised row + its category links without a second query.
 export type ProviderProfileWithCategories = ProviderProfile & {
+  programRewards?: { kind: string }[];
   operatingCity?: City | null;
   serviceCategories: (ProviderProfileServiceCategory & {
     serviceCategory: ServiceCategory;
@@ -151,6 +153,7 @@ export type ProviderMarketplaceProfile = Pick<
 };
 
 const PROFILE_INCLUDE = {
+  programRewards: founderBadge,
   operatingCity: true,
   serviceCategories: { include: { serviceCategory: true } },
   // "Live pending" is narrower than status=PENDING: a superseded row is still

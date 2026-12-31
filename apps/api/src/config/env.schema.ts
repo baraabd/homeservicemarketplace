@@ -37,6 +37,7 @@ const baseEnvSchema = z.object({
   TRACKING_CONVERSION_URL: optionalProviderSetting(z.string().url().startsWith('https://')),
   TRACKING_RECOVERY_URL: optionalProviderSetting(z.string().url().startsWith('https://')),
   TRACKING_WORKER_ENABLED: trueish.default(true),
+  PROGRAMS_WORKER_ENABLED: trueish.default(true),
   TRACKING_RETENTION_DAYS: z.coerce.number().int().min(7).max(365).default(90),
   TRACKING_GEO_TRUSTED: trueish.default(false),
   // AI intake is optional. Missing credentials use the persisted guided flow.

@@ -174,6 +174,10 @@ export function apiEnv({ profile = 'fixture', overrides = {} } = {}) {
     WORK_ACCESS_ENFORCED: 'true',
     OUTBOX_WORKER_ENABLED: 'false',
     MAIL_DISPATCHER_ENABLED: 'false',
+    // pg_stat_statements is shared by the entire fixture database. Keep
+    // periodic registration sweeps and program polling outside request counts.
+    TRACKING_WORKER_ENABLED: 'false',
+    PROGRAMS_WORKER_ENABLED: 'false',
     DISPUTE_WORKER_ENABLED: 'false',
     VERIFICATION_EXPIRY_WORKER_ENABLED: 'false',
     EVIDENCE_SCAN_WORKER_ENABLED: 'false',

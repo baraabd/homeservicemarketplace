@@ -12,6 +12,7 @@ export const ADMIN_SECTIONS = [
   'support',
   'technical-errors',
   'tracking',
+  'programs',
   'realtime',
   'settings',
   'audit',
@@ -95,7 +96,7 @@ export function directoryReturn(search: string) {
   return target &&
     (target === '/admin' ||
       target === '/admin/financials' ||
-      /^\/admin\/(providers|reviews|users|identity-cases|work-area-changes)(\?[^#]*)?$/.test(
+      /^\/admin\/(providers|reviews|users|identity-cases|work-area-changes|programs)(\?[^#]*)?$/.test(
         target,
       ))
     ? target

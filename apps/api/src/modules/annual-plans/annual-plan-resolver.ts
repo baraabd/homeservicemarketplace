@@ -69,6 +69,7 @@ interface AnnualSnapshot {
     id: string;
     planKey: string | null;
     storeCode: string | null;
+    rewardCode?: string | null;
     simulatedCode?: string;
     simulatedUntil?: string;
     serviceAreaCountryCode?: string | null;
@@ -97,7 +98,7 @@ async function readAnnualSnapshot(
     SELECT
       (SELECT jsonb_agg(plan) FROM (SELECT code, version, value FROM "AnnualPlan") plan) AS catalog,
       (SELECT jsonb_agg(member) FROM (
-        SELECT provider.id, paid."planKey", store."planCode" AS "storeCode"
+        SELECT provider.id, paid."planKey", store."planCode" AS "storeCode", reward."planCode" AS "rewardCode"
           ${
             sandbox
               ? Prisma.sql`, simulated."planCode" AS "simulatedCode",
@@ -140,6 +141,15 @@ async function readAnnualSnapshot(
         LEFT JOIN "StoreMembership" store
           ON store."providerProfileId" = provider.id AND store.mode = ${annualLedgerMode()}::"MoneyAdapterMode"
           AND store."startsAt" <= ${at}::timestamp AND store."expiresAt" > ${at}::timestamp
+        LEFT JOIN LATERAL (
+          SELECT r."planCode"
+          FROM "ProgramReward" r
+          JOIN "ProviderProfile" p ON p.id = r."providerProfileId" AND p."deletedAt" IS NULL
+          WHERE r."providerProfileId" = provider.id AND r.status = 'GRANTED'
+            AND p.status = 'ACTIVE' AND p."serviceAreaCountryCode" = 'SY'
+            AND r."startsAt" <= ${at}::timestamp AND r."endsAt" > ${at}::timestamp
+          ORDER BY r."startsAt" DESC, r.id DESC LIMIT 1
+        ) reward ON paid."planKey" IS NULL AND store."planCode" IS NULL
         ${
           sandbox
             ? Prisma.sql`
@@ -168,6 +178,9 @@ async function readAnnualSnapshot(
     // simulated Syrian plan across markets, even in a batched map read.
     if (!planKey && member.storeCode) {
       plans.set(id, catalog.find((p) => p.code === member.storeCode) ?? invalidCatalog());
+    } else if (!planKey && member.rewardCode) {
+      // Promotional access is independent of payment and verification history.
+      plans.set(id, catalog.find((p) => p.code === member.rewardCode) ?? invalidCatalog());
     } else if (sandbox && !planKey && simulatedCode && simulatedUntil && isAnnualMarket(member)) {
       plans.set(id, catalog.find((p) => p.code === simulatedCode) ?? invalidCatalog());
       // PostgreSQL JSON returns timestamps without a timezone. Prisma stores UTC.
