@@ -7,6 +7,18 @@ export function articlePath(slug: string) {
   return editorialEndpoint + '/' + encodeURIComponent(slug);
 }
 
+// Only a confirmed absence may start a version-zero draft.
+export async function lookupArticle(slug: string, signal?: AbortSignal) {
+  const response = await api.get<EditorialDocument>(articlePath(slug), {
+    signal,
+    validateStatus: (status) => status === 200 || status === 404,
+  });
+  if (response.status === 404) return null;
+  if (!Number.isSafeInteger(response.data?.version) || response.data.version < 1)
+    throw new Error('Invalid article');
+  return response.data;
+}
+
 export async function saveArticle(draft: EditorialDocument, signal?: AbortSignal) {
   const { slug, title, summary, body, version, category = 'planning', sponsor = null } = draft;
   return (

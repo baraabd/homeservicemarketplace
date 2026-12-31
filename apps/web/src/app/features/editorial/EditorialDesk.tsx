@@ -21,6 +21,7 @@ import GuideImport from './GuideImport';
 import {
   articlePath,
   editorialEndpoint,
+  lookupArticle,
   reviewArticle,
   saveArticle,
   submitArticle,
@@ -109,7 +110,13 @@ function Editor({ actorId, publisher }: Props) {
   const action = useMutation({
     retry: false,
     gcTime: 0,
-    mutationFn: async (request: Action | { open: string }) => {
+    mutationFn: async (request: Action | { open: string } | 'aleppoGuide') => {
+      if (request === 'aleppoGuide') {
+        const { aleppoAcGuide } = await import('./aleppo-ac-guide');
+        const existing = await lookupArticle(aleppoAcGuide.slug);
+        if (existing && existing.slug !== aleppoAcGuide.slug) throw new Error('Article mismatch');
+        return existing ?? { ...newDraft, ...aleppoAcGuide };
+      }
       if (typeof request === 'object')
         return (await api.get<EditorialDocument>(articlePath(request.open))).data;
       if (request === 'save') return saveArticle(draft);
@@ -121,6 +128,14 @@ function Editor({ actorId, publisher }: Props) {
       setConfirm(null);
     },
     onSuccess: (row, request) => {
+      if (request === 'aleppoGuide') {
+        // A preview never creates a record. Retain the server's version and stage
+        // for existing articles, including revised or withdrawn copies.
+        select(row.version ? row : newDraft);
+        if (!row.version) setDraft(row);
+        setPreview(true);
+        return;
+      }
       if (typeof request === 'object') return select(row);
       select(row, request);
       setFilters((previous) => ({ ...previous, page: 1 }));
@@ -227,6 +242,14 @@ function Editor({ actorId, publisher }: Props) {
                   : t('Preview article', 'معاينة المقال')}
               </button>
             </div>
+            {publisher && !draft.version && !dirty && !preview && (
+              <div className="bm-editor-actions">
+                <button type="button" onClick={() => action.mutate('aleppoGuide')}>
+                  <BookOpen size={17} aria-hidden />
+                  {t('Preview Aleppo AC moving guide', 'معاينة دليل نقل المكيّف في حلب')}
+                </button>
+              </div>
+            )}
             {saved.live && (
               <div className="bm-editor-note">
                 <a
