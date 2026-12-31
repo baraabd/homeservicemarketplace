@@ -27,3 +27,5 @@ export * from './catalog';
 export * from './provider-review';
 export * from './portfolio';
 export * from './reviews';
+export * from './activity';
+export * from './activity-access';

@@ -13,6 +13,11 @@ import { AdminAuditService } from './admin-audit.service';
 // AuthenticationModule imports AuditModule but does not re-export it, so the
 // import has to be explicit here.
 import { AuditModule } from '../iam/audit/audit.module';
+import { DisputeActivationModule } from '../disputes/dispute-activation';
+import { ActivityAccessController } from './activity/access.controller';
+import { ActivityAccessService } from './activity/access.service';
+import { AdminActivityController } from './activity/activity.controller';
+import { AdminActivityService } from './activity/activity.service';
 import { AdminController } from './admin.controller';
 import { AdminMarketplaceController } from './marketplace/marketplace.controller';
 import { AdminMarketplaceService } from './marketplace/marketplace.service';
@@ -90,6 +95,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
   // AdminAccessModule exports the AdminAccessService the review controller
   // below reuses — one lifecycle implementation for both sides of the axis.
   imports: [
+    DisputeActivationModule,
     AuthChannelModule,
     AuthenticationModule,
     AuthorizationModule,
@@ -104,6 +110,8 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     PortfolioMediaModule,
   ],
   controllers: [
+    ActivityAccessController,
+    AdminActivityController,
     AdminController,
     AdminMarketplaceController,
     AdminProviderReviewController,
@@ -142,6 +150,8 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminCatalogController,
   ],
   providers: [
+    ActivityAccessService,
+    AdminActivityService,
     { provide: APP_INTERCEPTOR, useClass: StaffRequestInterceptor },
     AdminVerificationQueueService,
     AdminProviderReviewRepository,
