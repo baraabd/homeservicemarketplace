@@ -2,6 +2,7 @@
 // including when Vite auto-discovers an older generated config.
 import { notificationRoute } from '../../../../packages/contracts/src/notification-route';
 import type { PluginListenerHandle } from '@capacitor/core';
+import { invitationDestination } from '../lib/provider-invitation';
 import { campaign } from '../lib/tracking/attribution';
 import { getChoice } from '../lib/tracking/consent';
 
@@ -28,6 +29,8 @@ export function appLink(raw: string, origin: string, surface: unknown): string |
   if (smart) {
     const expected = smart[1] === 'provider' ? 'provider' : 'seeker';
     if (!accepts(surface, expected)) return null;
+    const invitation = invitationDestination(smart[0], new URL(raw).search);
+    if (invitation) return invitation;
     // Do not hand arbitrary query values or fragments to the app router.
     const tags = campaign(new URL(raw).searchParams, getChoice().marketing);
     const query = new URLSearchParams();

@@ -1,4 +1,5 @@
 import { TRACKING_DESTINATIONS } from '@homeservicemarketplace/contracts';
+import { invitationDestination } from '../provider-invitation';
 import { api } from '../api';
 import { setIntendedApp } from '../intended-app';
 import { nativeRuntime } from '../../runtime/environment';
@@ -30,6 +31,9 @@ export async function smartDestination(
   )
     return '/select';
   try {
+    const link = new URL(request.url);
+    const invitation = invitationDestination(link.pathname, link.search);
+    if (invitation) return invitation;
     const { data } = await api.get<LinkResolution>('/v1/tracking/resolve/' + slug, {
       signal: request.signal,
       withCredentials: false,
@@ -50,7 +54,7 @@ export async function smartDestination(
       utm_source: data.channel,
       utm_campaign: data.campaign,
     });
-    const passthrough = campaign(new URL(request.url).searchParams, getChoice().marketing);
+    const passthrough = campaign(link.searchParams, getChoice().marketing);
     for (const [key, value] of Object.entries(passthrough)) {
       if (key === 'source' || key === 'campaign') continue;
       search.set(key.endsWith('clid') ? key : 'utm_' + key, value);
