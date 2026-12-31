@@ -1,4 +1,6 @@
-import { notificationRoute } from '@homeservicemarketplace/contracts';
+// The selector and session restore must not load the server CommonJS barrel,
+// including when Vite auto-discovers an older generated config.
+import { notificationRoute } from '../../../../packages/contracts/src/notification-route';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { campaign } from '../lib/tracking/attribution';
 import { getChoice } from '../lib/tracking/consent';

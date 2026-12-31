@@ -1,4 +1,6 @@
-import { notificationRoute } from '@homeservicemarketplace/contracts';
+// The selector and session restore must not load the server CommonJS barrel,
+// including when Vite auto-discovers an older generated config.
+import { notificationRoute } from '../../../../packages/contracts/src/notification-route';
 
 // Browser workspaces and older binaries keep their scoped inboxes. A native
 // app can switch workspaces without a new account or a second unread cursor.
