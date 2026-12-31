@@ -16,7 +16,6 @@ import { getProviderCapabilities } from '../../../lib/provider/provider-verifica
 import { providerQueryKeys as provider } from '../../../lib/provider/query-keys';
 import { seekerQueryKeys as seeker } from '../../../lib/seeker/query-keys';
 import { isTechnicalOnlySession } from '../../../lib/technical-access';
-import { formatBookingTime } from '../../components/provider/bookings/booking-copy';
 import { useLang } from '../../i18n/LanguageContext';
 import type { GuestApp } from '../explore/auth-link';
 import {
@@ -67,7 +66,16 @@ function BookingCard({ booking, app }: { booking: ActivityBooking; app: GuestApp
   const { lang } = useLang();
   const ar = lang === 'ar';
   const date = booking.scheduledAt;
-  const time = date && Number.isFinite(Date.parse(date)) ? formatBookingTime(date, lang) : '';
+  // Keep the public entry independent of the provider app's pricing and
+  // marketplace modules. Bookings use Syrian time even when viewed abroad.
+  const time =
+    date && Number.isFinite(Date.parse(date))
+      ? new Intl.DateTimeFormat(ar ? 'ar-EG' : 'en-GB', {
+          timeZone: 'Asia/Damascus',
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        }).format(new Date(date))
+      : '';
   const label = ar ? booking.category?.labelAr : booking.category?.labelEn;
   return (
     <Card
