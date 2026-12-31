@@ -44,6 +44,13 @@ describe('validateEnv', () => {
     expect(env.MONEY_RECONCILIATION_ENABLED).toBe(false);
   });
 
+  it('enables program scheduling by default and allows a worker-free process', () => {
+    expect(validateEnv({ ...baseEnv }).PROGRAMS_WORKER_ENABLED).toBe(true);
+    const isolated = validateEnv({ ...baseEnv, PROGRAMS_WORKER_ENABLED: 'false' });
+    expect(isolated.PROGRAMS_WORKER_ENABLED).toBe(false);
+    expect(isolated.TRACKING_WORKER_ENABLED).toBe(true);
+  });
+
   it('allows the API to start without Search Console credentials in Compose', () => {
     const env = validateEnv({
       ...baseEnv,

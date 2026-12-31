@@ -54,6 +54,7 @@ export function toProviderProfileSummary(
     completedJobs: row.completedJobs,
     verified: row.verified,
     topPro: row.topPro,
+    ...(row.programRewards?.some((grant) => grant.kind === 'FOUNDER') && { founder: true }),
     availability: row.availability,
     status: row.status,
     serviceAreaCity: row.serviceAreaCity,

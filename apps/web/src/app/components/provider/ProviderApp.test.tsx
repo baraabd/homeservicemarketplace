@@ -1,7 +1,7 @@
 import { WORK_AREA_MARKETS_FIXTURE } from '../../../test-support/work-area-fixtures';
 import { WORKING_CAPABILITIES } from '../../../test-support/provider-capability-fixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
@@ -114,6 +114,7 @@ await Promise.all([
   import('../profile/SettingsPage'),
   import('../profile/AccountSignInSettings'),
   import('../../features/provider-work-area/ProviderWorkAreaSettings'),
+  import('../../features/programs/Rewards'),
 ]);
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -533,6 +534,33 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
     expect(await screen.findByTestId('provider-menu-work-area')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Sign-in methods' })).toBeNull();
+  });
+
+  it('opens the reward ledger from the owner profile and returns via the workspace', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
+    mock
+      .onGet('/v1/me/provider/profile')
+      .reply(200, { profile: { ...MOCK_PROFILE, founder: true } });
+    const ledgerRequests = () => mock.history.get.filter((call) => call.url === '/v1/me/programs');
+    mock.onGet('/v1/me/programs').reply(200, {
+      founder: true,
+      eligible: true,
+      referrals: { qualified: 0, pending: 0, rejected: 0 },
+      settings: { referralsEnabled: false, ambassadorsEnabled: false },
+      rewards: [],
+    });
+    renderProvider('/provider/profile');
+    await waitFor(() => expect(screen.getByText('Founding professional')).toBeVisible());
+    expect(ledgerRequests()).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('provider-menu-rewards'));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Reward history' })).toBeVisible(),
+    );
+    expect(screen.getByText('Invitations are currently unavailable.')).toBeVisible();
+    expect(ledgerRequests()).toHaveLength(1);
+    fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Profile' }));
+    await waitFor(() => expect(screen.getByTestId('provider-menu-rewards')).toBeVisible());
+    expect(ledgerRequests()).toHaveLength(1);
   });
 
   it('shares the tile calculator through a profile shortcut and returns to the profile', async () => {

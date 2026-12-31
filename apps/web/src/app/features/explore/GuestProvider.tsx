@@ -2,7 +2,9 @@ import { nativeRuntime } from '../../../runtime/environment';
 import type { PublicAnnualPlan } from '@homeservicemarketplace/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { BriefcaseBusiness, Calculator, MapPin, Send } from 'lucide-react';
-import { Link } from 'react-router';
+import { FounderOffer } from '../programs/FounderOffer';
+import { invitationTarget } from '../programs/programs';
+import { Link, useLocation } from 'react-router';
 import { api } from '../../../lib/api';
 import { useLang } from '../../i18n/LanguageContext';
 import { planName, usd } from '../annual-plans/display';
@@ -84,6 +86,7 @@ function PublicPlans() {
 export default function GuestProvider() {
   const { lang } = useLang();
   const ar = lang === 'ar';
+  const target = invitationTarget(useLocation().search);
   const benefits = [
     { icon: MapPin, label: ar ? 'استعرض الطلبات في نطاق عملك' : 'Find requests in your area' },
     { icon: Send, label: ar ? 'حدّد سعرك وأرسل عروضك' : 'Set your price and send offers' },
@@ -95,7 +98,7 @@ export default function GuestProvider() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-pv-bg text-pv-text">
-      <GuestHeader app="provider" />
+      <GuestHeader app="provider" returnTo={target} />
       <main className="flex-1">
         <ProviderContainer className="space-y-5 py-5">
           <section className="space-y-4 rounded-3xl bg-gradient-to-br from-blue-950 to-blue-700 p-6 text-white">
@@ -119,13 +122,21 @@ export default function GuestProvider() {
                 ? 'أضف صور أعمالك وحدّد تخصصاتك ومنطقة عملك. بعد مراجعة ملفك واعتماده، قدّم عرضك بالسعر والوقت المناسبين لك.'
                 : 'Build your portfolio and choose your specialties and service area. Once approved, send offers on your own terms.'}
             </p>
+            {target !== '/provider' && (
+              <p className="text-sm font-bold">
+                {ar
+                  ? 'وصلتك دعوة مهنية. يمكنك تأكيدها بعد تسجيل الدخول.'
+                  : 'You have an invitation. Confirm it after signing in.'}
+              </p>
+            )}
             <Link
-              {...authLink('provider', '/signup')}
+              {...authLink('provider', '/signup', target)}
               className="inline-flex rounded-xl bg-amber-400 px-5 py-3 font-bold text-slate-950"
             >
               {ar ? 'ابدأ ملفك المهني' : 'Start your profile'}
             </Link>
           </section>
+          {!nativeRuntime && <FounderOffer ar={ar} />}
           <ProviderPageHeader
             title={ar ? 'كيف تحصل على حجز؟' : 'How do bookings work?'}
             subtitle={
@@ -158,7 +169,7 @@ export default function GuestProvider() {
       </main>
       <ProviderStickyActions>
         <Link
-          {...authLink('provider', '/signup')}
+          {...authLink('provider', '/signup', target)}
           className="flex min-h-12 items-center justify-center rounded-pv-action bg-pv-accent px-4 text-pv-body font-bold text-white hover:bg-pv-accent-hover dark:text-pv-bg"
         >
           {ar ? 'إنشاء حساب مهني' : 'Create a professional account'}

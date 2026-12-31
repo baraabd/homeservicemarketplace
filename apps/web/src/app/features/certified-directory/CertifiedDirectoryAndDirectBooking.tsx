@@ -1,3 +1,4 @@
+import { FounderBadge } from '../programs/FounderBadge';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
@@ -84,6 +85,7 @@ function Summary({ item }: { item: Listing }) {
             />
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            {profile.standing.founder === true && <FounderBadge ar={ar} />}
             {'planName' in item && (
               <span className="rounded-md bg-amber-100 px-2 py-1 font-bold text-amber-950">
                 {item.planName}

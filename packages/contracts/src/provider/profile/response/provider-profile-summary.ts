@@ -31,6 +31,7 @@ export interface ProviderProfileSummary {
   completedJobs: number;
   verified: boolean;
   topPro: boolean;
+  founder?: boolean;
   availability: ProviderAvailability;
   // Legacy approval/display status, independent of availability and of the
   // canonical onboarding, verification, standing, and work-grant axes.

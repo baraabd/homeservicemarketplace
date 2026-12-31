@@ -31,6 +31,7 @@ model UserMailPreference {
 model User {
   adminReviewNotes AdminReviewNote[]
   adminReviewPins AdminReviewPin[]
+  programInvitation                 ProgramReferral?
   publicProfileConsents             PublicProfileConsent[]
   id                                String                         @id @default(cuid())
   email                             String?                        @unique
@@ -683,6 +684,10 @@ model Notification {
 }
 
 model ProviderProfile {
+  programRewards           ProgramReward[]
+  programAmbassador        ProgramAmbassador?
+  programCode              ProgramCode?
+  programReferrals         ProgramReferral[]
   publicProfileConsent     PublicProfileConsent?
   storeMemberships         StoreMembership[]
   directoryHandle          String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -4755,6 +4760,86 @@ model OrganicPost {
   updatedAt   DateTime @updatedAt
 
   @@unique([week, channel])
+}
+
+/// Global campaign rules. Eligibility and durations are snapshotted at award.
+model ProgramSettings {
+  id                 Int     @id @default(1)
+  version            Int     @default(1)
+  foundersEnabled    Boolean @default(false)
+  ambassadorsEnabled Boolean @default(false)
+  referralsEnabled   Boolean @default(false)
+  founderLimit       Int     @default(1000)
+  founderMonths      Int     @default(3)
+  referralDays       Int     @default(15)
+  milestoneCount     Int     @default(5)
+  milestoneDays      Int     @default(30)
+  ambassadorDays     Int     @default(7)
+  weeklyGoal         Int     @default(10)
+  planCode           String  @default("pro")
+}
+
+model ProgramCode {
+  providerProfileId String          @id
+  code              String          @unique
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+}
+
+model ProgramAmbassador {
+  id                String          @id @default(cuid())
+  providerProfileId String          @unique
+  governorate       String
+  area              String
+  status            String          @default("PENDING")
+  reason            String?
+  activatedAt       DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
+
+model ProgramReferral {
+  id                String          @id @default(cuid())
+  providerProfileId String
+  invitedUserId     String          @unique
+  status            String          @default("PENDING")
+  reason            String?
+  createdAt         DateTime        @default(now())
+  qualifiedAt       DateTime?
+  bookingId         String?         @unique
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  invitedUser       User            @relation(fields: [invitedUserId], references: [id], onDelete: Cascade)
+  rewards           ProgramReward[]
+
+  @@index([providerProfileId, status, qualifiedAt])
+  @@index([status, createdAt])
+}
+
+/// Promotional time never creates a paid invoice or a money ledger posting.
+model ProgramReward {
+  id                String           @id @default(cuid())
+  providerProfileId String
+  referralId        String?
+  awardKey          String           @unique
+  kind              String
+  status            String           @default("PENDING")
+  planCode          String
+  days              Int
+  threshold         Int?
+  startsAt          DateTime?
+  endsAt            DateTime?
+  createdAt         DateTime         @default(now())
+  grantedAt         DateTime?
+  revokedAt         DateTime?
+  reason            String?
+  providerProfile   ProviderProfile  @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  referral          ProgramReferral? @relation(fields: [referralId], references: [id], onDelete: SetNull)
+
+  @@index([providerProfileId, status, endsAt])
+  @@index([kind, createdAt])
+  @@index([status, createdAt])
 }
 
 /// Ephemeral read authorization. No excerpts, credentials or message bodies.

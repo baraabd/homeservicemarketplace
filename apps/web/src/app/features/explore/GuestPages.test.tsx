@@ -104,6 +104,7 @@ describe('visitor service discovery', () => {
 });
 
 const publicCatalog = '/v1/services/annual-plans';
+const offer = '/v1/programs/offer';
 const plan: PublicAnnualPlan = {
   code: 'pro',
   nameEn: 'Silver',
@@ -145,11 +146,41 @@ describe('professional visitor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.queryByText('$288')).toBeNull();
     tools.unmount();
-    expect(mock.history.get.map((call) => call.url)).toEqual([publicCatalog]);
+    expect(mock.history.get.map((call) => call.url).sort()).toEqual([offer, publicCatalog]);
+    expect(mock.history.get.every((call) => call.withCredentials === false)).toBe(true);
     expect(mock.history.post).toHaveLength(0);
     fireEvent.click(screen.getByRole('link', { name: 'Create a professional account' }));
     expect(screen.getByText('/signup provider /provider')).toBeVisible();
     expect(getIntendedApp()).toBe('provider');
+  });
+
+  it('displays the current offer and preserves only the validated code through signup', async () => {
+    mock.onGet(publicCatalog).reply(200, []);
+    mock.onGet(offer).reply(200, {
+      settings: { foundersEnabled: true, founderLimit: 100, founderMonths: 3, planCode: 'pro' },
+      founderCount: 7,
+    });
+    visit('/explore/pro?ref=a123456789bd&returnTo=https://example.com', 'ar');
+    expect(await screen.findByText('متبقي 93 من 100')).toBeVisible();
+    expect(screen.getByText('مهني مؤسس')).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'ابدأ ملفك المهني' }));
+    expect(
+      screen.getByText('/signup provider /provider/invitation?ref=A123456789BD'),
+    ).toBeVisible();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('keeps the invitation through sign-in and hides a full founder offer', async () => {
+    mock.onGet(publicCatalog).reply(200, [plan]);
+    mock.onGet(offer).reply(200, {
+      settings: { foundersEnabled: true, founderLimit: 100, founderMonths: 3, planCode: 'pro' },
+      founderCount: 100,
+    });
+    visit('/explore/pro?ref=ABCD12345678');
+    await screen.findByText('Silver');
+    expect(screen.queryByText('Founding professional')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Log In' }));
+    expect(screen.getByText('/login provider /provider/invitation?ref=ABCD12345678')).toBeVisible();
   });
 
   it('keeps tools and login available and retries when the public plan list fails', async () => {

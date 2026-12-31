@@ -1,3 +1,4 @@
+import { invitationTarget } from '../programs/programs';
 import { trackGuestStep } from '../../../lib/seeker/guest-funnel';
 import { lazy, useContext, useEffect, useRef, useState } from 'react';
 import { RequestEntryContext } from '../landing/request-entry';
@@ -37,7 +38,7 @@ export default function ExploreLayout() {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const pro = pathname === '/explore/pro';
-  const home = pro ? '/provider' : pathname.replace(/^\/explore/, '/home') + search;
+  const home = pro ? invitationTarget(search) : pathname.replace(/^\/explore/, '/home') + search;
   const draft = useGuestDraft(!pro);
   const { seed } = draft;
   const [active, setActive] = useState<GuestDraft | null>(null);
