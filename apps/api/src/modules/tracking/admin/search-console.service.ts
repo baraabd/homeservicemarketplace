@@ -3,7 +3,14 @@ import type { SearchConsoleReport, SearchConsoleRow } from '@homeservicemarketpl
 import { z } from 'zod';
 import { AppConfigService } from '../../../config/app-config.service';
 import { connectSearchConsole, SearchConsoleError } from './search-console.client';
-import { metrics, searchInsights, success, totals, traffic } from './search-console.insights';
+import {
+  brandFilter,
+  metrics,
+  searchInsights,
+  success,
+  totals,
+  traffic,
+} from './search-console.insights';
 import { cleanTrackingText } from './tracking-admin.privacy';
 import { DAY_MS } from './tracking-admin.validation';
 
@@ -20,15 +27,7 @@ type Dimension = 'query' | 'page' | 'country';
 
 // Use a separate filtered request, so long-tail brand searches can still be
 // found even if none appear among the ten most-clicked queries overall.
-const brand = {
-  dimensionFilterGroups: [
-    {
-      filters: [
-        { dimension: 'query', operator: 'includingRegex', expression: '(?i)(ب[أإا]مرك|bamrak)' },
-      ],
-    },
-  ],
-};
+const brand = { dimensionFilterGroups: [{ filters: [brandFilter] }] };
 
 function dateRange() {
   // Google uses inclusive Pacific dates. Subtract calendar days after mapping
@@ -106,10 +105,16 @@ export class SearchConsoleService {
       };
       // Property totals are queried independently. Grouped rows can be omitted
       // by Google and page-level impressions use different aggregation rules.
-      const [overall, queries, brandQueries, pages, countries, ai] = await Promise.all([
+      const [overall, queries, branded, pages, countries, ai] = await Promise.all([
         query({ ...request, rowLimit: 1 }).then((data) => totals.parse(data).rows?.[0] ?? null),
         top('query'),
-        top('query', brand),
+        top('query', brand).then(
+          (rows) => ({ rows, issue: undefined }),
+          (error: unknown) => ({
+            rows: [],
+            issue: error instanceof SearchConsoleError ? error.status : ('unavailable' as const),
+          }),
+        ),
         top('page'),
         top('country'),
         query({ ...request, scope: 'generativeAi', rowLimit: 1 })
@@ -117,7 +122,7 @@ export class SearchConsoleService {
           .catch(() => undefined),
       ]);
       // Avoid additional requests if the primary report failed (e.g. quota).
-      const insights = await searchInsights(client, range, overall);
+      const insights = await searchInsights(client, range, overall, branded.issue);
       return {
         status: 'ready',
         insights,
@@ -127,7 +132,8 @@ export class SearchConsoleService {
         totals: overall,
         aiTotals: ai,
         queries,
-        brandQueries,
+        brandQueries: branded.rows,
+        brandQueriesIssue: branded.issue,
         pages,
         countries,
       };

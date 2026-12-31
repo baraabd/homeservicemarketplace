@@ -61,6 +61,18 @@ describe('BAmrak static search documents', () => {
       expect(JSON.parse(searchHead(page, true, SITE).json).areaServed.name).toBe(page.city);
     }
   });
+  it('identifies the Syrian brand and matches the home search snippet to its share preview', () => {
+    const home = new DOMParser().parseFromString(files['index.html'], 'text/html');
+    const snippet = home.querySelector('meta[name=description]')?.getAttribute('content');
+    expect(home.title).toMatch(/بأمرك BAmrak.*خدمات منزلية.*سوريا/u);
+    expect(snippet).toMatch(/دمشق.*حلب.*قارن/u);
+    expect(home.querySelector('meta[property="og:description"]')?.getAttribute('content')).toBe(
+      snippet,
+    );
+    expect(home.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(
+      home.title,
+    );
+  });
   it('escapes metadata and rejects stale templates', () => {
     const page = {
       ...pages[0],

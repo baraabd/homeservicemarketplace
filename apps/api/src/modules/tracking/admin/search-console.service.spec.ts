@@ -60,7 +60,7 @@ describe('Search Console admin report', () => {
     const [report, concurrent] = await Promise.all([instance.report(), instance.report()]);
     expect(concurrent).toEqual(report);
     expect(await instance.report()).toEqual(report);
-    expect(mock).toHaveBeenCalledTimes(14);
+    expect(mock).toHaveBeenCalledTimes(16);
 
     const [[url, options], ...calls] = mock.mock.calls;
     expect(url).toBe('https://oauth2.googleapis.com/token');
@@ -103,6 +103,24 @@ describe('Search Console admin report', () => {
       operator: 'includingRegex',
       expression: expect.stringContaining('bamrak'),
     });
+    // RE2's case flag is supplied through JavaScript flags for this fixture.
+    const brandExpression = queries[2].dimensionFilterGroups[0].filters[0].expression;
+    expect(brandExpression.startsWith('(?i)')).toBe(true);
+    const brandPattern = new RegExp(brandExpression.slice(4), 'iu');
+    for (const term of [
+      'منصة بأمرك',
+      'بَأَمْرِكَ',
+      'بـامرك',
+      'بإمرك',
+      'BAmrak.com',
+      'Baamrak',
+      'B Amrak Syria',
+    ]) {
+      expect(brandPattern.test(term)).toBe(true);
+    }
+    for (const term of ['biamrak.com', 'xBamrak', 'BamrakNews', 'بأمركم', 'كهربائي حلب']) {
+      expect(brandPattern.test(term)).toBe(false);
+    }
     expect(queries[3].dimensions).toEqual(['page']);
     expect(queries[4].dimensions).toEqual(['country']);
     expect(queries[5]).toMatchObject({ scope: 'generativeAi', rowLimit: 1 });
@@ -121,7 +139,7 @@ describe('Search Console admin report', () => {
     );
     jest.advanceTimersByTime(30 * 60_000);
     expect(await instance.report()).toEqual({ status: 'unavailable' });
-    expect(mock).toHaveBeenCalledTimes(15);
+    expect(mock).toHaveBeenCalledTimes(17);
   });
 
   it('preserves empty reports and omits unavailable AI data without fabricating traffic', async () => {
@@ -256,6 +274,7 @@ describe('Search Console comparison and coverage', () => {
       previousEnd: '2026-02-06',
       site: { current: metric, previous },
       syriaMobile: { current: metric, previous },
+      syriaBrand: { current: metric, previous },
       failures: {},
       sitemap: {
         state: 'processed',
@@ -282,6 +301,8 @@ describe('Search Console comparison and coverage', () => {
       '2026-02-06',
       '2026-03-06',
       '2026-02-06',
+      '2026-03-06',
+      '2026-02-06',
     ]);
     const country = { dimension: 'country', operator: 'equals', expression: 'syr' };
     for (const request of queries.slice(7, 9))
@@ -293,7 +314,7 @@ describe('Search Console comparison and coverage', () => {
           { filters: [country, { dimension: 'device', operator: 'equals', expression: 'MOBILE' }] },
         ],
       });
-    for (const request of queries.slice(9))
+    for (const request of queries.slice(9, 11))
       expect(request).toMatchObject({
         dataState: 'final',
         type: 'web',
@@ -312,6 +333,26 @@ describe('Search Console comparison and coverage', () => {
           },
         ],
       });
+    for (const request of queries.slice(11)) {
+      expect(request).toMatchObject({
+        dataState: 'final',
+        type: 'web',
+        rowLimit: 1,
+        dimensionFilterGroups: [
+          {
+            filters: [
+              country,
+              {
+                dimension: 'query',
+                operator: 'includingRegex',
+                expression: expect.stringContaining('bamrak'),
+              },
+            ],
+          },
+        ],
+      });
+      expect(request).not.toHaveProperty('dimensions');
+    }
     expect(JSON.stringify(report)).not.toMatch(/unrelated|private|999999|oauth-test-token/);
   });
 
@@ -340,8 +381,46 @@ describe('Search Console comparison and coverage', () => {
         failures: { syriaQueries: 'rate_limited', home: 'access_denied' },
       },
     });
-    expect(mock).toHaveBeenCalledTimes(14);
+    expect(mock).toHaveBeenCalledTimes(16);
     expect(JSON.stringify(report)).not.toMatch(/sensitive|NEUTRAL|oauth-test-token/);
+  });
+
+  it('keeps global data available when the brand query filter fails without repeating the failed filter', async () => {
+    const mock = jest.mocked(fetch).mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (body.rowLimit === 10 && body.dimensionFilterGroups)
+        return Response.json({ error: 'sensitive' }, { status: 429 });
+      return Response.json(body.dimensions ? {} : { rows: [metric] });
+    });
+    const report = await service().report();
+    expect(report).toMatchObject({
+      status: 'ready',
+      totals: metric,
+      brandQueries: [],
+      brandQueriesIssue: 'rate_limited',
+      insights: { failures: { syriaBrand: 'rate_limited' } },
+    });
+    if (report.status !== 'ready') throw new Error('Missing report');
+    expect(report.insights?.syriaBrand).toBeUndefined();
+    expect(mock).toHaveBeenCalledTimes(14);
+    expect(JSON.stringify(report)).not.toContain('sensitive');
+  });
+
+  it('does not replace missing brand positions with mobile or site totals', async () => {
+    jest.mocked(fetch).mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}'));
+      if (
+        body.rowLimit === 1 &&
+        body.dimensionFilterGroups?.[0]?.filters?.[1]?.dimension === 'query'
+      )
+        return Response.json(body.startDate === '2026-01-10' ? { rows: [metric] } : {});
+      return Response.json(body.dimensions ? {} : { rows: [metric] });
+    });
+    expect(await service().report()).toMatchObject({
+      status: 'ready',
+      totals: metric,
+      insights: { syriaBrand: { current: null, previous: metric } },
+    });
   });
 
   it('rejects sitemap data for another domain and invalid inspection timestamps', async () => {

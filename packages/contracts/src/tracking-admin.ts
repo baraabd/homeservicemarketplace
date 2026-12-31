@@ -192,6 +192,8 @@ export interface SearchConsoleInsights {
   previousEnd: string;
   site?: SearchComparison;
   syriaMobile?: SearchComparison;
+  /** All devices in Syria, filtered by brand spelling before aggregation. */
+  syriaBrand?: SearchComparison;
   syriaQueries?: Array<SearchComparison & { query: string }>;
   homeUrl: string;
   sitemap?: {
@@ -206,7 +208,10 @@ export interface SearchConsoleInsights {
     canonicalMatches?: boolean;
   };
   failures: Partial<
-    Record<'site' | 'syriaMobile' | 'syriaQueries' | 'sitemap' | 'home', SearchConsoleIssue>
+    Record<
+      'site' | 'syriaMobile' | 'syriaBrand' | 'syriaQueries' | 'sitemap' | 'home',
+      SearchConsoleIssue
+    >
   >;
 }
 
@@ -226,6 +231,8 @@ export type SearchConsoleReport =
       aiTotals?: Omit<SearchConsoleMetrics, 'position'> | null;
       queries: SearchConsoleRow[];
       brandQueries: SearchConsoleRow[];
+      /** Distinguish an unavailable brand filter from a successful empty table. */
+      brandQueriesIssue?: SearchConsoleIssue;
       pages: SearchConsoleRow[];
       countries: SearchConsoleRow[];
     };

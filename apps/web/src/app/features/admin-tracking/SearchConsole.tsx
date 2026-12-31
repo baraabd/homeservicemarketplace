@@ -5,7 +5,7 @@ import { useLang } from '../../i18n/LanguageContext';
 import { DataTable, Result } from './elements';
 import { useReport } from './tracking-api';
 import { useReportText } from './tracking-copy';
-import { useSearchMetrics } from './search-metrics';
+import { useSearchMetrics, displayMetric } from './search-metrics';
 import { Comparison, SearchInsights } from './SearchInsights';
 import './search-console.css';
 
@@ -213,6 +213,12 @@ function Performance({ report }: { report: Ready }) {
       )}
       {totals ? (
         <>
+          <p className="ar-muted">
+            {t(
+              'Site totals cover all countries and devices. Average position reflects the highest result for your site on each impression. A lower number is better.',
+              'تشمل إجماليات الموقع جميع البلدان والأجهزة. يمثّل متوسط الترتيب أعلى نتيجة لموقعك في كل ظهور، والرقم الأصغر أفضل.',
+            )}
+          </p>
           <dl className="tr-kpis">
             {metrics.map(({ key, name, icon: Icon, format }) => (
               <div className="tr-card seo-total" key={key}>
@@ -221,7 +227,7 @@ function Performance({ report }: { report: Ready }) {
                   {name}
                 </dt>
                 <dd>
-                  <bdi>{format(totals[key])}</bdi>
+                  <bdi>{displayMetric(totals, key, format)}</bdi>
                   {report.insights?.site && (
                     <Comparison pair={report.insights.site} metric={key} format={format} />
                   )}
@@ -254,8 +260,8 @@ function Performance({ report }: { report: Ready }) {
                 </dl>
                 <p className="ar-muted">
                   {t(
-                    'These results are included in the web totals above.',
-                    'تشمل الأرقام الإجمالية أعلاه نتائج الذكاء الاصطناعي.',
+                    'Included in web totals. Google provides no separate average position or query list for these AI results.',
+                    'تدخل هذه الأرقام ضمن إجمالي الويب. لا تعرض Google متوسط ترتيب أو قائمة عبارات منفصلة لهذه النتائج.',
                   )}
                 </p>
               </>
@@ -305,6 +311,12 @@ function Breakdown({ report }: { report: Ready }) {
   return (
     <section className="tr-stack tr-card">
       <h3 className="ar-heading">{t('Top results by clicks', 'أبرز النتائج حسب النقرات')}</h3>
+      <p className="ar-muted">
+        {t(
+          'All countries and devices, up to 10 rows per tab.',
+          'جميع البلدان والأجهزة، حتى ١٠ نتائج لكل تبويب.',
+        )}
+      </p>
       {opportunity && (
         <p className="ar-banner">
           <span>
@@ -329,7 +341,14 @@ function Breakdown({ report }: { report: Ready }) {
         </Tabs.List>
         {groups.map(([key, title]) => (
           <Tabs.Content key={key} value={key}>
-            {report[key].length ? (
+            {key === 'brandQueries' && report.brandQueriesIssue ? (
+              <p role="status">
+                {t(
+                  'Brand queries are temporarily unavailable. Other reports remain available.',
+                  'تعذّر تحميل عبارات البحث عن بأمرك مؤقتًا. بقية التقارير متاحة.',
+                )}
+              </p>
+            ) : report[key].length ? (
               <SearchTable title={title} rows={report[key]} country={key === 'countries'} />
             ) : (
               <p role="status">
@@ -369,7 +388,7 @@ function SearchTable({
           </td>
           {metrics.map(({ key, format }) => (
             <td key={key}>
-              <bdi>{format(row[key])}</bdi>
+              <bdi>{displayMetric(row, key, format)}</bdi>
             </td>
           ))}
         </tr>
