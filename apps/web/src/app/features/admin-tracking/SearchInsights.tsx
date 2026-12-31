@@ -4,7 +4,7 @@ import type {
   SearchConsoleMetrics,
 } from '@homeservicemarketplace/contracts';
 import { AlertTriangle, CheckCircle, Minus, TrendingDown, TrendingUp } from 'lucide-react';
-import { useSearchMetrics } from './search-metrics';
+import { useSearchMetrics, hasPosition, displayMetric } from './search-metrics';
 import { useReportText } from './tracking-copy';
 import { DataTable } from './elements';
 
@@ -21,6 +21,16 @@ export function Comparison({
 }) {
   const { t, n } = useReportText();
   const { current, previous } = pair;
+  if (
+    metric === 'position' &&
+    (!current || !previous || !hasPosition(current) || !hasPosition(previous))
+  ) {
+    return (
+      <span className="seo-change ar-muted">
+        {t('No comparison available', 'لا توجد مقارنة متاحة')}
+      </span>
+    );
+  }
   if (!previous || !current) {
     return (
       <span className="seo-change ar-muted">
@@ -67,6 +77,7 @@ function useTrafficAlerts(data: SearchConsoleInsights) {
   const scopes = [
     [t('Overall', 'الموقع'), data.site],
     [t('Mobile in Syria', 'الهواتف في سوريا'), data.syriaMobile],
+    [t('Brand searches in Syria', 'البحث عن بأمرك في سوريا'), data.syriaBrand],
   ] as const;
   for (const [label, pair] of scopes) {
     if (!pair?.previous || !pair.current) continue;
@@ -185,6 +196,7 @@ function PartialFailures({ data }: { data: SearchConsoleInsights }) {
   const names = {
     site: t('Site comparison', 'مقارنة الموقع'),
     syriaMobile: t('Mobile in Syria', 'الهواتف في سوريا'),
+    syriaBrand: t('Brand searches in Syria', 'البحث عن بأمرك في سوريا'),
     syriaQueries: t('Tracked queries', 'العبارات المتابَعة'),
     sitemap: t('Sitemap', 'خريطة الموقع'),
     home: t('Home page inspection', 'فحص الصفحة الرئيسية'),
@@ -214,7 +226,7 @@ function PartialFailures({ data }: { data: SearchConsoleInsights }) {
 
 function Watchlist({ rows }: { rows: NonNullable<SearchConsoleInsights['syriaQueries']> }) {
   const { t, n } = useReportText();
-  const rank = (v: SearchConsoleMetrics | null) => (v && v.impressions > 0 ? n(v.position) : '—');
+  const rank = (v: SearchConsoleMetrics | null) => (v ? displayMetric(v, 'position', n) : '—');
   const title = t('Tracked queries in Syria', 'عبارات البحث المتابَعة في سوريا');
   return (
     <details className="tr-card seo-guide">
@@ -231,8 +243,8 @@ function Watchlist({ rows }: { rows: NonNullable<SearchConsoleInsights['syriaQue
         title={title}
         columns={[
           t('Query', 'العبارة'),
-          t('Previous position', 'الترتيب السابق'),
-          t('Current position', 'الترتيب الحالي'),
+          t('Previous avg. position', 'متوسط الترتيب السابق'),
+          t('Current avg. position', 'متوسط الترتيب الحالي'),
           t('Impressions', 'مرات الظهور'),
           t('Clicks', 'النقرات'),
         ]}
@@ -253,22 +265,57 @@ function Watchlist({ rows }: { rows: NonNullable<SearchConsoleInsights['syriaQue
   );
 }
 
+function SearchSegment({
+  title,
+  pair,
+  empty,
+  note,
+}: {
+  title: string;
+  pair: SearchComparison;
+  empty: string;
+  note?: string;
+}) {
+  const metrics = useSearchMetrics();
+  const { current } = pair;
+  return (
+    <section className="tr-card tr-stack" aria-label={title}>
+      <h3 className="ar-heading">{title}</h3>
+      {note && <p className="ar-muted">{note}</p>}
+      {current ? (
+        <dl className="seo-ai">
+          {metrics.map(({ key, name, format }) => (
+            <div key={key}>
+              <dt className="ar-muted">{name}</dt>
+              <dd>
+                <bdi>{displayMetric(current, key, format)}</bdi>
+                <Comparison pair={pair} metric={key} format={format} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="ar-muted">{empty}</p>
+      )}
+    </section>
+  );
+}
+
 export function SearchInsights({ data }: { data: SearchConsoleInsights }) {
   const { t } = useReportText();
-  const metrics = useSearchMetrics();
   const alerts = useTrafficAlerts(data);
   const declines = data.syriaQueries
     ?.filter(
       ({ previous, current }) =>
         previous &&
         current &&
+        hasPosition(previous) &&
+        hasPosition(current) &&
         previous.impressions >= 50 &&
         current.impressions >= 50 &&
         current.position - previous.position >= 3,
     )
     .map((row) => row.query);
-  const mobile = data.syriaMobile;
-  const currentMobile = mobile?.current;
   return (
     <>
       <PartialFailures data={data} />
@@ -290,30 +337,29 @@ export function SearchInsights({ data }: { data: SearchConsoleInsights }) {
         </section>
       )}
       {(data.sitemap || data.home) && <SearchHealth data={data} />}
-      {mobile && (
-        <section className="tr-card tr-stack">
-          <h3 className="ar-heading">{t('Mobile in Syria', 'البحث من هواتف داخل سوريا')}</h3>
-          {currentMobile ? (
-            <dl className="seo-ai">
-              {metrics.map(({ key, name: label, format }) => (
-                <div key={key}>
-                  <dt className="ar-muted">{label}</dt>
-                  <dd>
-                    <bdi>{format(currentMobile[key])}</bdi>
-                    <Comparison pair={mobile} metric={key} format={format} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p className="ar-muted">
-              {t(
-                'No mobile data reported for Syria.',
-                'لا تتوفر بيانات للهواتف في سوريا خلال هذه الفترة.',
-              )}
-            </p>
+      {data.syriaBrand && (
+        <SearchSegment
+          title={t('Brand searches in Syria', 'البحث عن بأمرك في سوريا')}
+          pair={data.syriaBrand}
+          note={t(
+            'Includes Arabic and Latin spellings across all devices. Some searches may refer to a different business with a similar name.',
+            'تشمل النتائج صيغ اسم بأمرك بالعربية والإنجليزية على جميع الأجهزة. قد يقصد بعض الباحثين جهة أخرى تحمل اسمًا مشابهًا.',
           )}
-        </section>
+          empty={t(
+            'Google disclosed no matching queries for this period.',
+            'لم تعرض Google بيانات لعبارات مطابقة في هذه الفترة.',
+          )}
+        />
+      )}
+      {data.syriaMobile && (
+        <SearchSegment
+          title={t('Mobile in Syria', 'البحث من هواتف داخل سوريا')}
+          pair={data.syriaMobile}
+          empty={t(
+            'No mobile data reported for Syria.',
+            'لا تتوفر بيانات للهواتف في سوريا خلال هذه الفترة.',
+          )}
+        />
       )}
       {data.syriaQueries && <Watchlist rows={data.syriaQueries} />}
     </>

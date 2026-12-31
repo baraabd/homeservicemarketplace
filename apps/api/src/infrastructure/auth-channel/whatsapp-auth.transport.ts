@@ -1,3 +1,5 @@
+import type { WhatsAppOtpContext } from './whatsapp-otp';
+
 const PROVIDERS = ['greenapi', 'meta'] as const;
 const OPERATIONS = [
   'configuration',
@@ -106,6 +108,7 @@ export interface WhatsAppAuthTransport {
     destination: string,
     code: string,
     signal: AbortSignal,
+    context?: WhatsAppOtpContext,
   ): Promise<WhatsAppProviderAcceptance>;
 }
 

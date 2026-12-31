@@ -52,16 +52,20 @@ function listing(handle: string, name: string, categoryId: string) {
   };
 }
 
-function show() {
+function show({ cityOnly = false, lang = 'ar' }: { cityOnly?: boolean; lang?: 'ar' | 'en' } = {}) {
   const channel = createRequestEntryChannel();
   const prepare = vi.spyOn(channel, 'prepare');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <LanguageProvider fallback="ar">
+    <LanguageProvider fallback={lang}>
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <RequestEntryContext.Provider value={channel}>
-            <LocalService city="حلب" catalogCity="Aleppo" category="ac-repair" />
+            <LocalService
+              city={lang === 'ar' ? 'حلب' : 'Aleppo'}
+              catalogCity="Aleppo"
+              category={cityOnly ? undefined : 'ac-repair'}
+            />
           </RequestEntryContext.Provider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -77,6 +81,45 @@ describe('Local service requests', () => {
     mock = new MockAdapter(api);
   });
   afterEach(() => mock.restore());
+
+  it('starts a city request only for a selected live specialty and narrows the preview', async () => {
+    mock.onGet('/v1/services').reply(200, {
+      items: [service, { ...service, id: 'other', isLeaf: false, labelAr: 'فئة رئيسية' }],
+    });
+    mock.onGet('/v1/directory').reply(200, {
+      items: [listing('one', 'جمال', 'ac'), listing('two', 'سامي', 'cleaning')],
+      nextCursor: null,
+    });
+    const prepare = show({ cityOnly: true });
+    const picker = await screen.findByRole('combobox', { name: 'ما الخدمة التي تحتاجها في حلب؟' });
+    expect(screen.queryByRole('option', { name: 'فئة رئيسية' })).toBeNull();
+    expect(await screen.findByRole('link', { name: /سامي/ })).toBeVisible();
+    const request = screen.getByRole('button', { name: 'اطلب الخدمة' });
+    expect(request).toBeDisabled();
+    fireEvent.change(picker, { target: { value: 'ac' } });
+    expect(screen.queryByRole('link', { name: /سامي/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /جمال/ })).toBeVisible();
+    expect(request).toBeEnabled();
+    fireEvent.click(request);
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'تكييف', categoryId: 'ac', notes: '' }),
+    );
+  });
+
+  it('retains the city directory if the catalog fails and never launches a stale category', async () => {
+    mock.onGet('/v1/services').reply(503);
+    mock
+      .onGet('/v1/directory')
+      .reply(200, { items: [listing('two', 'Sam', 'cleaning')], nextCursor: null });
+    const prepare = show({ cityOnly: true, lang: 'en' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load service.');
+    expect(await screen.findByRole('link', { name: /Sam/ })).toHaveAttribute(
+      'href',
+      '/explore/directory/two?city=Aleppo',
+    );
+    expect(screen.queryByRole('button', { name: 'Request service' })).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+  });
 
   it('uses the work-area catalog name, shows only matching public specialties and starts the guest wizard', async () => {
     mock.onGet('/v1/services').reply(200, { items: [service] });

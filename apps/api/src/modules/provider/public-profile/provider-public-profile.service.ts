@@ -6,7 +6,7 @@ import type {
 
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
-import { founderBadge } from './founder-badge';
+import { founderBadge } from '../../../infrastructure/persistence/provider/founder-badge';
 import { buildPublicProfile } from './public-profile-projection';
 
 // Sprint 9B.22 — serving the public projection to the provider who owns it.

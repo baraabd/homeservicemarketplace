@@ -36,6 +36,15 @@ describe('technical incident privacy and deferral policy', () => {
     ['/v1/admin/tracking/leads/private-account', '/v1/admin/tracking/leads/:id'],
     ['/r/provider/private-campaign', '/r/provider/:id'],
     ['/v1/guest-funnel', '/v1/guest-funnel'],
+    ['/v1/programs/offer', '/v1/programs/offer'],
+    ['/v1/me/programs/claim', '/v1/me/programs/claim'],
+    ['/v1/me/programs/ambassador', '/v1/me/programs/ambassador'],
+    ['/v1/admin/programs/settings', '/v1/admin/programs/settings'],
+    ['/v1/admin/programs/reconcile', '/v1/admin/programs/reconcile'],
+    ['/v1/admin/programs/ambassadors/private-id', '/v1/admin/programs/ambassadors/:id'],
+    ['/v1/admin/programs/referrals/private-id', '/v1/admin/programs/referrals/:id'],
+    ['/v1/admin/programs/rewards/private-id', '/v1/admin/programs/rewards/:id'],
+    ['/provider/profile/rewards', '/provider/profile/rewards'],
     ['/v1/me/account', '/v1/me/account'],
     ['/v1/me/push', '/v1/me/push'],
     ['/v1/auth/mobile/logout', '/v1/auth/mobile/logout'],
@@ -82,6 +91,11 @@ describe('technical incident privacy and deferral policy', () => {
   ])('keeps static operations and redacts identifiers in %s', (route, expected) => {
     expect(sanitizeIncidentRoute(route + '?query=private#hidden')).toBe(expected);
     expect(sanitizeIncidentRoute(expected)).toBe(expected);
+  });
+  it('strips the invite code from a professional invitation', () => {
+    expect(sanitizeIncidentRoute('/provider/invitation?ref=ABCD123456FE')).toBe(
+      '/provider/invitation',
+    );
   });
   it.each([
     'chrome-extension://id/classifier.js',

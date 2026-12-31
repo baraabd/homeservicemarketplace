@@ -350,6 +350,20 @@ describe('ProviderService', () => {
 
   // ─── get ─────────────────────────────────────────────────────────────────
   describe('get', () => {
+    it('sends the founder badge without exposing grant records', async () => {
+      const m = makeMocks();
+      const profile = makeProviderWithCategories({ status: 'ACTIVE' });
+      m.providers.findByUserIdWithCategories.mockResolvedValue({
+        ...profile,
+        programRewards: [{ kind: 'FOUNDER' }],
+      });
+      const response = await makeService(m).get('user-1');
+      expect(response.profile.founder).toBe(true);
+      expect(response.profile).not.toHaveProperty('programRewards');
+      m.providers.findByUserIdWithCategories.mockResolvedValue({ ...profile, programRewards: [] });
+      expect((await makeService(m).get('user-1')).profile).not.toHaveProperty('founder');
+    });
+
     it('sends enrollment to the skills editor independently of the operating country', async () => {
       const m = makeMocks();
       m.providers.findByUserIdWithCategories.mockResolvedValue(

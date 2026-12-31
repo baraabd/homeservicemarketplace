@@ -2,7 +2,7 @@ import { annualLedgerMode } from '../../src/modules/annual-plans/annual-payment-
 import { resolveAnnualPlan } from '../../src/modules/annual-plans/annual-plan-resolver';
 import { deferOverlappingRewards } from '../../src/modules/programs/paid-overlap';
 import { rewardTerm } from '../../src/modules/programs/reward-term';
-import { founderBadge } from '../../src/modules/provider/public-profile/founder-badge';
+import { founderBadge } from '../../src/infrastructure/persistence/provider/founder-badge';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
 const gated = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;

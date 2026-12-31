@@ -1,6 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
 import { FounderBadge } from '../../../features/programs/FounderBadge';
-import { myPrograms } from '../../../features/programs/programs';
 import { nativeRuntime } from '../../../../runtime/environment';
 import { AppLinks } from '../../AppLinks';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
@@ -49,11 +47,6 @@ import {
 } from 'lucide-react';
 
 const Rewards = lazy(() => import('../../../features/programs/Rewards'));
-
-function ProfileFounder({ userId, ar }: { userId: string; ar: boolean }) {
-  const programs = useQuery(myPrograms(userId));
-  return programs.isSuccess && programs.data.founder ? <FounderBadge ar={ar} /> : null;
-}
 
 const TileCalculator = lazy(() => import('../../../features/provider-tools/TileCalculator'));
 
@@ -385,8 +378,8 @@ export function ProviderProfileScreen() {
               <bdi>{profession || (profile.topPro ? L.level : L.levelStandard)}</bdi>
             </p>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-pv-help leading-pv-help">
-              {profile.status === 'ACTIVE' && auth.user && (
-                <ProfileFounder ar={lang === 'ar'} userId={auth.user.id} />
+              {profile.status === 'ACTIVE' && profile.founder && (
+                <FounderBadge ar={lang === 'ar'} />
               )}
               {profile.topPro && profession && (
                 <span className="inline-flex items-center gap-1">
