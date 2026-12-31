@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "experiment": "primary-admin-audited-dependencies-350",
+  "experiment": "bamrak-private-release-349-security",
   "priorBaseline": "94b2d28f6138ec950383708977e9203a969335f3",
   "originalPrBase": "394cb5983da3cfc69c791a1ed2215149450c1884",
   "dependencySha256": {
     "apps/api/package.json": "ec1be14b8c414a20b27703b74b29c0b1a60e84f255427de6edeb3a24f8790461",
     "apps/web/package.json": "2b1f33f6b425bcedf1d64562f26172fad265ad6ea930aa0c16f396feec20ca60",
-    "package.json": "ba43e731a7519701959761c908cc046cb3caff8dc5e83f934bf30570815d7abf",
+    "package.json": "6c07a2dbfd4d963b91830ba98e40ac1b775cb3468ca735547c043798fe812d14",
     "packages/database/package.json": "08f2855f1a019dfdd54e1f2a88fb8c0308c8ff68967d07e9124e392285281e69",
-    "pnpm-lock.yaml": "8203ea5e241498a8a94a9f1ce7717897151524412afcfe59c8178f3a0e47a266",
+    "pnpm-lock.yaml": "ac972548612afff1f15853898e29314f7e72cac566e3ce1d1b00ff07d3f89af3",
     "vendor/deepmerge/index.cjs": "8b51276b1720fd68734add9e48cf000d36c15de1775d116fbc03c8bc2110dcf3",
     "vendor/deepmerge/index.d.ts": "d9fe3cb82c11b576a7ea5886ae5de649c8242b20d0a1418fb8203b42453ffd41",
     "vendor/deepmerge/license.txt": "6cfc4687cb2f2d86f4a77e6b526290d3878e5e512f3fec2f4cb36a9cb36f798b",
@@ -33,12 +33,12 @@
   },
   "baseline": {
     "parent": "94b2d28f6138ec950383708977e9203a969335f3",
-    "tree": "5ac0b3d693c4e7006416096addcd31d7c9e726d2",
-    "commit": "582a27743393d9751bcbb1f8bba9240de2988818"
+    "tree": "904c02dfe02561c69eeb3c4253950ccc75efc7f2",
+    "commit": "b3c803e443d92e42e13b4a77f4e9d8647b69655f"
   },
   "repair": {
     "parent": "394cb5983da3cfc69c791a1ed2215149450c1884",
-    "tree": "48ba23e9c2ad13d2b15eaa9b638adb0802190047",
-    "commit": "f6511d830f8201d8381949dd4a755756f084be73"
+    "tree": "9f85e3f3cf14f7809a781abff6342c35ce0fe483",
+    "commit": "6426852049bd9e34d6620fdbd000bec115d67253"
   }
 }
