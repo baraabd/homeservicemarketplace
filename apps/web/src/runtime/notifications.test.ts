@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { invalidateAuthRequests } from '../lib/auth-session-boundary';
 import {
   disablePush,
   enablePush,
   pushChannel,
   PushPermissionDenied,
   pushStatus,
+  upgradeCustomerPush,
 } from './notifications';
 
 const mock = vi.hoisted(() => ({
@@ -15,6 +17,7 @@ const mock = vi.hoisted(() => ({
   remove: vi.fn(),
   registered: new Map<string, (token: { value: string }) => void>(),
   requestPermissions: vi.fn(),
+  checkPermissions: vi.fn(),
   unregister: vi.fn(),
 }));
 
@@ -27,6 +30,7 @@ vi.mock('../lib/api', () => ({ api: mock }));
 vi.mock('@capacitor/push-notifications', () => ({
   PushNotifications: {
     requestPermissions: mock.requestPermissions,
+    checkPermissions: mock.checkPermissions,
     unregister: mock.unregister,
     addListener: async (name: string, fn: (token: { value: string }) => void) => {
       mock.registered.set(name, fn);
@@ -95,27 +99,63 @@ describe('device alerts', () => {
     expect(unsubscribe).toHaveBeenCalled();
   });
   it.each([
-    ['mobile-ios', 'apns'],
-    ['mobile-android', 'fcm'],
-  ])('routes %s tokens and removes registration listeners', async (environment, channel) => {
-    mock.environment = environment;
-    vi.stubEnv('VITE_APP_SURFACE', 'provider');
-    vi.stubEnv('VITE_NATIVE_FCM', 'true');
-    mock.requestPermissions.mockResolvedValue({ receive: 'granted' });
-    expect(pushChannel()).toBe(channel);
-    await enablePush(status, 'en', signal);
-    expect(mock.post).toHaveBeenCalledWith(
-      '/v1/me/push',
-      { channel, language: 'en', surface: 'provider', address: 'new-device-token' },
+    ['mobile-ios', 'apns', 'provider', 'provider'],
+    ['mobile-android', 'fcm', 'seeker', 'seeker'],
+    ['mobile-ios', 'apns', 'unified', 'both'],
+    ['mobile-android', 'fcm', 'unified', 'both'],
+  ])(
+    'routes %s tokens in %s, %s and removes registration listeners',
+    async (environment, channel, build, surface) => {
+      mock.environment = environment;
+      vi.stubEnv('VITE_APP_SURFACE', build);
+      vi.stubEnv('VITE_NATIVE_FCM', 'true');
+      mock.requestPermissions.mockResolvedValue({ receive: 'granted' });
+      expect(pushChannel()).toBe(channel);
+      await enablePush(status, 'en', signal);
+      expect(mock.post).toHaveBeenCalledWith(
+        '/v1/me/push',
+        { channel, language: 'en', surface, address: 'new-device-token' },
+        { signal },
+      );
+      expect(mock.remove).toHaveBeenCalledTimes(2);
+      await disablePush(signal);
+      expect(mock.unregister).toHaveBeenCalledTimes(1);
+    },
+  );
+  it('only upgrades existing opt-ins with granted OS permission and never prompts on launch', async () => {
+    mock.environment = 'mobile-ios';
+    vi.stubEnv('VITE_APP_SURFACE', 'unified');
+    for (const receive of ['denied', 'prompt', 'granted']) {
+      mock.checkPermissions.mockResolvedValueOnce({ receive });
+      await upgradeCustomerPush(signal);
+    }
+    expect(mock.requestPermissions).not.toHaveBeenCalled();
+    expect(mock.post).toHaveBeenCalledExactlyOnceWith(
+      '/v1/me/push/unified',
+      { channel: 'apns' },
       { signal },
     );
-    expect(mock.remove).toHaveBeenCalledTimes(2);
-    await disablePush(signal);
-    expect(mock.unregister).toHaveBeenCalledTimes(1);
+  });
+  it('does not reassign permissions to another user after a delayed OS response', async () => {
+    mock.environment = 'mobile-android';
+    vi.stubEnv('VITE_APP_SURFACE', 'unified');
+    vi.stubEnv('VITE_NATIVE_FCM', 'true');
+    const changeSession = async () => {
+      invalidateAuthRequests();
+      return { receive: 'granted' };
+    };
+    mock.requestPermissions.mockImplementationOnce(changeSession);
+    await expect(enablePush(status, 'ar', signal)).rejects.toThrow('Session changed');
+    mock.checkPermissions.mockImplementationOnce(changeSession);
+    await expect(upgradeCustomerPush(signal)).rejects.toThrow('Session changed');
+    expect(mock.post).not.toHaveBeenCalled();
   });
   it('never accesses Firebase when the Android artifact lacks a matching client', async () => {
     mock.environment = 'mobile-android';
+    vi.stubEnv('VITE_APP_SURFACE', 'unified');
     vi.stubEnv('VITE_NATIVE_FCM', 'false');
+    await upgradeCustomerPush(signal);
+    expect(mock.checkPermissions).not.toHaveBeenCalled();
     expect(await pushStatus(signal)).toBeNull();
     await expect(enablePush(status, 'ar', signal)).rejects.toThrow('Push unavailable');
     await disablePush(signal);

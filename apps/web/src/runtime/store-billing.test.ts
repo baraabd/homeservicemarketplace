@@ -1,5 +1,9 @@
-import { beforeEach, expect, it, vi } from 'vitest';
-import { connectStore } from './store-billing';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { invalidateAuthRequests } from '../lib/auth-session-boundary';
+import { connectStore, storePlatform } from './store-billing';
+
+vi.hoisted(() => vi.stubEnv('VITE_APP_SURFACE', 'unified'));
+afterEach(() => vi.unstubAllEnvs());
 
 const sdk = vi.hoisted(() => ({
   isConfigured: vi.fn(),
@@ -47,6 +51,7 @@ beforeEach(() => {
   sdk.getOfferings.mockResolvedValue({ current: { availablePackages: [item] } });
 });
 it('only sells matched annual products at the localized store price', async () => {
+  expect(storePlatform).toBe('mobile-ios');
   const { offers, restore } = await connectStore(config, 'SA');
   expect(sdk.configure).toHaveBeenCalledWith({ apiKey: 'appl_demo', appUserID: 'opaque' });
   expect(offers.map((p) => p.price)).toEqual(['SAR 420']);
@@ -58,6 +63,7 @@ it('only sells matched annual products at the localized store price', async () =
 it('hides new sales on a mismatched storefront or an unsupported billing region', async () => {
   sdk.getStorefront.mockResolvedValue({ countryCode: 'SYR' });
   expect((await connectStore(config, 'SA')).offers).toEqual([]);
+  expect((await connectStore({ ...config, storefront: 'SYR' }, 'SA')).offers).toEqual([]);
   sdk.getStorefront.mockResolvedValue({ countryCode: 'SAU' });
   expect((await connectStore(config, 'SY')).offers).toEqual([]);
   expect(sdk.getOfferings).not.toHaveBeenCalled();
@@ -91,3 +97,27 @@ it('retains restore access if storefront lookup fails', async () => {
   await session.restore();
   expect(sdk.restorePurchases).toHaveBeenCalledOnce();
 });
+
+it('drops pending purchases and restores when the signed-in user changes', async () => {
+  const { offers, restore } = await connectStore(config, 'SA');
+  sdk.getStorefront.mockImplementationOnce(async () => {
+    invalidateAuthRequests();
+    return { countryCode: 'SAU' };
+  });
+  await expect(offers[0].purchase()).rejects.toThrow('Session changed');
+  await expect(restore()).rejects.toThrow('Session changed');
+  expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  expect(sdk.restorePurchases).not.toHaveBeenCalled();
+});
+
+it.each(['seeker', 'admin', undefined])(
+  'disables billing on an unqualified surface %s',
+  async (surface) => {
+    vi.resetModules();
+    vi.stubEnv('VITE_APP_SURFACE', surface);
+    const store = await import('./store-billing');
+    expect(store.storePlatform).toBeNull();
+    await expect(store.connectStore(config, 'SA')).rejects.toThrow('Unsupported store');
+    expect(sdk.configure).not.toHaveBeenCalled();
+  },
+);

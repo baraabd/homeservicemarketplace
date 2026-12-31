@@ -110,6 +110,8 @@ export class PushTransport implements OnModuleDestroy {
     const stream = this.session.request({
       ':method': 'POST',
       ':path': '/3/device/' + device.address,
+      // The recipient path may be professional even on the shared client.
+      // Only legacy provider-only enrollments target the old bundle.
       'apns-topic': device.surface === 'provider' ? 'com.bamrak.professional' : 'com.bamrak.client',
       'apns-push-type': 'alert',
       'apns-expiration': String(Math.floor(Date.now() / 1000) + 300),

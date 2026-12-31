@@ -7,7 +7,17 @@ import { AppError } from '../../../shared/errors/app-error';
 const webEndpoint =
   /^https:\/\/(?:fcm\.googleapis\.com\/(?:fcm|wp)\/send|updates\.push\.services\.mozilla\.com\/wpush\/v[12]|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com\/w\/?[a-z0-9-]*)\/[A-Za-z0-9_=:.-]{16,2048}$/u;
 const base = { language: z.enum(['ar', 'en']) };
-const surface = z.enum(['seeker', 'provider']);
+// 'both' is a delivery capability of the shared client, never a role grant.
+// Keep validating sealed registrations from the two previous native builds.
+const surface = z.enum(['seeker', 'provider', 'both']);
+const upgrade = z.strictObject({ channel: z.enum(['apns', 'fcm']) });
+
+export function parseUpgrade(value: unknown) {
+  const result = upgrade.safeParse(value);
+  if (!result.success) throw new AppError('VALIDATION_ERROR', 'Invalid push channel.', 400);
+  return result.data.channel;
+}
+
 const registration = z.discriminatedUnion('channel', [
   z.strictObject({
     ...base,

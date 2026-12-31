@@ -53,6 +53,18 @@ suite('Push enrolment through real cookie auth and CSRF guards', () => {
       ).status,
     ).toBe(400);
     expect((await browser.request(resource, { method: 'POST', body })).status).toBe(204);
+    expect(
+      (await browser.request(resource + '/unified', { method: 'POST', body: { channel: 'apns' } }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await browser.request(resource, {
+          method: 'POST',
+          body: { channel: 'apns', surface: 'both', language: 'ar', address: 'a'.repeat(64) },
+        })
+      ).status,
+    ).toBe(403);
     expect((await browser.request(status)).body).toEqual({ ...before.body, enabled: true });
     expect((await browser.request(resource, { method: 'DELETE', csrf: false })).status).toBe(403);
     expect((await browser.request(resource, { method: 'DELETE' })).status).toBe(204);

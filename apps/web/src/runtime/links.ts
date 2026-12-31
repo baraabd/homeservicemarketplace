@@ -3,12 +3,15 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { campaign } from '../lib/tracking/attribution';
 import { getChoice } from '../lib/tracking/consent';
 
+// A build may accept one legacy namespace or the unified set. No surface
+// grants access to the underlying resource; routing and API guards still run.
+function accepts(surface: unknown, target: 'seeker' | 'provider') {
+  return surface === undefined || surface === '' || surface === 'unified' || surface === target;
+}
+
 export function installedRoute(raw: unknown, surface: unknown): string | null {
   const path = notificationRoute(raw);
-  if (!path) return null;
-  if (surface === 'seeker' && !path.startsWith('/home/')) return null;
-  if (surface === 'provider' && !path.startsWith('/provider/')) return null;
-  return path;
+  return path && accepts(surface, path.startsWith('/home/') ? 'seeker' : 'provider') ? path : null;
 }
 
 export function appLink(raw: string, origin: string, surface: unknown): string | null {
@@ -18,7 +21,7 @@ export function appLink(raw: string, origin: string, surface: unknown): string |
   const smart = /^\/r\/(customer|provider)\/[a-z0-9][a-z0-9-]{1,62}(?=\?|$)/u.exec(path);
   if (smart) {
     const expected = smart[1] === 'provider' ? 'provider' : 'seeker';
-    if (surface && surface !== expected) return null;
+    if (!accepts(surface, expected)) return null;
     // Do not hand arbitrary query values or fragments to the app router.
     const tags = campaign(new URL(raw).searchParams, getChoice().marketing);
     const query = new URLSearchParams();

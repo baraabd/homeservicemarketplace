@@ -16,6 +16,9 @@ describe('external destinations', () => {
   ])('uses the same path for a push tap and a signed application link %s', (path, surface) => {
     expect(appLink(origin + path, origin, surface)).toBe(path);
     expect(installedRoute(path, surface)).toBe(path);
+    expect(installedRoute(path, 'unified')).toBe(path);
+    expect(appLink(origin + path, origin, 'unified')).toBe(path);
+    expect(appLink(origin + path, origin, 'admin')).toBeNull();
     expect(installedRoute(path, surface === 'seeker' ? 'provider' : 'seeker')).toBeNull();
   });
   it.each([
@@ -27,34 +30,54 @@ describe('external destinations', () => {
     '/home/messages/../bookings/a',
     '/provider/messages/a\\b',
     '/home/messages/',
+    '/r/customer/../../admin',
+    '/r/provider/private%2fother',
+    '/r/admin/offer',
+    '/provider/annual-plans',
+    '/login',
   ])('rejects %s', (path) => {
     expect(installedRoute(path, undefined)).toBeNull();
     expect(appLink(origin + path, origin, undefined)).toBeNull();
+    expect(installedRoute(path, 'unified')).toBeNull();
+    expect(appLink(origin + path, origin, 'unified')).toBeNull();
   });
+  it.each(['customer', 'provider'])(
+    'filters query parameters on %s links in the shared app',
+    (role) => {
+      const path = '/r/' + role + '/offer';
+      expect(
+        appLink(origin + path + '?token=secret&utm_medium=social#frag', origin, 'unified'),
+      ).toBe(path + '?utm_medium=social');
+      expect(installedRoute(path, 'unified')).toBeNull();
+    },
+  );
   it('refuses other origins and unconfigured environments', () => {
     for (const host of [origin + '.evil.com', origin + '@evil.com', 'http://bamrak.example', '']) {
       expect(appLink(host + '/home/bookings/b', origin, 'seeker')).toBeNull();
     }
     expect(appLink('/home/messages/m', '', 'seeker')).toBeNull();
   });
-  it('routes each published link scope exclusively to the matching installed app', () => {
-    for (const { surface, paths } of apps) {
-      for (const pattern of paths) {
-        const path = pattern.replaceAll('*', 'sample-1');
-        expect(appLink(origin + path, origin, surface)).toBe(path);
-        expect(
-          appLink(origin + path, origin, surface === 'seeker' ? 'provider' : 'seeker'),
-        ).toBeNull();
-      }
+  it('routes all published link scopes to the unified app and keeps legacy handlers narrow', () => {
+    expect(apps).toHaveLength(1);
+    const [{ surface, paths }] = apps;
+    expect(surface).toBe('unified');
+    for (const pattern of paths) {
+      const path = pattern.replaceAll('*', 'sample-1');
+      expect(appLink(origin + path, origin, surface)).toBe(path);
+      const provider = path.startsWith('/provider/') || path.startsWith('/r/provider/');
+      expect(appLink(origin + path, origin, provider ? 'seeker' : 'provider')).toBeNull();
     }
   });
   it('emits only configured platform associations and rejects malformed certificate digests', () => {
     expect(associationFiles({})).toEqual({});
     const digest = Array(32).fill('FF').join(':');
     const files = associationFiles({ APPLE_TEAM_ID: 'A123456789', CLIENT_ANDROID_SHA256: digest });
-    expect(JSON.stringify(files['apple-app-site-association'])).toContain(
-      'A123456789.com.bamrak.professional',
-    );
+    expect(files['apple-app-site-association']).toEqual({
+      applinks: {
+        apps: [],
+        details: [{ appID: 'A123456789.com.bamrak.client', paths: apps[0].paths }],
+      },
+    });
     expect(files['assetlinks.json']).toEqual([
       expect.objectContaining({
         target: {
@@ -64,7 +87,7 @@ describe('external destinations', () => {
         },
       }),
     ]);
-    expect(() => associationFiles({ PROFESSIONAL_ANDROID_SHA256: 'bad' })).toThrow('Invalid');
+    expect(() => associationFiles({ CLIENT_ANDROID_SHA256: 'bad' })).toThrow('Invalid');
   });
   it('worker never opens a payload URL and keeps the selected route for the guarded loader', () => {
     const listeners = new Map<string, (event: unknown) => void>();

@@ -58,39 +58,49 @@ it('sends web alerts with a short TTL and handles provider expiration', async ()
   );
 });
 
-it('routes APNs via the enrolled bundle and includes the path beside aps', async () => {
-  jest.spyOn(JwtService.prototype, 'sign').mockReturnValue('signed');
-  const end = jest.fn();
-  const stream = Object.assign(new EventEmitter(), { resume: jest.fn(), end, destroy: jest.fn() });
-  const request = jest.fn().mockReturnValue(stream);
-  const session = Object.assign(new EventEmitter(), {
-    request,
-    setTimeout: jest.fn(),
-    destroy: jest.fn(),
-  });
-  jest.mocked(connect).mockReturnValue(session as unknown as ReturnType<typeof connect>);
-  const transport = makeTransport();
-  const sent = transport.send(
-    { channel: 'apns', language: 'en', surface: 'provider', address: 'f'.repeat(64) },
-    payload,
-  );
-  stream.emit('response', { ':status': 200 });
-  stream.emit('close');
-  expect(await sent).toBe('sent');
-  expect(connect).toHaveBeenCalledWith('https://api.push.apple.com');
-  expect(request).toHaveBeenCalledWith(
-    expect.objectContaining({
-      'apns-topic': 'com.bamrak.professional',
-      authorization: 'bearer signed',
-    }),
-  );
-  expect(JSON.parse(end.mock.calls[0][0])).toEqual({
-    aps: { alert: { title: payload.title, body: payload.body }, sound: 'default' },
-    path: payload.path,
-  });
-  transport.onModuleDestroy();
-  expect(session.destroy).toHaveBeenCalledTimes(1);
-});
+it.each([
+  ['both', 'com.bamrak.client'],
+  ['provider', 'com.bamrak.professional'],
+] as const)(
+  'routes %s APNs via the enrolled bundle and includes the path beside aps',
+  async (surface, topic) => {
+    jest.spyOn(JwtService.prototype, 'sign').mockReturnValue('signed');
+    const end = jest.fn();
+    const stream = Object.assign(new EventEmitter(), {
+      resume: jest.fn(),
+      end,
+      destroy: jest.fn(),
+    });
+    const request = jest.fn().mockReturnValue(stream);
+    const session = Object.assign(new EventEmitter(), {
+      request,
+      setTimeout: jest.fn(),
+      destroy: jest.fn(),
+    });
+    jest.mocked(connect).mockReturnValue(session as unknown as ReturnType<typeof connect>);
+    const transport = makeTransport();
+    const sent = transport.send(
+      { channel: 'apns', language: 'en', surface, address: 'f'.repeat(64) },
+      payload,
+    );
+    stream.emit('response', { ':status': 200 });
+    stream.emit('close');
+    expect(await sent).toBe('sent');
+    expect(connect).toHaveBeenCalledWith('https://api.push.apple.com');
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        'apns-topic': topic,
+        authorization: 'bearer signed',
+      }),
+    );
+    expect(JSON.parse(end.mock.calls[0][0])).toEqual({
+      aps: { alert: { title: payload.title, body: payload.body }, sound: 'default' },
+      path: payload.path,
+    });
+    transport.onModuleDestroy();
+    expect(session.destroy).toHaveBeenCalledTimes(1);
+  },
+);
 
 it('shares a single OAuth exchange across concurrent Android deliveries and prunes only unregistered tokens', async () => {
   jest.spyOn(JwtService.prototype, 'sign').mockReturnValue('signed');
