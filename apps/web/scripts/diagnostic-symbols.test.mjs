@@ -37,7 +37,7 @@ function fixture(t, platform = 'android', name = 'mapping.txt', build) {
   const crashImage = build ? build(evidenceDir) : image;
   if (!build) writeFileSync(path, platform === 'android' ? mapping : 'archive');
   const manifest = join(evidenceDir, 'manifest.json');
-  const surface = 'seeker';
+  const surface = 'unified';
   writeFileSync(
     manifest,
     JSON.stringify({
@@ -54,12 +54,13 @@ function fixture(t, platform = 'android', name = 'mapping.txt', build) {
   return { evidenceDir, env, surface, platform, image: crashImage };
 }
 
-test('retrace checks run, attempt, platform, role, source, merge SHA, receipt and map before running', async (t) => {
+test('retrace checks run, attempt, platform, app, source, merge SHA, receipt and map before running', async (t) => {
   const options = fixture(t);
   const { env, evidenceDir } = options;
   const run = t.mock.fn();
+  for (const surface of ['seeker', 'provider'])
+    await assert.rejects(deobfuscate(trace, { ...options, surface }, run), /Invalid CI/);
   for (const patch of [
-    { surface: 'provider' },
     { platform: 'ios' },
     ...Object.keys(env)
       .filter((key) => /^(?:GITHUB|MOBILE)_/u.test(key))

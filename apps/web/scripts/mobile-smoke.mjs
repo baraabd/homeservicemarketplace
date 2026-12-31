@@ -163,7 +163,7 @@ async function testSplits(project, artifact, dir, report, options) {
 async function smoke(surface, platform) {
   const app = apps.find((candidate) => candidate.surface === surface);
   if (!app || !['android', 'ios'].includes(platform) || process.argv.length !== 4)
-    throw new Error('Expected <seeker|provider> <android|ios>');
+    throw new Error('Expected unified <android|ios>');
   const temp = externalPath({ temp: realpathSync(tmpdir()) }, 'temp', true);
   const dir = mkdtempSync(join(temp, 'mobile-smoke-'));
   let project;
@@ -205,7 +205,6 @@ async function smoke(surface, platform) {
       APPLE_TEAM_ID: 'BAMRAK1234',
       APNS_PRODUCTION: 'true',
       CLIENT_ANDROID_SHA256: Array(32).fill('11').join(':'),
-      PROFESSIONAL_ANDROID_SHA256: Array(32).fill('22').join(':'),
     };
     const buildEnv = platform === 'android' ? { ...env, ...androidInputs(dir, app, env) } : env;
     project = await prepareProject([surface, platform], buildEnv, report);

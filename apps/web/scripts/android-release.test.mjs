@@ -14,6 +14,7 @@ const template = fileURLToPath(
 );
 const main = 'app/src/main/';
 const manifest = main + 'AndroidManifest.xml';
+const labels = main + 'res/values/strings.xml';
 const assets = main + 'assets/';
 const registry = [
   ['@aparajita/capacitor-secure-storage', 'com.aparajita.capacitor.securestorage.SecureStorage'],
@@ -25,10 +26,7 @@ const registry = [
     '@capacitor/push-notifications',
     'com.capacitorjs.plugins.pushnotifications.PushNotificationsPlugin',
   ],
-];
-const billing = [
-  '@revenuecat/purchases-capacitor',
-  'com.revenuecat.purchases.capacitor.PurchasesPlugin',
+  ['@revenuecat/purchases-capacitor', 'com.revenuecat.purchases.capacitor.PurchasesPlugin'],
 ];
 
 function scaffold(t, app = apps[0]) {
@@ -38,6 +36,7 @@ function scaffold(t, app = apps[0]) {
   const write = (name, content) => writeFileSync(join(androidDir, name), content);
   execFileSync('tar', ['-xzf', template, '-C', androidDir]);
   write('app/build.gradle', read('app/build.gradle').replace('com.getcapacitor.app', app.id));
+  write(labels, read(labels).replaceAll('My App', app.name));
   const options = {
     androidDir,
     host: new URL('https://app.example.test'),
@@ -50,10 +49,9 @@ function scaffold(t, app = apps[0]) {
   configureAndroid(options);
   mkdirSync(join(androidDir, assets), { recursive: true });
   write(assets + 'capacitor.config.json', JSON.stringify(bridgeConfiguration(app)));
-  const plugins = app.surface === 'provider' ? [...registry, billing] : registry;
   write(
     assets + 'capacitor.plugins.json',
-    JSON.stringify(plugins.map(([pkg, classpath]) => ({ pkg, classpath }))),
+    JSON.stringify(registry.map(([pkg, classpath]) => ({ pkg, classpath }))),
   );
   return { options, read, write };
 }
@@ -65,7 +63,6 @@ for (const app of apps) {
       const { options, read } = scaffold(t, app);
       verifyAndroid(options);
       const rules = read('app/proguard-rules.pro');
-      assert.equal(rules.includes(billing[1]), app.surface === 'provider');
       for (const [, name] of registry) assert.ok(rules.includes(name));
       assert.doesNotMatch(
         rules,
@@ -103,7 +100,10 @@ test('rejects Gradle, SDK, bridge, resource and WebView regressions', (t) => {
       '"webContentsDebuggingEnabled":false',
       '"webContentsDebuggingEnabled":true',
     ],
+    [labels, options.app.name, 'BAmrak Pro'],
+    [assets + 'capacitor.config.json', options.app.name, 'BAmrak Pro'],
     [assets + 'capacitor.plugins.json', 'CameraPlugin', 'OtherPlugin'],
+    [assets + 'capacitor.plugins.json', 'PurchasesPlugin', 'MissingBillingPlugin'],
   ]) {
     const original = read(path);
     assert.ok(original.includes(before), path);
@@ -137,6 +137,8 @@ test('validates Android XML by namespace, including links, permission scope and 
     ['os:allowBackup="false"', 'os:allowBackup="false" os:debuggable="true"', /Debug/],
     ['os:usesCleartextTraffic="false"', 'os:usesCleartextTraffic="true"', /network/],
     ['app.example.test', '*.example.test', /App Links/],
+    ['/home/bookings/', '/home/unrelated/', /App Links/],
+    ['/provider/bookings/', '/provider/unrelated/', /App Links/],
     ['android.permission.CAMERA', 'android.permission.ACCESS_BACKGROUND_LOCATION', /permission/],
   ]) {
     assert.ok(xml.includes(before));

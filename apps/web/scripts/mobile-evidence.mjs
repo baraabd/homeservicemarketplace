@@ -37,6 +37,8 @@ const exportsAllowed = new Set([
   'dSYMs.zip',
   'universal.apk',
   'screen.png',
+  'seeker-web.png',
+  'provider-web.png',
   webSymbols,
 ]);
 

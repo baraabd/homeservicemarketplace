@@ -53,7 +53,7 @@ test('failed installation retains the original run ID, attempt and mapping', (t)
   assert.throws(() => evidence(env, apps[0], 'android', dir), /EEXIST/);
 });
 
-test('rejects substitutions of role, run, commit, map, APK or manifest before cloud access', (t) => {
+test('rejects substitutions of app, run, commit, map, APK or manifest before cloud access', (t) => {
   const { dir, env, manifest, finish } = fixture(t);
   finish(true);
   const verify = t.mock.fn();
@@ -67,12 +67,19 @@ test('rejects substitutions of role, run, commit, map, APK or manifest before cl
     { GITHUB_SHA: 'b'.repeat(40) },
   ])
     assert.throws(() => check(patch), /Wrong CI/);
-  assert.throws(() => check({}, apps[1]), /Wrong CI/);
+  for (const surface of ['seeker', 'provider'])
+    assert.throws(() => check({}, { surface }), /Invalid CI/);
   for (const name of ['mapping.txt', 'universal.apk']) {
     writeFileSync(join(dir, name), 'changed');
     assert.throws(() => check(), /digest/);
     writeFileSync(join(dir, name), 'placeholder');
   }
+  const receipt = JSON.parse(readFileSync(manifest));
+  writeFileSync(manifest, JSON.stringify({ ...receipt, appId: 'com.bamrak.professional' }));
+  assert.throws(
+    () => check({ MOBILE_MANIFEST_SHA256: fingerprintFile(manifest).sha256 }),
+    /Wrong CI/,
+  );
   writeFileSync(manifest, '{}');
   assert.throws(() => check(), /Untrusted/);
   assert.equal(verify.mock.callCount(), 1);
@@ -101,7 +108,7 @@ test('selects a matching available iPhone and rejects translated simulator hosts
 test('local simulator outputs are captured without copying symbols or screenshots onto themselves', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bamrak-local-ios-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const report = evidence({}, apps[1], 'ios', dir);
+  const report = evidence({}, apps[0], 'ios', dir);
   for (const name of ['symbols.zip', 'screen.png']) {
     const source = join(dir, name);
     writeFileSync(source, 'simulator output');

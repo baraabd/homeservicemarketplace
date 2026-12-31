@@ -106,7 +106,7 @@ record VerifyRelease(Path dir, String id, String versionCode, String versionName
                     "Wrong Android bundle identity or target");
             boolean billing = plugins.stream().anyMatch(name -> name.startsWith("com.revenuecat."));
             require(permissions.contains("com.android.vending.BILLING") == billing,
-                    "Wrong billing capability for this role");
+                    "Billing capability does not match packaged plugins");
             require(names(app, "service").contains("com.capacitorjs.plugins.pushnotifications.MessagingService"),
                     "Missing FCM receiver");
         }
