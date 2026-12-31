@@ -317,6 +317,46 @@ describe('Search Console comparison and coverage', () => {
       { query: 'فني تكييف في حلب', previous: null, current: null },
     ],
   };
+  it('shows a Syrian brand comparison separately from global top queries and site totals', async () => {
+    const syriaBrand = {
+      previous,
+      current: { clicks: 4, impressions: 120, ctr: 0.0333, position: 3.8 },
+    };
+    mock.onGet(endpoint).reply(200, {
+      ...searchReport,
+      insights: { ...insights, syriaBrand },
+    });
+    open('?report=seo');
+    const card = await screen.findByRole('region', { name: 'Brand searches in Syria' });
+    expect(within(card).getByText('3.8')).toBeVisible();
+    expect(within(card).getByText('120')).toBeVisible();
+    expect(within(card).getByText('Improved')).toBeVisible();
+    expect(within(card).getByText(/similar name/)).toBeVisible();
+    expect(screen.getByText(/Brand searches in Syria lost at least 30%/)).toBeVisible();
+    expect(screen.getByText(/All countries and devices, up to 10/)).toBeVisible();
+    expect(screen.getByText('بأمرك سوريا')).toBeVisible();
+    expect(screen.getByText(/no separate average position/)).toBeVisible();
+  });
+  it('does not present a missing position as rank zero or an unavailable brand filter as an empty result', async () => {
+    const empty = { clicks: 0, impressions: 0, ctr: 0, position: 0 };
+    mock.onGet(endpoint).reply(200, {
+      ...searchReport,
+      brandQueries: [],
+      brandQueriesIssue: 'rate_limited',
+      insights: {
+        ...insights,
+        syriaMobile: { previous, current: empty },
+        failures: { syriaBrand: 'rate_limited' },
+      },
+    });
+    open('?report=seo');
+    const segment = await screen.findByRole('region', { name: 'Mobile in Syria' });
+    expect(within(segment).getByText('—')).toBeVisible();
+    expect(within(segment).queryByText('Improved')).toBeNull();
+    expect(screen.getByText(/Brand queries are temporarily unavailable/)).toBeVisible();
+    expect(screen.getByText(/Brand searches in Syria reached the Google quota/)).toBeVisible();
+    expect(screen.queryByText('No rows reported for this group.')).toBeNull();
+  });
   it('distinguishes ranking improvement from declining traffic and warns about canonical mismatch', async () => {
     mock.onGet(endpoint).reply(200, { ...searchReport, insights });
     open('?report=seo');
