@@ -118,3 +118,5 @@ export interface ArticlePage<T> {
   items: T[];
   more: boolean;
 }
+
+export { guideArt, guideSource, guidePictureAfter } from './guide-art';

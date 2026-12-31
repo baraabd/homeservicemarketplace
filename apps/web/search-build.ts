@@ -10,7 +10,12 @@ import {
   searchHead,
   type SearchPage,
 } from './src/app/features/landing/search-identity';
-import { hasGuide, serviceGuide, toolsGuide } from './src/app/features/landing/service-guides';
+import {
+  calculatorGuide,
+  calculators,
+  toolsGuide,
+} from './src/app/features/landing/calculators/catalog';
+import { hasGuide, serviceGuide } from './src/app/features/landing/service-guides';
 
 export function publicPages(): SearchPage[] {
   const services = SERVICE_SPECIALTIES.filter((row) => hasGuide(row.slug)).map((row) =>
@@ -30,7 +35,7 @@ export function publicPages(): SearchPage[] {
     links: [
       ...services.map((page) => ({ href: page.path, label: page.heading })),
       { href: '/cities', label: 'دليل المدن' },
-      { href: '/tools', label: 'أدوات مفيدة' },
+      { href: '/tools', label: 'حاسبات منزلية مجانية' },
       ...[...appGuides(true), ...informationPages(true)].map((page) => ({
         href: page.path,
         label: page.heading,
@@ -44,6 +49,7 @@ export function publicPages(): SearchPage[] {
     ...appGuides(true),
     ...informationPages(true),
     toolsGuide(true),
+    ...calculators.map((spec) => calculatorGuide(spec, true)),
   ];
 }
 

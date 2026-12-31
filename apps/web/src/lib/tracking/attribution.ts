@@ -40,7 +40,6 @@ const PAGE_GROUPS: Record<string, TrackingPageGroup> = {
   '/faq': 'faq',
   '/about': 'about',
   '/pricing': 'pricing',
-  '/tools': 'other',
 };
 const GROUP_TITLES: Record<TrackingPageGroup, string> = {
   city: 'City services',
@@ -66,6 +65,8 @@ export function trackingPage(pathname: string, hash = '') {
   let group: TrackingPageGroup;
   if ((path === '/' || path === '/select') && /^#(services|how|faq)$/u.test(hash))
     path = '/' + hash.slice(1);
+  if (path === '/tools' || (publicPaths.has(path) && path.startsWith('/tools/')))
+    return { path, page_group: 'other' as const, title: 'Home calculators' };
   if (Object.prototype.hasOwnProperty.call(PAGE_GROUPS, path)) group = PAGE_GROUPS[path];
   else if (publicPaths.has(path))
     group = path.startsWith('/cities')

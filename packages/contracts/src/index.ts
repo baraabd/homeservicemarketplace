@@ -80,6 +80,7 @@ export {
   ORGANIC_STAGES,
 } from './tracking';
 export * from './tracking';
+export * from './tracking-transport';
 export * from './tracking-admin';
 
 export type * from './editorial';
@@ -95,3 +96,5 @@ export {
   articleReadMinutes,
   articleSponsorAfter,
 } from './editorial';
+
+export { guideArt, guideSource, guidePictureAfter } from './guide-art';
