@@ -5,6 +5,17 @@ const offer = { event: 'bidReceived', audience: 'customer', url } as const;
 
 describe('marketplace messages', () => {
   it.each([
+    ['ar', 'بأمرك'],
+    ['en', 'BAmrak'],
+  ] as const)('uses the same app name for both sides of a booking in %s', (locale, brand) => {
+    for (const audience of ['customer', 'provider'] as const) {
+      const message = renderMarketplaceMessage({ event: 'bidAccepted', audience, locale, url });
+      expect(message.html).toContain(`>${brand}</p>`);
+      expect(message.whatsapp.startsWith(`*${brand}*\n`)).toBe(true);
+    }
+  });
+
+  it.each([
     ['registered', 'customer', 'استكشف الخدمات'],
     ['registered', 'provider', 'أكمل ملفك المهني'],
     ['registered', 'admin', 'فتح لوحة الإدارة'],

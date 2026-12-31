@@ -68,3 +68,30 @@ it('consumes a buffered link once when the launch URL repeats it', async () => {
     vi.unstubAllEnvs();
   }
 });
+
+it('handles taps and verified links for both roles through one listener set', async () => {
+  vi.resetModules();
+  stub.action.mockReset();
+  stub.url.mockReset();
+  vi.stubEnv('VITE_APP_SURFACE', 'unified');
+  vi.stubEnv('VITE_CANONICAL_WEB_ORIGIN', 'https://bamrak.example');
+  const open = vi.fn();
+  const dispose = (await import('./links')).subscribeToLinks(open);
+  try {
+    await vi.waitFor(() => expect(open).toHaveBeenCalledWith('/home/bookings/initial'));
+    await vi.waitFor(() => expect(stub.action.getMockImplementation()).toBeDefined());
+    stub.url({ url: 'https://bamrak.example/r/provider/professionals' });
+    stub.url({ url: 'https://bamrak.example/admin/accounts' });
+    for (const path of ['/provider/messages/abc', '/home/messages/xyz', '/admin/bookings/private'])
+      stub.action({ actionId: 'tap', notification: { data: { path } } });
+    expect(open.mock.calls).toEqual([
+      ['/home/bookings/initial'],
+      ['/r/provider/professionals'],
+      ['/provider/messages/abc'],
+      ['/home/messages/xyz'],
+    ]);
+  } finally {
+    dispose();
+    vi.unstubAllEnvs();
+  }
+});

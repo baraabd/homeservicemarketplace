@@ -10,12 +10,20 @@ import { AppConfigService } from '../../../config/app-config.service';
 import { MailEnvelopeCipher } from '../../../infrastructure/mail/mail-envelope.cipher';
 import { PushDeviceRepository } from '../../../infrastructure/persistence/notifications/push-device.repository';
 import { AppError } from '../../../shared/errors/app-error';
-import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
-import { parseRegistration, pushPayload } from './registration';
+import type {
+  AuthenticatedUser,
+  AuthTransport,
+} from '../../iam/authentication/types/authenticated-user';
+import { parseRegistration, parseUpgrade, pushPayload } from './registration';
 import { PushTransport } from './push-transport';
 
 const binding = (row: Pick<PushDevice, 'id' | 'userId' | 'familyId'>) =>
   JSON.stringify(['push-v1', row.id, row.userId, row.familyId]);
+
+function requireMobile(user: AuthenticatedUser, transport?: AuthTransport) {
+  if (user.clientKind !== 'MOBILE' || transport !== 'header')
+    throw new AppError('FORBIDDEN', 'A mobile session is required.', 403);
+}
 
 @Injectable()
 export class PushService {
@@ -45,8 +53,11 @@ export class PushService {
     };
   }
 
-  async enroll(user: AuthenticatedUser, input: unknown) {
+  async enroll(user: AuthenticatedUser, input: unknown, transport?: AuthTransport) {
     const device = parseRegistration(input);
+    if (device.channel !== 'web') requireMobile(user, transport);
+    else if (user.clientKind === 'MOBILE')
+      throw new AppError('FORBIDDEN', 'Invalid push channel.', 403);
     if (!this.cipher || !this.transport.available(device.channel)) {
       throw new AppError('DEPENDENCY_UNAVAILABLE', 'Push notifications unavailable.', 503);
     }
@@ -64,6 +75,27 @@ export class PushService {
     };
     const envelope = this.cipher.seal(binding(row), { to: device.address, vars: device });
     await this.devices.save({ ...row, envelope: Uint8Array.from(envelope) });
+  }
+
+  // The unified app replaces com.bamrak.client. A previous professional
+  // installation has a different APNs topic and must never be repurposed.
+  async upgrade(user: AuthenticatedUser, input: unknown, transport?: AuthTransport) {
+    requireMobile(user, transport);
+    const channel = parseUpgrade(input);
+    if (!this.cipher || !this.transport.available(channel)) return;
+    const familyId = await this.devices.session(user.id, user.sessionId);
+    const row = await this.devices.customerRegistration(user.id, familyId, channel);
+    if (!row) return;
+    const sealed = this.cipher.open(binding(row), row.envelope);
+    if (!sealed) return;
+    const device = parseRegistration(sealed.vars);
+    if (device.surface !== 'seeker' || device.channel !== channel || device.address !== sealed.to)
+      return;
+    const envelope = this.cipher.seal(binding(row), {
+      to: device.address,
+      vars: { ...device, surface: 'both' },
+    });
+    await this.devices.upgrade(row, Uint8Array.from(envelope));
   }
 
   async disable(user: AuthenticatedUser) {
@@ -107,6 +139,8 @@ export class PushService {
     try {
       const device = parseRegistration(this.cipher?.open(binding(row), row.envelope)?.vars);
       if (
+        row.surface !== device.surface ||
+        row.channel !== device.channel ||
         !this.transport.available(device.channel) ||
         (device.surface !== 'both' &&
           device.surface !== (path.startsWith('/home/') ? 'seeker' : 'provider'))

@@ -7,7 +7,7 @@ import AppGuidePage from './AppGuidePage';
 import { appGuides } from './app-guides';
 import { createRequestEntryChannel, RequestEntryContext } from './request-entry';
 
-type User = { id: string; roles: string[]; customerRoleRevoked?: boolean };
+type User = { id: string; status: 'ACTIVE'; roles: string[]; customerRoleRevoked?: boolean };
 const auth = vi.hoisted(() => ({ user: null as User | null, isLoading: false }));
 const catalog = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => auth }));
@@ -43,7 +43,7 @@ afterEach(() => {
 describe('App guide actions', () => {
   it.each([
     ['ar', null, '/explore', 'تكييف', 'ابدأ طلب الخدمة'],
-    ['en', { id: 'user', roles: ['customer'] }, '/home', 'AC', 'Start a request'],
+    ['en', { id: 'user', status: 'ACTIVE', roles: ['customer'] }, '/home', 'AC', 'Start a request'],
   ] as const)(
     'hands the chosen service to the %s request editor once',
     (lang, user, path, label, action) => {
@@ -70,8 +70,8 @@ describe('App guide actions', () => {
 
   it.each([
     [true, null],
-    [false, { id: 'tech', roles: ['technical'] }],
-    [false, { id: 'revoked', roles: [], customerRoleRevoked: true }],
+    [false, { id: 'tech', status: 'ACTIVE', roles: ['technical'] }],
+    [false, { id: 'revoked', status: 'ACTIVE', roles: [], customerRoleRevoked: true }],
   ] as const)(
     'skips the customer shortcut for a pending or restricted session (%s, %o)',
     (loading, user) => {
@@ -91,7 +91,7 @@ describe('App guide actions', () => {
     show('customer');
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'ابدأ طلب الخدمة' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'افتح تطبيق العميل' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'افتح قسم العميل' })).toHaveAttribute(
       'href',
       '/explore',
     );
@@ -102,7 +102,7 @@ describe('App guide actions', () => {
     show('customer');
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('link', { name: /App Store|Google Play/ })).toBeNull();
-    expect(screen.getByRole('link', { name: 'افتح تطبيق العميل' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'افتح قسم العميل' })).toHaveAttribute(
       'href',
       '/explore',
     );
@@ -116,10 +116,10 @@ describe('App guide actions', () => {
     );
   });
 
-  it('sends professional signups back to the provider app', () => {
+  it('keeps professional intent through the shared signup', () => {
     const { router } = show('professional');
     expect(catalog).not.toHaveBeenCalled();
-    expect(screen.getByRole('link', { name: 'افتح تطبيق المهني' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'افتح قسم المهني' })).toHaveAttribute(
       'href',
       '/explore/pro',
     );
@@ -132,13 +132,22 @@ describe('App guide actions', () => {
   });
 
   it('opens the professional dashboard directly for a signed-in professional', () => {
-    auth.user = { id: 'pro', roles: ['provider'] };
+    auth.user = { id: 'pro', status: 'ACTIVE', roles: ['provider'] };
     show('professional', 'en');
     expect(screen.queryByRole('link', { name: 'Register as a professional' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open professional app' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open professional area' })).toHaveAttribute(
       'href',
       '/provider',
     );
+  });
+
+  it('lets a signed-in customer apply directly without a second sign-up', () => {
+    auth.user = { id: 'customer', status: 'ACTIVE', roles: ['customer'] };
+    const { router } = show('professional');
+    expect(screen.queryByRole('link', { name: 'سجّل كمهني' })).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'افتح قسم المهني' }));
+    expect(getIntendedApp()).toBe('provider');
+    expect(router.state.location.pathname).toBe('/provider');
   });
 
   it('identifies the brand, role and market in both sets of app snippets', () => {

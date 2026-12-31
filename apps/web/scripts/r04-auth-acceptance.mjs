@@ -144,7 +144,7 @@ async function signIn(page, address, password = pwd, returnTo = '') {
   if (returnTo) {
     await expect(
       page.getByRole('heading', {
-        name: returnTo === '/admin' ? 'BAmrak Admin' : 'BAmrak Pro',
+        name: returnTo === '/admin' ? 'BAmrak Admin' : 'BAmrak',
         exact: true,
       }),
     ).toBeVisible();

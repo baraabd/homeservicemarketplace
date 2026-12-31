@@ -19,7 +19,7 @@ const transport = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 vi.mock('../api', () => ({ api: { get: transport.get } }));
-vi.mock('./socket-client', () => ({
+vi.mock('./socket-session', () => ({
   isRealtimeSocketReady: () => transport.ready,
   subscribeRealtimeSocket(listener: () => void) {
     transport.listeners.add(listener);

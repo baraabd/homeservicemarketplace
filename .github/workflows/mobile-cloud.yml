@@ -4,12 +4,6 @@ name: Cloud device verification
 # verifies it independently before asking for two short-lived OIDC tokens.
 on:
   workflow_dispatch:
-    inputs:
-      surface:
-        description: Application to test
-        type: choice
-        required: true
-        options: [seeker, provider]
 
 permissions:
   contents: read
@@ -19,7 +13,7 @@ jobs:
     if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/reusable-mobile-android.yml
     with:
-      surface: ${{ inputs.surface }}
+      surface: unified
       farm_apk: true
   farm:
     name: Cloud Android smoke
@@ -35,7 +29,7 @@ jobs:
       run:
         shell: bash
     env:
-      SURFACE: ${{ inputs.surface }}
+      SURFACE: unified
     steps:
       - name: Initialize farm log
         run: |
@@ -54,7 +48,7 @@ jobs:
           java-version: '21'
       - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          name: android-${{ inputs.surface }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: android-unified-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/input
       - name: Verify the build receipt, mapping, APK and signing chain
         env:
@@ -113,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: farm-${{ inputs.surface }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: farm-unified-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/results/
           retention-days: 7
           if-no-files-found: error

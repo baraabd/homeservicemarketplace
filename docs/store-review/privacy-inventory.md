@@ -1,6 +1,6 @@
 # Privacy and account review
 
-Use this inventory for both BAmrak and BAmrak Pro. Reconcile each store form with the exact signed build, regions, enabled services and SDK configuration before submission.
+Use this inventory for both roles in the unified BAmrak app. Reconcile each store form with the exact signed build, regions, enabled services and SDK configuration before submission.
 
 ## Public links and reviewer checks
 

@@ -4,12 +4,12 @@ import { ArrowUpRight, BriefcaseBusiness, House, UserPlus } from 'lucide-react';
 import { nativeRuntime } from '../../../runtime/environment';
 import { useAuth } from '../../../lib/auth-provider';
 import { INTENDED_APP_PATHS, setIntendedApp } from '../../../lib/intended-app';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useLang } from '../../i18n/LanguageContext';
 import { authLink } from '../explore/auth-link';
 import { PublicDocument, PublicLayout } from './PublicDocument';
 import { storeLinks } from './app-destinations';
+import { marketplaceEntry } from './app-entry';
 import { appGuides } from './app-guides';
 import { useStartRequest } from './request-entry';
 import { serviceLabel } from './service-examples';
@@ -76,17 +76,16 @@ export default function AppGuidePage() {
   const professional = page.path === '/apps/professional';
   const role = professional ? 'provider' : 'seeker';
   const Icon = professional ? BriefcaseBusiness : House;
-  const stores = nativeRuntime ? [] : storeLinks(role);
+  const stores = storeLinks(role);
+  const entry = marketplaceEntry(user);
+  const available = !user || (professional ? entry.professional || entry.canApply : entry.customer);
   const target = user ? INTENDED_APP_PATHS[role] : professional ? '/explore/pro' : '/explore';
   return (
     <PublicLayout>
       <PublicDocument page={page}>
-        {!professional &&
-          !isLoading &&
-          !user?.customerRoleRevoked &&
-          !isTechnicalOnlySession(user?.roles) && (
-            <CustomerRequest key={user?.id ?? 'guest'} signedIn={Boolean(user)} />
-          )}
+        {!professional && !isLoading && available && (
+          <CustomerRequest key={user?.id ?? 'guest'} signedIn={Boolean(user)} />
+        )}
         <section className="bm-guide-start">
           {professional && !isLoading && !user && (
             <Link className="bm-button" {...authLink('provider', '/signup')}>
@@ -94,16 +93,16 @@ export default function AppGuidePage() {
               {ar ? 'سجّل كمهني' : 'Register as a professional'}
             </Link>
           )}
-          {!isLoading && (
+          {!isLoading && available && (
             <Link className="bm-button" to={target} onClick={() => setIntendedApp(role)}>
               <Icon aria-hidden size={19} />
               {professional
                 ? ar
-                  ? 'افتح تطبيق المهني'
-                  : 'Open professional app'
+                  ? 'افتح قسم المهني'
+                  : 'Open professional area'
                 : ar
-                  ? 'افتح تطبيق العميل'
-                  : 'Open customer app'}
+                  ? 'افتح قسم العميل'
+                  : 'Open customer area'}
             </Link>
           )}
           {stores.map(({ url, label, onClick }) => (

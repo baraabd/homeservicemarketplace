@@ -34,12 +34,12 @@ const messages: Record<MarketplaceEvent, Partial<Record<MarketplaceAudience, Tra
     },
     provider: {
       ar: {
-        heading: 'أهلًا بك في «بأمرك للمهنيين»',
+        heading: 'أهلًا بك في وضع المهني في «بأمرك»',
         body: 'أضف خدماتك ومناطق عملك. بعد اعتماد ملفك، يمكنك تقديم عروض على الطلبات المناسبة.',
         action: 'أكمل ملفك المهني',
       },
       en: {
-        heading: 'Welcome to BAmrak Pro',
+        heading: 'Welcome to your professional profile on BAmrak',
         body: 'Add your services and work area to your profile. Once your account is approved, you can send offers on matching requests.',
         action: 'Complete your profile',
       },

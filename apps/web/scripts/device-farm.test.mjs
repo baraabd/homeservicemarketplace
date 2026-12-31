@@ -19,7 +19,7 @@ const env = {
   FTL_SUBMIT_TOKEN: 'submitter-identity',
   FTL_RESULTS_TOKEN: 'read-only-identity',
 };
-const prefix = 'bamrak/108/2/seeker/';
+const prefix = 'bamrak/108/2/unified/';
 const apk = prefix + 'app.apk';
 const staged = { bucket: env.FTL_STAGING_BUCKET, name: apk, size: '3' };
 const id = 'matrix-123';
@@ -54,7 +54,7 @@ function fixture(t) {
     if (reply === undefined) throw new Error('Unexpected request');
     return reply instanceof Response ? reply : Response.json(reply);
   });
-  const input = { apkPath, outputDir, env, surface: 'seeker' };
+  const input = { apkPath, outputDir, env, surface: 'unified' };
   const run = (pause = async () => {}) =>
     runFarm(input, (context, vars) => firebase(context, vars, pause));
   const file = (name) => readFileSync(join(outputDir, name), 'utf8');
@@ -210,7 +210,9 @@ test('does not follow a failed submission redirect and still lists available log
 
 test('never downloads evidence outside the selected attempt', async (t) => {
   const { run, responses, calls, input } = fixture(t);
-  responses.push(staged, finished, { items: [{ ...log, name: 'bamrak/108/1/seeker/logcat.txt' }] });
+  responses.push(staged, finished, {
+    items: [{ ...log, name: 'bamrak/108/1/unified/logcat.txt' }],
+  });
   await assert.rejects(run(), /failed at download/u);
   assert.equal(calls.length, 3);
   assert.deepEqual(readdirSync(input.outputDir), ['farm.json']);

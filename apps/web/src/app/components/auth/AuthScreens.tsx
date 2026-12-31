@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { nativeRuntime } from '../../../runtime/environment';
 import { Link, useNavigate } from 'react-router';
 import { Mail, Lock, ArrowLeft } from 'lucide-react';
 import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
@@ -331,7 +332,13 @@ export function LoginScreen({
           >
             <ArrowLeft size={14} className="rtl:rotate-180" />
             <span style={{ fontSize: '12px', fontWeight: 600 }}>
-              {lang === 'ar' ? 'التطبيقات' : 'Apps'}
+              {nativeRuntime
+                ? lang === 'ar'
+                  ? 'اختيار الدور'
+                  : 'Choose role'
+                : lang === 'ar'
+                  ? 'التطبيقات'
+                  : 'Apps'}
             </span>
           </button>
 

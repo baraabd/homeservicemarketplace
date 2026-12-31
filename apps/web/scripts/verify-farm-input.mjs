@@ -21,7 +21,7 @@ export function verifyFarmInput(dir, surface, env, verify = verifyUniversalApk) 
     data.sourceSha !== run.sha ||
     Object.entries(run).some(([key, value]) => data[key] !== value)
   )
-    throw new Error('Wrong CI run, attempt, source, role or result');
+    throw new Error('Wrong CI run, attempt, source, app or result');
   for (const name of ['mapping.txt', 'universal.apk']) {
     if (!isDeepStrictEqual(fingerprintFile(join(dir, name)), data.files[name]))
       throw new Error('Unexpected artifact digest for ' + name);

@@ -3,36 +3,20 @@ import { join } from 'node:path';
 
 // Both location keys are required by the installed iOS plugin. The app
 // requests foreground access only and never enables a background mode.
-export function usageDescriptions(surface) {
-  const pro = surface === 'provider';
-  const location = pro
-    ? [
-        'Pin your work area. If you choose live sharing, the booked customer sees your trip while the booking is open on screen.',
-        'حدّد منطقة عملك. إذا اخترت مشاركة موقعك المباشر، يستطيع عميل الحجز متابعة رحلتك أثناء عرض شاشة الحجز.',
-      ]
-    : [
-        'Use your location to suggest a service address. You can also enter it manually.',
-        'استخدم موقعك لاقتراح عنوان الخدمة. يمكنك أيضًا إدخال العنوان يدويًا.',
-      ];
+export function usageDescriptions() {
+  const location = [
+    'Suggest a service address or pin your work area. If you share your trip, the booked customer sees your location while the booking is open on screen.',
+    'نقترح عنوان الخدمة أو نحدّد منطقة عملك. إذا اخترت مشاركة رحلتك، يرى عميل الحجز موقعك أثناء عرض شاشة الحجز.',
+  ];
   return {
-    NSCameraUsageDescription: pro
-      ? [
-          'Take a profile or chat photo, or photograph an identity document or receipt for review.',
-          'التقط صورة للملف أو المحادثة، أو صوّر مستند الهوية أو الإيصال للمراجعة.',
-        ]
-      : [
-          'Take a photo of the work to attach to a service request or send in chat.',
-          'التقط صورة لمكان العمل لإرفاقها بطلب الخدمة أو إرسالها في المحادثة.',
-        ],
-    NSPhotoLibraryUsageDescription: pro
-      ? [
-          'Choose a photo for your profile, verification, portfolio, receipt or chat.',
-          'اختر صورة للملف أو التحقق أو معرض الأعمال أو الإيصال أو المحادثة.',
-        ]
-      : [
-          'Choose a saved photo for your service request, profile or chat.',
-          'اختر صورة محفوظة لطلب الخدمة أو الملف الشخصي أو المحادثة.',
-        ],
+    NSCameraUsageDescription: [
+      'Take a photo for a service request, profile or chat, or photograph an identity document or receipt for review.',
+      'التقط صورة لطلب الخدمة أو الملف الشخصي أو المحادثة، أو صوّر مستند الهوية أو الإيصال للمراجعة.',
+    ],
+    NSPhotoLibraryUsageDescription: [
+      'Choose a photo for your service request, profile, verification, portfolio, receipt or chat.',
+      'اختر صورة لطلب الخدمة أو الملف الشخصي أو التحقق أو معرض الأعمال أو الإيصال أو المحادثة.',
+    ],
     // Required plugin declaration. The capture adapter uses saveToGallery: false.
     NSPhotoLibraryAddUsageDescription: [
       'Photos taken for attachments are not automatically saved to your library.',
@@ -49,8 +33,8 @@ export function usageDescriptions(surface) {
 
 // A standard Xcode variant group makes the OS prompt follow the device
 // language, including before the web view has read the in-app preference.
-export function configureIOSPrompts(root, surface, insert) {
-  const entries = Object.entries(usageDescriptions(surface));
+export function configureIOSPrompts(root, insert) {
+  const entries = Object.entries(usageDescriptions());
   const declarations = entries.map(
     ([key, [en]]) =>
       '    <key>' +

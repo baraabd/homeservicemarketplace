@@ -5,15 +5,24 @@ import { ArrowLeft, BadgeCheck, Layers3, RotateCw, ShieldCheck } from 'lucide-re
 import type { StoreCatalog } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth-provider';
-import { connectStore, storePlatform, type Offer } from '../../../runtime/store-billing';
+import {
+  catalogPlatform,
+  connectStore,
+  storePlatform,
+  type Offer,
+} from '../../../runtime/store-billing';
 import { LangToggle, LanguageProvider, useLang } from '../../i18n/LanguageContext';
 import './store.css';
 
 const endpoint = '/v1/me/annual-plans/store';
 async function loadStore(signal: AbortSignal) {
-  const { data } = await api.post<StoreCatalog>(endpoint, { platform: storePlatform }, { signal });
+  const { data } = await api.post<StoreCatalog>(
+    endpoint,
+    { platform: catalogPlatform },
+    { signal },
+  );
   const session =
-    data.store && !signal.aborted
+    storePlatform && data.store && !signal.aborted
       ? await connectStore(data.store, data.countryCode).catch(() => null)
       : null;
   return { catalog: data, session };
@@ -71,18 +80,18 @@ function Subscription({ userId }: { userId: string }) {
   const [notice, setNotice] = useState<'confirmed' | 'pending' | 'none' | null>(null);
   const [busy, setBusy] = useState(false);
   const query = useQuery({
-    queryKey: ['store-subscription', userId, storePlatform],
+    queryKey: ['store-subscription', userId, catalogPlatform],
     queryFn: ({ signal }) => loadStore(signal),
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    enabled: Boolean(storePlatform && userId),
+    enabled: Boolean(catalogPlatform && userId),
   });
   const catalog = query.data?.catalog;
   const session = query.data?.session;
   const membership = catalog?.membership;
   const storeName =
-    (membership?.platform ?? storePlatform) === 'mobile-ios' ? 'App Store' : 'Google Play';
+    (membership?.platform ?? catalogPlatform) === 'mobile-ios' ? 'App Store' : 'Google Play';
   const locked = busy || query.isFetching;
   const reconcile = async (offer?: Offer) => {
     if (!session || locked) return;
@@ -114,7 +123,7 @@ function Subscription({ userId }: { userId: string }) {
       setBusy(false);
     }
   };
-  if (!storePlatform || !userId)
+  if (!catalogPlatform || !userId)
     return (
       <p role="status">
         {ar

@@ -323,7 +323,9 @@ function WorkspaceChrome({
   // keyed composer, while the list keeps its scroll position.
   const inMessages = Boolean(useMatch('/provider/messages/*'));
   // The map owns its own full-bleed surface, so the bar would only cover it.
-  const hideTopBar = location.pathname.startsWith('/provider/jobs');
+  const hideTopBar =
+    location.pathname.startsWith('/provider/jobs') ||
+    location.pathname.startsWith('/provider/requests/');
 
   return (
     <div
@@ -579,6 +581,7 @@ function ProviderAppRoutes({ checksWorkspaceAccess }: { checksWorkspaceAccess: b
       />
 
       <Route path="jobs" element={workspace('/provider/jobs', <LiveJobsScreen />)} />
+      <Route path="requests/:requestId" element={workspace('/provider/jobs', <LiveJobsScreen />)} />
       <Route path="bids" element={workspace('/provider/bids', <MyBidsScreen />)} />
       {/* The BID_ACCEPTED notification links here; the list shows the bid. */}
       <Route path="bids/:bidId" element={workspace('/provider/bids', <MyBidsScreen />)} />

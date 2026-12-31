@@ -63,7 +63,7 @@ async function deployedDocument(origin, name) {
 
 /** Validate the public website files before signing. Compare the deployment
  * with the same trusted identifiers, never with values copied from the server. */
-export async function verifyAssociations({ webDir, host, env, live }) {
+export async function verifyAssociations({ webDir, host, env, live, platform }) {
   const origin = productionWebOrigin(
     {
       HSM_WEB_ORIGIN: env.HSM_WEB_ORIGIN ?? host.origin,
@@ -74,7 +74,9 @@ export async function verifyAssociations({ webDir, host, env, live }) {
   if (host.href !== origin + '/' || typeof live !== 'boolean')
     throw new Error('Expected the canonical app-link host and an explicit verification mode');
 
-  const files = associationFiles(env, { required: true });
+  if (platform !== undefined && !['android', 'ios'].includes(platform))
+    throw new Error('Unknown association platform');
+  const files = associationFiles(env, { required: platform ?? true });
   const dir = join(webDir, '.well-known');
   if (!(await lstat(dir)).isDirectory()) throw new Error('Expected a real .well-known directory');
   for (const [name, expected] of Object.entries(files)) {

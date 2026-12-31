@@ -168,7 +168,12 @@ afterEach(() => {
 
 describe('actual route table with deferred pages', () => {
   it('loads no private experience for the selector, an anonymous visit, or an unauthorized admin visit', async () => {
-    const router = renderRoute('/select');
+    const router = renderRoute('/?utm_source=launch');
+    expect(await screen.findByRole('heading', { name: 'App selector' })).toBeVisible();
+    expect(router.state.location.search).toBe('?utm_source=launch');
+    await act(async () => {
+      await router.navigate('/select');
+    });
     expect(await screen.findByRole('heading', { name: 'App selector' })).toBeVisible();
     expect(state.imports).toEqual({
       admin: 0,
@@ -335,7 +340,18 @@ it.each([
 
 it('runs auth guards on a web push landing and refuses untrusted destinations', async () => {
   const router = renderRoute('/open?path=%2Fhome%2Fmessages%2Fconv1');
+  // A cold push opens a loader-only route. Wait for the real link validator
+  // and contracts module before looking for the redirected login screen.
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
   expect(await screen.findByRole('heading', { name: 'Login /home/messages/conv1' })).toBeVisible();
+  await act(async () => {
+    await router.navigate('/open?path=%2Fprovider%2Fmessages%2Fconv2');
+  });
+  expect(
+    await screen.findByRole('heading', { name: 'Login /provider/messages/conv2' }),
+  ).toBeVisible();
   await act(async () => {
     await router.navigate('/open?path=https%3A%2F%2Fbad.example');
   });

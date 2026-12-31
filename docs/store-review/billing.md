@@ -4,12 +4,12 @@ Use the [privacy inventory](privacy-inventory.md) and [review accounts and scree
 
 ## What customers receive
 
-| Benefit                                   | Browser                               | Professional app                                 | Customer app              |
+| Benefit                                   | Browser                               | Professional mode                                 | Customer mode              |
 | ----------------------------------------- | ------------------------------------- | ------------------------------------------------ | ------------------------- |
 | Bookings, visits, repairs and inspections | Existing field settlement             | Existing field settlement                        | Existing field settlement |
 | Bundle redeemable solely for field work   | Field settlement only                 | Field settlement only                            | Field settlement only     |
-| Basic professional plan                   | Free                                  | Free                                             | No billing SDK            |
-| Pro, Pro Plus and Business                | Authenticated annual account checkout | Store-managed annual subscriptions where enabled | No billing SDK            |
+| Basic professional plan                   | Free                                  | Free                                             | No purchase UI            |
+| Pro, Pro Plus and Business                | Authenticated annual account checkout | Store-managed annual subscriptions where enabled | No purchase UI            |
 
 There is no consumable SKU or paid physical bundle in the current catalog. The benefit classification reserves these paths for future products. Digital features include job capacity, specialties and request visibility. Do not mix them into an external field bundle. A future consumable also needs a fulfillment ledger before it can be sold.
 
@@ -21,8 +21,8 @@ There is no consumable SKU or paid physical bundle in the current catalog. The b
 ## Server and store setup
 
 1. Deploy migration `20261228130000_store_memberships` before updating the API. The new table holds the verified current term for each profile and ledger environment. It creates no cash, settlement or receipt records.
-2. Register the professional bundle IDs from `apps/web/mobile-apps.json` with Apple and Google. Configure the In-App Purchase capability, app signing, store products and agreement status. Use one annual, auto-renewing subscription per paid tier, mutually exclusive in the store, without trials, promotions, installment plans or family sharing. Keep SKU identities stable and separate across environments. The UI omits non-annual and unsupported introductory offers.
-3. Link the professional apps to a dedicated RevenueCat project with production store credentials kept out of this repository. Configure server notifications from both stores, and the current offering with one package per product. Set the restore behavior to **Keep with original App User ID**. Use only identified customers. Keep sandbox and live projects, app identities, webhook credentials and API keys separate.
+2. Register the unified bundle ID from `apps/web/mobile-apps.json` with Apple and Google. Configure the In-App Purchase capability, app signing, store products and agreement status. Use one annual, auto-renewing subscription per paid tier, mutually exclusive in the store, without trials, promotions, installment plans or family sharing. Keep SKU identities stable and separate across environments. The UI omits non-annual and unsupported introductory offers.
+3. Link the unified iOS and Android identities to a dedicated RevenueCat project with production store credentials kept out of this repository. Configure server notifications from both stores, and the current offering with one package per product. Set the restore behavior to **Keep with original App User ID**. Use only identified customers. Keep sandbox and live projects, app identities, webhook credentials and API keys separate.
 4. Set `STORE_REST_KEY` to a server-only RevenueCat v1 secret key. Set `STORE_WEBHOOK_TOKEN` to a unique, high-entropy secret of at least 32 characters. Configure RevenueCat to POST all lifecycle events to `/v1/annual-plans/webhooks/store` over HTTPS with the exact Authorization value `Bearer <STORE_WEBHOOK_TOKEN>`. Monitor failed deliveries and retries. The endpoint treats an authenticated event as a signal to re-read the subscriber over HTTPS.
 5. Supply `STORE_CATALOG` as JSON on the API. Below is a disabled example using placeholder public SDK identifiers. Map each approved work market to its actual storefront code. Replace every SKU with its exact store value. On Play, set `receiptId` when the subscriber dictionary key differs from the SDK product identifier. Dedicate one Play product to a single annual base plan. Do not reuse the product for shorter periods.
 6. Set the matching mode for the deployment. Enable sales in sandbox only after testing the webhook, refund and restore paths. Production activation is a separate operator action. Missing or invalid settings keep new store sales closed. Avoid removing historical product mappings when withdrawing a plan from sale.

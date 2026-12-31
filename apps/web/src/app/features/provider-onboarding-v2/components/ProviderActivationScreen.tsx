@@ -129,7 +129,11 @@ export function ProviderActivationScreen({
     upgrade.mutate();
   }, [upgrade]);
 
-  const backToProfile = () => navigate('/provider');
+  // /provider would route an applicant straight back here. Closing the form
+  // must leave the customer session intact, even after a refused upgrade.
+  const closeActivation = () => navigate('/select', { replace: true });
+  const contactSupport = () => navigate('/provider/support');
+  const denied = upgrade.error?.response?.status === 403;
 
   /**
    * A visitor who already activated belongs elsewhere — but ONLY if they are
@@ -161,7 +165,7 @@ export function ProviderActivationScreen({
         title={copy.syncTitle}
         subtitle={copy.syncSubtitle}
         progress={5}
-        onClose={backToProfile}
+        onClose={closeActivation}
         closeBusy={upgrade.isPending}
         padded={false}
         // The prototype pins a primary action to the bottom of this screen too
@@ -335,7 +339,7 @@ export function ProviderActivationScreen({
                   </ProviderButton>
                 )}
                 {refused && (
-                  <ProviderButton tone="secondary" onClick={backToProfile}>
+                  <ProviderButton tone="secondary" onClick={contactSupport}>
                     {copy.contactSupportCta}
                   </ProviderButton>
                 )}
@@ -352,7 +356,7 @@ export function ProviderActivationScreen({
     <OnboardingShell
       title={copy.activateTitle}
       progress={0}
-      onClose={backToProfile}
+      onClose={closeActivation}
       closeBusy={upgrade.isPending}
       // The hero is FULL BLEED, so this screen supplies its own gutter.
       //
@@ -376,16 +380,18 @@ export function ProviderActivationScreen({
         <ProviderButton
           className="w-full"
           style={PRIMARY_ACTION_STYLE}
-          onClick={onActivate}
+          onClick={denied ? contactSupport : onActivate}
           disabled={upgrade.isPending}
           aria-busy={upgrade.isPending || undefined}
           data-testid="activation-cta"
         >
-          {upgrade.isPending
-            ? copy.activatePending
-            : upgrade.isError
-              ? copy.upgradeRetryCta
-              : copy.activateCta}
+          {denied
+            ? copy.contactSupportCta
+            : upgrade.isPending
+              ? copy.activatePending
+              : upgrade.isError
+                ? copy.upgradeRetryCta
+                : copy.activateCta}
         </ProviderButton>
       }
     >
@@ -439,7 +445,7 @@ export function ProviderActivationScreen({
 
           {/* The upgrade request itself failing is a different fact from the
             rotation failing, and gets its own message. Nothing was changed on
-            the account, so the only action is to try again. */}
+            the account. A denied upgrade requires review, not another write. */}
           {upgrade.isError && (
             <div
               ref={recoveryRef}
@@ -450,8 +456,8 @@ export function ProviderActivationScreen({
             >
               <ProviderNotice
                 tone="danger"
-                title={copy.upgradeFailedTitle}
-                description={copy.upgradeFailedBody}
+                title={denied ? copy.syncRefusedTitle : copy.upgradeFailedTitle}
+                description={denied ? copy.upgradeDeniedBody : copy.upgradeFailedBody}
               />
             </div>
           )}
