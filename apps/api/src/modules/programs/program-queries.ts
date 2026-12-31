@@ -54,18 +54,19 @@ export async function myPrograms(db: PrismaTx, userId: string, now: Date): Promi
   ]);
   let code: null | string = null;
   if (provider && allowed && policy.settings.referralsEnabled) {
-    code =
-      provider.programCode?.code ??
-      (
-        await db.programCode.upsert({
-          where: { providerProfileId: provider.id },
-          update: {},
-          create: {
-            providerProfileId: provider.id,
-            code: randomBytes(6).toString('hex').toUpperCase(),
-          },
-        })
-      ).code;
+    code = provider.programCode?.code ?? null;
+    if (!code) {
+      // Two devices can open the same screen before the first code exists.
+      await db.programCode.createMany({
+        data: [
+          { providerProfileId: provider.id, code: randomBytes(6).toString('hex').toUpperCase() },
+        ],
+        skipDuplicates: true,
+      });
+      code =
+        (await db.programCode.findUnique({ where: { providerProfileId: provider.id } }))?.code ??
+        null;
+    }
   }
   const [counts, founder] = provider
     ? await Promise.all([

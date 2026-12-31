@@ -23,10 +23,12 @@ export async function deferOverlappingRewards(
     if (grant.startsAt.getTime() >= cursor) break;
     const remaining =
       grant.endsAt.getTime() - Math.max(paidStart.getTime(), grant.startsAt.getTime());
-    const from = new Date(cursor);
+    // The grant columns are UTC timestamp without time zone. Pass ISO strings
+    // so the PostgreSQL session zone cannot shift the remaining term.
+    const from = new Date(cursor).toISOString();
     cursor += remaining;
     shifted.push(
-      Prisma.sql`(${grant.id}::text, ${from}::timestamp, ${new Date(cursor)}::timestamp)`,
+      Prisma.sql`(${grant.id}::text, ${from}::timestamp, ${new Date(cursor).toISOString()}::timestamp)`,
     );
   }
   if (shifted.length)

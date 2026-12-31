@@ -149,7 +149,7 @@ export function Ambassador({ data, ar }: { data: MyPrograms; ar: boolean }) {
                 ? `يحصل السفير المعتمد على ${duration(ambassadorDays, ar)} كحافز إضافي لكل إحالة مؤهلة بعد المراجعة.`
                 : `Approved ambassadors earn ${duration(ambassadorDays, ar)} in bonus time per qualifying referral after review.`)}
           </p>
-          {status === 'ACTIVE' && weeklyGoal > 0 && (
+          {ambassador?.status === 'ACTIVE' && weeklyGoal > 0 && (
             <label className="block space-y-2 text-sm font-bold">
               <span className="flex flex-wrap justify-between gap-2">
                 {ar ? 'إحالات مؤهلة خلال آخر 7 أيام' : 'Qualified referrals in the last 7 days'}

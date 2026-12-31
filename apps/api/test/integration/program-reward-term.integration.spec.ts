@@ -78,7 +78,10 @@ gated('Promotion entitlement and paid plan coexistence', () => {
     });
     expect(await plan(paidStart)).toBe('business');
     for (let i = 0; i < 2; i++)
-      await prisma.$transaction((tx) => deferOverlappingRewards(tx, id, paidStart, paidEnd));
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'Asia/Damascus'`;
+        await deferOverlappingRewards(tx, id, paidStart, paidEnd);
+      });
     const shifted = await read();
     expect(await plan(paidEnd)).toBe('pro');
     expect(shifted[0].startsAt).toEqual(paidEnd);
