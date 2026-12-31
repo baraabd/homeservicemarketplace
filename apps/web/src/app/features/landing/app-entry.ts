@@ -9,7 +9,9 @@ export type MarketplaceIdentity = Pick<MeResponse, 'status' | 'customerRoleRevok
 // capabilities, and only the activation screen can request an upgrade.
 export function marketplaceEntry(user: MarketplaceIdentity | null) {
   const active = user?.status === 'ACTIVE' && !isTechnicalOnlySession(user.roles);
-  const customer = active && !user.customerRoleRevoked && user.roles.includes('customer');
+  // Older accounts may predate explicit customer membership. Match the
+  // publication guard: an explicit revocation takes precedence over any role.
+  const customer = active && !user.customerRoleRevoked;
   const professional = active && user.roles.includes('provider');
   return { customer, professional, canApply: customer && !professional };
 }

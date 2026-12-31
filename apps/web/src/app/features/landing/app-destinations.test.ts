@@ -24,6 +24,11 @@ describe('public app entry', () => {
   });
 
   it('only offers role enrolment to an active customer and preserves a valid professional role', () => {
+    expect(marketplaceEntry({ status: 'ACTIVE', roles: [] })).toEqual({
+      customer: true,
+      professional: false,
+      canApply: true,
+    });
     expect(marketplaceEntry({ status: 'ACTIVE', roles: ['customer'] })).toEqual({
       customer: true,
       professional: false,

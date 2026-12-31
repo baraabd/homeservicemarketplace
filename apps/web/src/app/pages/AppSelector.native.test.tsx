@@ -122,6 +122,16 @@ describe('BAmrak mobile entry', () => {
     expect(session.logout).not.toHaveBeenCalled();
   });
 
+  it('keeps both entrances for a legacy provider without a separate customer membership', () => {
+    session.user = { status: 'ACTIVE', roles: ['provider'] };
+    start();
+    expect(screen.getByTestId('app-card-seeker')).toHaveAttribute('href', '/home');
+    fireEvent.click(screen.getByTestId('app-card-provider'));
+    fireEvent.click(screen.getByTestId('profile-open-customer'));
+    expect(screen.getByTestId('profile-open-provider')).toHaveAttribute('href', '/provider');
+    expect(session.logout).not.toHaveBeenCalled();
+  });
+
   it('keeps withdrawn customer access hidden when the professional role still exists', () => {
     session.user = { status: 'ACTIVE', roles: ['customer', 'provider'], customerRoleRevoked: true };
     start();
