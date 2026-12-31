@@ -136,7 +136,7 @@ export default function GuestProvider() {
               {ar ? 'ابدأ ملفك المهني' : 'Start your profile'}
             </Link>
           </section>
-          <FounderOffer ar={ar} />
+          {!nativeRuntime && <FounderOffer ar={ar} />}
           <ProviderPageHeader
             title={ar ? 'كيف تحصل على حجز؟' : 'How do bookings work?'}
             subtitle={
