@@ -3,6 +3,9 @@ import {
   ARTICLE_CATEGORY_LABELS,
   articleReadMinutes,
   articleSponsorAfter,
+  guideArt,
+  guidePictureAfter,
+  guideSource,
   isArticleSponsorUrl,
   type ArticleSponsor,
   type PublishedGuide,
@@ -41,16 +44,27 @@ function sponsorship(ad: ArticleSponsor) {
   <bdi dir="ltr">${escape(destination.hostname)}</bdi></div></aside>`;
 }
 
-function story(guide: GuideDocument) {
+function storyBlock(value: string) {
+  if (value.startsWith('## ')) return '<h2>' + escape(value.slice(3)) + '</h2>';
+  const source = guideSource(value);
+  if (!source) return '<p>' + escape(value) + '</p>';
+  return `<p class="source"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">اقرأ المصدر على <bdi dir="ltr">${escape(new URL(source).hostname)}</bdi> ↗</a></p>`;
+}
+
+function story(guide: GuideDocument, art: ReturnType<typeof guideArt>) {
   const blocks = guide.body.trim().split(/\n\s*\n/u);
   const ad = guide.sponsor;
   const after = ad && articleSponsorAfter(blocks, ad.position);
+  const pictureAfter = art && guidePictureAfter(blocks);
   return blocks
     .map((value, i) => {
-      const text = value.startsWith('## ')
-        ? '<h2>' + escape(value.slice(3)) + '</h2>'
-        : '<p>' + escape(value) + '</p>';
-      return text + (ad && i + 1 === after ? sponsorship(ad) : '');
+      let html = storyBlock(value);
+      if (art && i + 1 === pictureAfter) {
+        html += `<figure><img width="500" height="300" src="${escape(art.inside)}" alt="${escape(art.insideAlt)}" loading="lazy" decoding="async">
+        <figcaption>${escape(art.caption)}</figcaption></figure>`;
+      }
+      if (ad && i + 1 === after) html += sponsorship(ad);
+      return html;
     })
     .join('\n');
 }
@@ -75,7 +89,10 @@ export function guideDocument(guide: GuideDocument) {
   const summary = escape(guide.summary);
   const category = guide.category ?? 'planning';
   const label = ARTICLE_CATEGORY_LABELS[category].ar;
-  const image = site + '/bamrak/journal/' + category + '.webp';
+  const art = guideArt(guide.slug);
+  const cover = art?.cover ?? '/bamrak/journal/' + category + '.webp';
+  const coverAlt = escape(art?.coverAlt ?? '');
+  const image = site + cover;
   const publisher = { '@type': 'Organization', name: 'بأمرك', url: site + '/' };
   const schema = JSON.stringify({
     '@context': 'https://schema.org',
@@ -106,7 +123,8 @@ export function guideDocument(guide: GuideDocument) {
 <meta name="description" content="${summary}"><link rel="canonical" href="${canonical}">
 <meta property="og:type" content="article"><meta property="og:url" content="${canonical}">
 <meta property="og:title" content="${title}"><meta property="og:description" content="${summary}">
-<meta property="og:image" content="${image}"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:image" content="${escape(image)}"><meta name="twitter:card" content="summary_large_image">
+${coverAlt ? `<meta property="og:image:alt" content="${coverAlt}">` : ''}
 <meta property="article:published_time" content="${guide.publishedAt.toISOString()}">
 <meta property="article:modified_time" content="${guide.modifiedAt.toISOString()}">
 <style>${readerStyle}</style><script type="application/ld+json">${schema}</script>
@@ -117,8 +135,8 @@ export function guideDocument(guide: GuideDocument) {
 <h1>${title}</h1>
 <p class="intro">${summary}</p>
 <div class="byline"><b>تحرير بأمرك</b><time datetime="${guide.modifiedAt.toISOString()}">آخر تحديث ${updated}</time></div>
-<img class="cover" width="619" height="410" alt="" src="/bamrak/journal/${category}.webp" fetchpriority="high">
-<div class="story">${story(guide)}</div></article>
+<img class="cover${art ? ' illustrated' : ''}" width="${art ? 500 : 619}" height="${art ? 300 : 410}" alt="${coverAlt}" src="${escape(cover)}" fetchpriority="high">
+<div class="story">${story(guide, art)}</div></article>
 <div class="actions"><a class="action" href="${action}">${category === 'professional' ? 'افتح دليل المهني' : 'اختر خدمة منزلية'}</a>
 <a href="${escape(share)}" target="_blank" rel="noopener noreferrer nofollow">شارك عبر واتساب ↗</a></div>
 ${recommended(guide.related ?? [])}
