@@ -75,6 +75,7 @@ vi.mock('leaflet/dist/leaflet.css', () => ({}));
 // happy-dom runs.
 vi.mock('sonner', () => ({
   toast: {
+    info: vi.fn(),
     success: vi.fn(),
     error: vi.fn(),
     dismiss: vi.fn(),
@@ -1096,17 +1097,16 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
 
   it('does not open a different job when the linked job is no longer available', async () => {
     mockBaseFlow();
+    vi.mocked(toast.info).mockClear();
     renderProvider('/provider/requests/unavailable');
-    expect(
-      await screen.findByRole('button', {
-        name: /pull up to see requests|اسحب للأعلى لرؤية الطلبات/i,
-      }),
-    ).toBeVisible();
-    expect(screen.queryByTestId('job-detail-overlay')).toBeNull();
     await waitFor(() =>
-      expect(mock.history.get.some((req) => req.params?.ids === 'unavailable')).toBe(true),
+      expect(toast.info).toHaveBeenCalledWith(
+        expect.stringMatching(/request is currently unavailable|تعذّر فتح هذا الطلب/),
+      ),
     );
+    expect(mock.history.get.some((req) => req.params?.ids === 'unavailable')).toBe(true);
     expect(screen.queryByTestId('job-detail-overlay')).toBeNull();
+    expect(mock.history.post.filter((req) => req.url === '/v1/provider/bids')).toHaveLength(0);
   });
 
   it.each(['SYP', 'SAR'])(

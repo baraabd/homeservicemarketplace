@@ -39,7 +39,7 @@ describe('notification destinations', () => {
     ).toBe('/provider/messages/thread-1');
   });
 
-  it('opens an existing policy/onboarding/admin workflow without inventing an absent route', () => {
+  it('opens existing onboarding, job and administrative destinations', () => {
     expect(
       notificationDestination(notification({ deepLink: '/provider/onboarding' }), 'provider'),
     ).toBe('/provider/onboarding');
@@ -57,10 +57,15 @@ describe('notification destinations', () => {
         notification({ resourceType: 'REQUEST', resourceId: 'request-1' }),
         'provider',
       ),
-    ).toBeNull();
+    ).toBe('/provider/requests/request-1');
+    for (const link of ['/provider/profile/work-area', '/provider/profile-corrections']) {
+      expect(notificationDestination(notification({ deepLink: link }), 'provider')).toBe(link);
+    }
   });
 
   it.each([
+    '/provider/requests/request-1/accept',
+    '/provider/requests/unknown/private',
     'https://outside.example/',
     '//outside.example/',
     '/\\outside.example/',
