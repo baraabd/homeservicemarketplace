@@ -200,7 +200,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
             )}
             <div className="bm-grid">
               {view.items.map((item) => (
-                <div key={item.id} className="grid gap-1 text-center">
+                <div key={item.id} className="bm-service-card">
                   <button
                     className="bm-tile"
                     type="button"
@@ -213,11 +213,12 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
                     <strong>{label(item)}</strong>
                   </button>
                   <Link
-                    className="py-2 text-sm font-bold text-blue-800 underline"
+                    className="bm-service-details"
                     to={'/services/' + item.slug}
+                    aria-label={(ar ? 'تفاصيل ' : 'About ') + label(item)}
                   >
-                    {ar ? 'تفاصيل ' : 'About '}
-                    {label(item)}
+                    {ar ? 'تفاصيل' : 'About'}
+                    <ArrowUpRight size={14} className="bm-arrow" aria-hidden />
                   </Link>
                 </div>
               ))}
