@@ -8,6 +8,7 @@ import {
   HttpStatus,
   Param,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -24,6 +25,7 @@ import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { ListNotificationsQueryDto } from './dto/list-notifications.query';
 import { MarkAllNotificationsReadDto } from './dto/mark-all-notifications-read.dto';
+import { MailLocaleDto } from './dto/mail-locale.dto';
 import { NotificationsService } from './notifications.service';
 
 // /v1/me/notifications — Seeker-facing notification feed (Sprint 3,
@@ -70,6 +72,16 @@ export class NotificationsController {
     // Sprint 5.5: optional `?experience=` scopes the count to one
     // user-experience drawer.
     return this.notifications.unreadCount(user.id, query.experience);
+  }
+
+  @UseGuards(CsrfGuard)
+  @Put('mail-locale')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async setMailLocale(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: MailLocaleDto,
+  ): Promise<void> {
+    await this.notifications.setMailLocale(user.id, body.locale);
   }
 
   @UseGuards(CsrfGuard)

@@ -1,7 +1,6 @@
 import { signFeedback, verifyFeedbackSignature } from './feedback-signature';
 
-// R21 — generic-hmac-v1 feedback authentication. This is the provider-neutral
-// contract; vendor formats are not implemented (no service selected).
+// R21 — generic-hmac-v1 feedback authentication. Native Resend fixtures are separate.
 
 const SECRET = 's'.repeat(40);
 const NOW = 1_800_000_000_000;

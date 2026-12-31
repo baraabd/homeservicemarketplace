@@ -144,6 +144,16 @@ if (import.meta.hot) import.meta.hot.dispose(() => documentReads.dispose());
 api.interceptors.request.use(async (config: RetryableConfig) => {
   config._authScope ??= authRequestScope();
   requireCurrentScope(config);
+  // Choose the app language, which may differ from the browser default.
+  // Keep the original language for any retry of this same challenge.
+  if (
+    config.baseURL === API_BASE_URL &&
+    config.url?.startsWith('/v1/auth/') &&
+    !config.headers.has('Accept-Language')
+  ) {
+    const lang = document.documentElement.lang;
+    if (lang === 'ar' || lang === 'en') config.headers.set('Accept-Language', lang);
+  }
   // Preserve the originating surface across navigation and an auth retry.
   if (!config.headers.has(TECHNICAL_APPLICATION_HEADER))
     config.headers.set(TECHNICAL_APPLICATION_HEADER, currentTechnicalApplication());

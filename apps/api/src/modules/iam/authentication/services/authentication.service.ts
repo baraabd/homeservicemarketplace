@@ -1,3 +1,4 @@
+import { saveMailLocale, type MailLocale } from '../../../../infrastructure/mail/mail-locale';
 import { verifiedRegistration, stitch } from '../../../tracking/tracking.identity';
 import { fromHeader } from '../../../tracking/tracking.repository';
 import { enqueueMarketplaceEvent } from '../../../notifications/marketplace/events';
@@ -72,6 +73,7 @@ export interface LoginInput extends ContactIdentityInput {
 
 export interface ClientContext {
   tracking?: string;
+  locale?: MailLocale;
   device: DeviceMetadata;
   requestId: string | null;
 }
@@ -237,6 +239,7 @@ export class AuthenticationService {
         // rollback leaves no message behind.
         const mail = await this.delivery.enqueue(
           {
+            locale: ctx.locale,
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,
@@ -303,6 +306,7 @@ export class AuthenticationService {
       });
       if (activated.count !== 1)
         throw new BadRequestException({ code: 'AUTH_INVALID_CREDENTIALS' });
+      if (ctx.locale) await saveMailLocale(trx, user.id, ctx.locale);
       await notifyCustomerActivation(trx, user, ctx.tracking);
       await this.audit.record(
         {
@@ -347,6 +351,7 @@ export class AuthenticationService {
         );
         return this.mail.enqueue(
           {
+            locale: ctx.locale,
             template: 'auth.email_verification',
             to: user.email,
             userId: user.id,
@@ -470,6 +475,7 @@ export class AuthenticationService {
       );
       const mail = await this.delivery.enqueue(
         {
+          locale: ctx.locale,
           ...contact,
           userId: found.id,
           rawCode: challenge.rawCode,
@@ -535,6 +541,7 @@ export class AuthenticationService {
         const challenge = await this.otp.issue(user.id, purpose, trx, contact, prepared);
         const ticket = await this.delivery.enqueue(
           {
+            locale: ctx.locale,
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,
@@ -647,6 +654,7 @@ export class AuthenticationService {
         await this.attempts.recordSuccess(user.id, trx);
       const roleRows = await this.users.listRoles(user.id, trx);
       const roles = roleRows.map((r) => r.role.name);
+      if (ctx.locale) await saveMailLocale(trx, user.id, ctx.locale);
       const issued = await this.sessions.createForLogin(
         {
           userId: user.id,
@@ -728,6 +736,7 @@ export class AuthenticationService {
         }
         const mail = await this.delivery.enqueue(
           {
+            locale: ctx.locale,
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,
@@ -887,6 +896,7 @@ export class AuthenticationService {
         );
         return this.mail.enqueue(
           {
+            locale: ctx.locale,
             template: 'auth.password_reset',
             to: user.email,
             userId: user.id,
@@ -971,6 +981,7 @@ export class AuthenticationService {
         );
         const ticket = await this.delivery.enqueue(
           {
+            locale: ctx.locale,
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,
@@ -1090,6 +1101,7 @@ export class AuthenticationService {
         const challenge = await this.otp.issue(user.id, purpose, trx, contact);
         const ticket = await this.delivery.enqueue(
           {
+            locale: ctx.locale,
             ...contact,
             userId: user.id,
             rawCode: challenge.rawCode,

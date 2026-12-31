@@ -21,6 +21,13 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// A missing preference preserves the default for existing accounts.
+model UserMailPreference {
+  userId String @id
+  locale String @db.VarChar(2)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
 model User {
   publicProfileConsents             PublicProfileConsent[]
   id                                String                         @id @default(cuid())
@@ -55,6 +62,7 @@ model User {
   mfaBackupCodes                    MfaBackupCode[]
   pushDevices                       PushDevice[]
   notifications                     Notification[]
+  mailPreference                    UserMailPreference?
   oauthAccounts                     OauthAccount[]
   providerProfile                   ProviderProfile?
   serviceRequestEvents              ServiceRequestEvent[]
