@@ -141,6 +141,32 @@ describe('BAmrak delivery routing', () => {
     expect(mockSendMail.mock.calls[0][0]).not.toHaveProperty('headers');
   });
 
+  it('keeps SMTP active for a blank webhook secret from Compose', async () => {
+    const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected'));
+    const adapter = new NodemailerMailAdapter(
+      makeConfig({ ...resend, RESEND_WEBHOOK_SECRET: '  ', SMTP_REPLY_TO: '  ' }),
+    );
+    adapter.onModuleInit();
+    await adapter.send(mail);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(mockSendMail).toHaveBeenCalledTimes(1);
+    expect(mockSendMail.mock.calls[0][0]).not.toHaveProperty('replyTo');
+  });
+
+  it('omits an empty reply address from the tagged Resend request', async () => {
+    const fetcher = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(Response.json({ id: '47231d29-b3df-4870-8d35-cadf57f41c7c' }));
+    const adapter = new NodemailerMailAdapter(
+      makeConfig({ ...resend, RESEND_WEBHOOK_SECRET: 'fixture', SMTP_REPLY_TO: '' }),
+    );
+    adapter.onModuleInit();
+    await adapter.send(mail);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).not.toHaveProperty('reply_to');
+    expect(mockSendMail).not.toHaveBeenCalled();
+  });
+
   it('never retries over SMTP when a tagged API submission times out', async () => {
     const fetcher = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('timeout'));
     const adapter = new NodemailerMailAdapter(

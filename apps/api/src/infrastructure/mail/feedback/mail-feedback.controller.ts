@@ -72,7 +72,7 @@ export class MailFeedbackController {
     const id = req.header('svix-id') ?? '';
     const payload = this.authenticatedBody(
       req,
-      this.config.get('RESEND_WEBHOOK_SECRET'),
+      this.config.get('RESEND_WEBHOOK_SECRET')?.trim(),
       (secret, raw) =>
         verifyResendSignature(
           secret,

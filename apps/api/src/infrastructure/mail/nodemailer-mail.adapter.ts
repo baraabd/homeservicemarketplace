@@ -76,14 +76,15 @@ export class NodemailerMailAdapter extends MailPort implements OnModuleInit {
 
   async send(message: MailMessage): Promise<MailSendResult> {
     const from = brandedSender(this.config.get('SMTP_FROM'));
-    const replyTo = this.config.get('SMTP_REPLY_TO');
+    // Nest can fall back to the raw Compose value when validation yields undefined.
+    const replyTo = this.config.get('SMTP_REPLY_TO')?.trim() || undefined;
     const deliveryId = isResendRelay(this.config.get('SMTP_HOST'))
       ? deliveryIdFromMessageId(message.messageId ?? '')
       : null;
 
     // Tags provide durable webhook correlation when the relay replaces Message-ID.
     // Once submitted, an ambiguous API outcome must never trigger SMTP fallback.
-    if (deliveryId && this.config.get('RESEND_WEBHOOK_SECRET')) {
+    if (deliveryId && this.config.get('RESEND_WEBHOOK_SECRET')?.trim()) {
       const submit = () =>
         sendResendMail(this.config.get('SMTP_PASS') ?? '', message, from, replyTo);
       return this.telemetry ? this.telemetry.callDependency('resend', 'send', submit) : submit();
