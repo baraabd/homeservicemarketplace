@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import type { ServiceCategorySummary as Service } from '@homeservicemarketplace/contracts';
 import { useServiceCategories } from '../../../lib/use-service-categories';
+import { useIdentityState } from '../../../lib/use-identity-state';
 import { useLang } from '../../i18n/LanguageContext';
 import { ServiceArtwork } from '../../components/home/ServiceArtwork';
 import { matchServices } from '../../components/home/service-matches';
@@ -40,9 +41,10 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
   const professional =
     choice === 'provider' ||
     (choice === null && !!user?.roles?.includes('provider') && !user.roles.includes('customer'));
-  const [tradeId, setTradeId] = useState('');
-  const [query, setQuery] = useState('');
-  const [group, setGroup] = useState('');
+  const identity = user?.id ?? 'guest';
+  const [tradeId, setTradeId] = useIdentityState(identity, '');
+  const [query, setQuery] = useIdentityState(identity, '');
+  const [group, setGroup] = useIdentityState(identity, '');
   const [params, setParams] = useSearchParams();
   const title = useRef<HTMLHeadingElement>(null);
   const catalog = useServiceCategories();
@@ -101,6 +103,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
   return (
     <>
       <LandingHero
+        key={identity}
         ar={ar}
         intro={copy.intro}
         services={services}

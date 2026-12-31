@@ -60,6 +60,7 @@ export function ServiceSearch({
       <form
         className="bm-search"
         role="search"
+        aria-label={ar ? 'البحث عن خدمة' : 'Service search'}
         onSubmit={(event) => {
           event.preventDefault();
           if (!disabled) onSubmit();

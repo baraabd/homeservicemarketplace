@@ -122,7 +122,7 @@ describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary'
     await waitFor(() =>
       expect(screen.getByTestId('app-card-seeker')).toHaveAttribute('href', '/home'),
     );
-    const search = () => screen.getByRole('search').querySelector('input')!;
+    const search = () => screen.getByRole('textbox', { name: /Find a service|ابحث عن خدمة/ });
     fireEvent.change(search(), { target: { value: 'Notes for the first account only' } });
     expect(search()).toHaveValue('Notes for the first account only');
     await act(async () => {
