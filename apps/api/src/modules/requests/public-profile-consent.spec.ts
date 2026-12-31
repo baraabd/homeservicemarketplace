@@ -152,7 +152,9 @@ describe('Voluntary public directory publication', () => {
     expect(html.text).toContain('حلب');
     expect(html.text).toContain('نجارة');
     expect(html.text).toContain('&lt;script&gt;');
-    expect(html.text).not.toMatch(/<script>|private-owner|private-id|متوسط التقييم|example\.test/);
+    expect(html.text).not.toMatch(
+      /<script\b|private-owner|private-id|متوسط التقييم|example\.test/iu,
+    );
     const xml = await http()
       .get(sitemap)
       .expect(200)

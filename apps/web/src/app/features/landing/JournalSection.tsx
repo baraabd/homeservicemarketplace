@@ -9,7 +9,7 @@ const Latest = lazy(async () => ({
 export function JournalSection() {
   const ar = useLang().lang === 'ar';
   const section = useRef<HTMLElement>(null);
-  const [visible, setVisible] = useState(
+  const [visible, setVisible] = useState<boolean>(
     () => typeof window !== 'undefined' && !window.IntersectionObserver,
   );
   useEffect(() => {

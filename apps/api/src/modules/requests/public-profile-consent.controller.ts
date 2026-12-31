@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
+import { PublicationThrottle } from '../../infrastructure/throttle/publication-throttle';
 import { Equals, IsInt, Min } from 'class-validator';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 import { AppError } from '../../shared/errors/app-error';
@@ -83,6 +84,7 @@ export class PublicProfilePageController {
   }
 
   @Get(':handle')
+  @PublicationThrottle()
   @Header('Cache-Control', 'private, no-store')
   @Header('Content-Security-Policy', pageCsp)
   async page(@Param('handle') handle: string, @Res() response: Response) {
