@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "composite": true,
+    "target": "ES2020",
     "resolveJsonModule": true,
     "noEmit": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
@@ -25,6 +26,12 @@
     "src/app/features/landing/information.ts",
     "src/app/features/landing/local/content.ts",
     "src/app/features/landing/search-identity.ts",
-    "src/app/features/landing/service-guides.ts"
+    "src/app/features/landing/service-guides.ts",
+    "src/app/features/landing/calculators/catalog.ts",
+    "src/app/features/landing/calculators/finishes.ts",
+    "src/app/features/landing/calculators/model.ts",
+    "src/app/features/landing/calculators/utilities.ts",
+    "src/app/features/provider-tools/tile-estimate.ts",
+    "src/lib/normalize-decimal-digits.ts"
   ]
 }

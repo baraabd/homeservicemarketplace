@@ -1,3 +1,4 @@
+import { forService } from './calculators/catalog';
 import type { SearchPage } from './search-identity';
 
 // Only specialties with specific editorial guidance get a generated page.
@@ -125,23 +126,8 @@ export function serviceGuide(slug: string, label: string, ar: boolean): SearchPa
     links: [
       { href: '/cities', label: ar ? 'دليل المدن' : 'City guides' },
       { href: '/guides', label: ar ? 'مقارنة العروض' : 'Compare quotes' },
-      { href: '/tools', label: ar ? 'أدوات مفيدة' : 'Useful tools' },
+      ...forService(slug, ar),
+      { href: '/tools', label: ar ? 'كل الحاسبات المنزلية' : 'All home calculators' },
     ],
-  };
-}
-
-export function toolsGuide(ar: boolean): SearchPage {
-  const heading = ar ? 'أدوات مفيدة' : 'Useful tools';
-  return {
-    path: '/tools',
-    heading,
-    title: ar
-      ? 'حاسبات البلاط والدهان وصافي العرض | بأمرك'
-      : 'Tile, paint and quote calculators | BAmrak',
-    description: ar
-      ? 'قدّر كمية البلاط أو الدهان، واحسب صافي العرض بعد المواد والنقل. النتائج تقديرية وتبقى على جهازك.'
-      : 'Estimate tiles, paint or quote margin after materials and travel. Estimates stay on your device.',
-    sections: [],
-    links: [{ href: '/guides', label: ar ? 'مركز المعرفة' : 'Guides' }],
   };
 }

@@ -40,6 +40,8 @@ export type PageIdentity = Pick<SearchPage, 'title' | 'description' | 'path' | '
 export function breadcrumbs(page: PageIdentity, ar: boolean) {
   const links = [{ href: '/', label: ar ? 'بأمرك' : 'BAmrak' }];
   const parts = page.path.split('?')[0].split('/').filter(Boolean);
+  if (parts[0] === 'tools' && parts.length > 1)
+    links.push({ href: '/tools', label: ar ? 'حاسبات المنزل' : 'Home calculators' });
   if (parts[0] === 'cities' && parts.length > 1) {
     links.push({ href: '/cities', label: ar ? 'المدن' : 'Cities' });
     if (parts.length > 2 && page.city)
@@ -75,7 +77,7 @@ export function searchHead(page: PageIdentity, ar: boolean, origin: string) {
   const type =
     page.path === '/about'
       ? 'AboutPage'
-      : page.path.startsWith('/apps/') || page.path === '/press' || page.path === '/tools'
+      : page.path.startsWith('/apps/') || page.path === '/press' || page.path.startsWith('/tools/')
         ? 'WebPage'
         : 'CollectionPage';
   const document = {
@@ -86,6 +88,19 @@ export function searchHead(page: PageIdentity, ar: boolean, origin: string) {
     description: page.description,
     inLanguage: ar ? 'ar-SY' : 'en',
     isPartOf: website,
+    ...(page.path.startsWith('/tools/')
+      ? {
+          mainEntity: {
+            '@type': 'WebApplication',
+            name: page.title.split(' | ')[0],
+            url,
+            applicationCategory: 'UtilitiesApplication',
+            operatingSystem: 'Any',
+            inLanguage: ar ? 'ar-SY' : 'en',
+            isAccessibleForFree: true,
+          },
+        }
+      : {}),
     ...(trail.length > 1
       ? {
           breadcrumb: {
