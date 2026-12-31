@@ -6,7 +6,7 @@ export type { MailLocale } from '../mail-locale';
 // Darker brand accents preserve contrast with white button text.
 export const mailThemes = {
   customer: { accent: '#a43e05', tint: '#fff5ed', ar: 'بأمرك', en: 'BAmrak' },
-  provider: { accent: '#4338ca', tint: '#eef2ff', ar: 'بأمرك للمهنيين', en: 'BAmrak Pro' },
+  provider: { accent: '#4338ca', tint: '#eef2ff', ar: 'بأمرك', en: 'BAmrak' },
   admin: { accent: '#33415c', tint: '#f1f5f9', ar: 'بأمرك للإدارة', en: 'BAmrak Admin' },
 };
 
