@@ -115,12 +115,27 @@ test('authenticated draft opens from a fresh owner-scoped intake read', async ({
   await page.goto('/');
   const resume = page.getByRole('button', { name: 'Resume unfinished request' });
   await expect(resume).toBeVisible();
+  await expect(resume).toHaveAccessibleDescription(/eligible professionals/);
   await expect(page.locator('.bm-hero')).not.toContainText(draft.description);
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/v1/me/request-intakes/intake-owned', async (route) => {
+    await pending;
+    await route.fallback();
+  });
   const loaded = page.waitForRequest((r) =>
     r.url().endsWith('/v1/me/request-intakes/intake-owned'),
   );
-  await resume.click();
-  await loaded;
+  try {
+    await resume.click();
+    await loaded;
+    await expect(page.getByRole('dialog')).toContainText('Loading the questions');
+    await expect(page.getByRole('dialog').locator('textarea')).toHaveCount(0);
+  } finally {
+    release();
+  }
   await expect(page.getByRole('dialog')).toContainText('Where do you see the leak?');
   expect(await page.evaluate(() => JSON.stringify(history.state))).not.toContain('intake-owned');
 });

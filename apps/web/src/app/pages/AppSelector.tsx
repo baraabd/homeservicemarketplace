@@ -122,7 +122,12 @@ export function AppSelector() {
         <div className="bm-wrap flex justify-end text-slate-700">
           <PrivacyChoices />
         </div>
-        <ServiceDiscovery signedIn={!!user} loading={isLoading} blocked={blocked} />
+        <ServiceDiscovery
+          key={user?.id ?? 'guest'}
+          signedIn={!!user}
+          loading={isLoading}
+          blocked={blocked}
+        />
         <AppAccess signedIn={!!user} />
         <div className="bm-wrap bm-section">
           <form

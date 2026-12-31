@@ -42,7 +42,7 @@ export function ServiceSearch({
           <button
             type="button"
             onClick={onClear}
-            aria-label={ar ? 'تغيير الخدمة' : 'Change service'}
+            aria-label={serviceLabel(selected, ar) + (ar ? '، تغيير الخدمة' : ', change service')}
           >
             {serviceLabel(selected, ar)} <X size={15} aria-hidden />
           </button>

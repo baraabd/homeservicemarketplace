@@ -116,6 +116,21 @@ afterEach(() => {
 });
 
 describe('Public entry hierarchy — Seeker + Provider primary, Admin secondary', () => {
+  it('clears the private description when a different account takes over the tab', async () => {
+    mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
+    renderRouter();
+    await waitFor(() =>
+      expect(screen.getByTestId('app-card-seeker')).toHaveAttribute('href', '/home'),
+    );
+    const search = () => screen.getByRole('search').querySelector('input')!;
+    fireEvent.change(search(), { target: { value: 'Notes for the first account only' } });
+    expect(search()).toHaveValue('Notes for the first account only');
+    await act(async () => {
+      qc.setQueryData(['auth', 'me'], { ...MOCK_ME, id: 'another-customer' });
+    });
+    await waitFor(() => expect(search()).toHaveValue(''));
+  });
+
   // The primary roles precede the secondary staff links.
   it('renders Seeker and Provider in the primary container, Admin in the secondary container', () => {
     renderRouter();

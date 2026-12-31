@@ -66,9 +66,23 @@ export function ResumeRequest({
     }
   };
   return (
-    <button type="button" className="bm-resume" onClick={resume}>
-      <FilePenLine size={17} aria-hidden />
-      {ar ? 'متابعة طلبك غير المكتمل' : 'Resume unfinished request'}
-    </button>
+    <div className="bm-draft">
+      <button
+        type="button"
+        className="bm-resume"
+        onClick={resume}
+        aria-describedby={localId ? undefined : 'bm-resume-scope'}
+      >
+        <FilePenLine size={17} aria-hidden />
+        {ar ? 'متابعة طلبك غير المكتمل' : 'Resume unfinished request'}
+      </button>
+      {!localId && (
+        <small id="bm-resume-scope">
+          {ar
+            ? 'عند النشر سيرى طلبك المهنيون المؤهلون. لطلب خاص، ابدأ من صفحة المهني.'
+            : 'Publishing shares this request with eligible professionals. For a private job, start from the professional’s profile.'}
+        </small>
+      )}
+    </div>
   );
 }

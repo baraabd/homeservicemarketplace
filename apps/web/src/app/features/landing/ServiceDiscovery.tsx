@@ -74,7 +74,10 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
     path: '/' + pagePath(view.page),
   });
   const disabled = loading || (professional ? isTechnicalOnlySession(user?.roles) : blocked);
-  const trade = services.find((s) => s.id === tradeId) ?? services[0];
+  // Returning professionals see their own work before any illustrative jobs.
+  const trade =
+    services.find((s) => s.id === tradeId) ??
+    (user?.roles.includes('provider') ? undefined : services[0]);
   const selectTrade = (service: Service) => setTradeId(service.id);
   const selectTile = (service: Service) => {
     if (!professional) return choose(service);

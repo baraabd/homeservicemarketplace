@@ -55,7 +55,7 @@ export function LandingHero({
   const active = isAuthenticated && !sessionExpired && !isDegraded && user?.status === 'ACTIVE';
   const heading = professional
     ? ar
-      ? ['خبرتك مطلوبة،', 'وسّع شغلك', ' مع بأمرك']
+      ? ['خبرتك مطلوبة،', 'وسّع شغلك', '']
       : ['Your skills,', 'more opportunities', '.']
     : ar
       ? ['صيانة بيتك،', 'بأمرك', ' وعلى أصولها']

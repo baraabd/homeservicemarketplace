@@ -58,6 +58,10 @@
 .bm-hero .bm-intro p {
   font-size: clamp(0.97rem, 1.22vw, 1.1rem);
 }
+.bm-draft {
+  color: var(--mute);
+  text-wrap: pretty;
+}
 .bm-resume {
   width: fit-content;
   min-height: 44px;
@@ -90,7 +94,7 @@
   flex-wrap: wrap;
 }
 .bm-selection + .bm-search,
-.bm-resume + .bm-search {
+.bm-draft + .bm-search {
   margin-top: 0.5rem;
 }
 .bm-selection button {
