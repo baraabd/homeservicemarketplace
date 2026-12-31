@@ -73,19 +73,17 @@ export class AdminActivityService {
     return { scope, permissions };
   }
 
-  async list(
+  async list<K extends ActivitySection>(
     actorId: string,
-    section: string,
+    section: K,
     q: ActivityQuery,
-  ): Promise<ActivityPage<ActivitySection>> {
+  ): Promise<ActivityPage<K>> {
     assertSection(section);
     checkRange(q);
     const { scope } = await this.reviewer(actorId);
     const query = pageSql(plan(section, q, scope), q);
     const [result] =
-      await this.db.client.$queryRaw<Pick<ActivityPage<ActivitySection>, 'items' | 'total'>[]>(
-        query,
-      );
+      await this.db.client.$queryRaw<Pick<ActivityPage<K>, 'items' | 'total'>[]>(query);
     return { ...result, limit: q.limit ?? 20, page: q.page ?? 1 };
   }
 

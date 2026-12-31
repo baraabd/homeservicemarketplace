@@ -125,12 +125,19 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
         cases: 1,
       });
       const search = new URLSearchParams({
-        q: 'الخطيب لين',
+        query: 'الخطيب لين',
         activity: 'draft',
         service,
         sort: 'chats',
       });
-      const result = await admin.request<ActivityPage<'users'>>(root + '/users?' + search);
+      const directory = '/v1/admin/users?view=activity';
+      expect((await admin.request(directory + '&limit=51')).status).toBe(400);
+      expect((await admin.request('/v1/admin/users?view=other')).status).toBe(400);
+      expect((await admin.request('/v1/admin/users?page=1')).status).toBe(400);
+      expect((await admin.request(directory + '&cursor=other')).status).toBe(400);
+      const result = await admin.request<ActivityPage<'users'>>(directory + '&' + search);
+      expect(result.headers.get('cache-control')).toContain('no-store');
+      expect(result.headers.get('etag')).toBeTruthy();
       expect(result.body.items.map((u) => u.id)).toEqual([users.seeker]);
       for (const q of ['%', 'ـ', '_%']) {
         const literal = await admin.request<ActivityPage<'users'>>(

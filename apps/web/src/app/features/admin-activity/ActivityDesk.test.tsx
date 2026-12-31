@@ -18,6 +18,7 @@ vi.mock('../../../lib/auth-provider', () => ({
 }));
 
 const path = '/v1/admin/activity/';
+const directory = '/v1/admin/users';
 const summary: ActivitySummary = {
   users: 22,
   requests: 12,
@@ -75,7 +76,9 @@ const page = (items: unknown[]) => ({ items, total: items.length, limit: 20, pag
 let http: MockAdapter;
 let qc: QueryClient;
 const last = (endpoint: string) =>
-  http.history.get.filter((call) => call.url === path + endpoint).at(-1)?.params;
+  http.history.get
+    .filter((call) => call.url === (endpoint === 'users' ? directory : path + endpoint))
+    .at(-1)?.params;
 
 beforeEach(() => {
   http = new MockAdapter(api);
@@ -83,7 +86,7 @@ beforeEach(() => {
   http.onGet('/v1/admin/roles').reply(200, { items: [{ id: 'r1', name: 'customer' }] });
   http.onGet(path + 'summary').reply(200, summary);
   http
-    .onGet(path + 'users')
+    .onGet(directory)
     .reply(({ params }) => [200, { ...page([user]), total: 22, page: params.page }]);
   http.onGet(path + 'users/' + user.id).reply(200, user);
   http.onGet(path + 'requests').reply(200, page([job]));
@@ -129,7 +132,8 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
   fireEvent.click(button('تطبيق التصفية'));
   await waitFor(() =>
     expect(last('users')).toMatchObject({
-      q: user.email,
+      query: user.email,
+      view: 'activity',
       city: 'Aleppo',
       from: '2026-09-01',
       activity: 'published',
@@ -183,7 +187,7 @@ it('validates ranges and keeps saved filters local to the section, with paginati
   expect(button('June review')).toBeVisible();
   fireEvent.click(button('Close'));
   fireEvent.click(button('Clear filters'));
-  await waitFor(() => expect(last('users')).toEqual({ page: 1, limit: 20 }));
+  await waitFor(() => expect(last('users')).toEqual({ view: 'activity', page: 1, limit: 20 }));
   fireEvent.click(button('Saved searches'));
   fireEvent.click(button('June review'));
   await waitFor(() =>
@@ -267,7 +271,7 @@ it('allows request maps while rejecting malformed or irrelevant detail paths', (
 it('opens account controls separately and refreshes the activity directory after a status change', async () => {
   const detail = '/v1/admin/users/' + user.id;
   let status = 'ACTIVE';
-  http.onGet(path + 'users').reply(() => [200, page([{ ...user, status }])]);
+  http.onGet(directory).reply(() => [200, page([{ ...user, status }])]);
   http.onGet(detail).reply(() => [
     200,
     {

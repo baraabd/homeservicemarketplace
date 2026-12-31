@@ -13,6 +13,14 @@ import { adminUsersQueryKeys } from '../../../lib/admin/admin-users-api';
 
 export type SummaryFilters = Pick<ActivityQuery, 'city' | 'service' | 'from' | 'to'>;
 
+function readEndpoint(path: string, params: ActivityQuery | { cursor?: string }) {
+  if (path === 'users') {
+    const { q, ...filters } = params as ActivityQuery;
+    return { url: '/v1/admin/users', params: { ...filters, view: 'activity', query: q } };
+  }
+  return { url: '/v1/admin/activity/' + path, params };
+}
+
 /** Rooted under users so a role or sign-in change also refreshes this directory. */
 function useActivityRead<T>(
   path: string,
@@ -20,10 +28,11 @@ function useActivityRead<T>(
   poll = false,
 ) {
   const { user } = useAuth();
+  const endpoint = readEndpoint(path, params);
   return useQuery({
     queryKey: [...adminUsersQueryKeys.root, 'activity', user?.id, path, params],
     queryFn: async ({ signal }) =>
-      (await api.get<T>('/v1/admin/activity/' + path, { params, signal })).data,
+      (await api.get<T>(endpoint.url, { params: endpoint.params, signal })).data,
     enabled: Boolean(user?.id),
     retry: false,
     staleTime: 0,

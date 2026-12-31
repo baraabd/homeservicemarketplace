@@ -102,7 +102,7 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
     extra: {
       '/activity/summary': summary,
       '/activity/users/customer-1': customer,
-      '/activity/users': pageOf(customer),
+      '/admin/users?': pageOf(customer),
       '/activity/requests/repair-1': job,
       '/activity/requests': pageOf(job),
       '/activity/bids/bid-1': bid,

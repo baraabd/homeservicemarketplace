@@ -1,3 +1,4 @@
+import type { ActivitySection } from '@homeservicemarketplace/contracts';
 import { Controller, Get, Header, Param, Query, UseGuards, UseInterceptors } from '@nestjs/common';
 import { CurrentUser } from '../../iam/authentication/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
@@ -27,7 +28,7 @@ export class AdminActivityController {
   @Header('Cache-Control', 'private, no-store')
   list(
     @CurrentUser() actor: AuthenticatedUser,
-    @Param('section') section: string,
+    @Param('section') section: ActivitySection,
     @Query() query: ActivityQueryDto,
   ) {
     return this.activity.list(actor.id, section, query);

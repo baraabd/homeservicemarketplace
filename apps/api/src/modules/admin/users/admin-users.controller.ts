@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -10,8 +11,10 @@ import {
   Post,
   Query,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type {
+  ActivityPage,
   AdminUserMutationResponse,
   AdminUserSummary,
   ListAdminRolesResponse,
@@ -27,7 +30,9 @@ import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.
 import { RolesGuard } from '../../iam/authorization/guards/roles.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
-import { ListAdminUsersQueryDto } from './dto/list-admin-users.query';
+import { DisputePrivacyInterceptor } from '../../disputes/dispute-privacy.interceptor';
+import { AdminActivityService } from '../activity/activity.service';
+import { AdminDirectoryQueryPipe, type AdminDirectoryQuery } from './dto/list-admin-users.query';
 import { UpdateUserStatusDto } from './dto/update-user-status.dto';
 import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { AdminUserRolesService } from './admin-user-roles.service';
@@ -44,13 +49,22 @@ export class AdminUsersController {
   constructor(
     private readonly users: AdminUsersService,
     private readonly memberships: AdminUserRolesService,
+    private readonly activity: AdminActivityService,
   ) {}
 
-  @UseGuards(PermissionsGuard)
+  @UseGuards(CurrentAdminGuard, PermissionsGuard)
+  @UseInterceptors(DisputePrivacyInterceptor)
   @Permissions('user:read:any')
   @Get()
   @HttpCode(HttpStatus.OK)
-  list(@Query() query: ListAdminUsersQueryDto): Promise<ListAdminUsersResponse> {
+  @Header('Cache-Control', 'private, no-store')
+  list(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(AdminDirectoryQueryPipe) query: AdminDirectoryQuery,
+  ): Promise<ListAdminUsersResponse | ActivityPage<'users'>> {
+    if ('view' in query) {
+      return this.activity.list(actor.id, 'users', { ...query, q: query.query ?? query.q });
+    }
     return this.users.list(query);
   }
 
