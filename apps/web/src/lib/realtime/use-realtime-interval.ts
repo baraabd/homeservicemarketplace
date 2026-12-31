@@ -7,7 +7,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 import { useMemo, useSyncExternalStore } from 'react';
 import { useRealtimePolicy } from './policy';
-import { isRealtimeSocketReady, subscribeRealtimeSocket } from './socket-client';
+import { isRealtimeSocketReady, subscribeRealtimeSocket } from './socket-session';
 
 export function isTerminalQueryError(error: unknown): boolean {
   const status = (error as { response?: { status?: number } } | null)?.response?.status;

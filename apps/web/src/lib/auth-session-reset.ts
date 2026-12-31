@@ -2,7 +2,7 @@ import { toast } from 'sonner';
 import type { QueryClient } from '@tanstack/react-query';
 import { invalidateAuthRequests } from './auth-session-boundary';
 import { isAuthConfigurationQuery } from './auth-policy-query';
-import { closeRealtimeSocket } from './realtime/socket-client';
+import { closeRealtimeSocket } from './realtime/socket-session';
 
 /** Discard private state without cancelling the session read that verified a new owner. */
 export function clearPreviousAccountData(client: QueryClient): void {

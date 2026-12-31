@@ -9,6 +9,20 @@ import type {
 import { authRequestScope } from '../auth-session-boundary';
 import { observeDirectTransport } from '../direct-transport';
 
+import {
+  bindRealtimeSocket,
+  closeRealtimeSocket,
+  getActiveSocket,
+  isRealtimeSocketReady,
+  publishReadiness,
+} from './socket-session';
+export {
+  closeRealtimeSocket,
+  getActiveSocket,
+  isRealtimeSocketReady,
+  subscribeRealtimeSocket,
+} from './socket-session';
+
 // Sprint 7.0 (refined) — thin Socket.IO client wrapper.
 //
 // Resolves the realtime URL from the same VITE_API_URL the REST
@@ -26,29 +40,6 @@ import { observeDirectTransport } from '../direct-transport';
 // Durable mutations stay on REST. Client emits request authorized subscriptions,
 // publish short-lived typing hints or signal an in-app voice call. They never
 // carry message text or audio samples.
-
-let activeSocket: Socket | null = null;
-let clearActiveHandshake: (() => void) | null = null;
-let activeReady = false;
-const readinessListeners = new Set<(socket: Socket | null) => void>();
-
-function publishReadiness(socket: Socket | null): void {
-  activeReady = socket !== null;
-  for (const listener of readinessListeners) listener(socket);
-}
-
-export function isRealtimeSocketReady(): boolean {
-  return activeReady && activeSocket?.connected === true;
-}
-
-/** Observes the single page-owned connection. No hook opens a second socket. */
-export function subscribeRealtimeSocket(listener: (socket: Socket | null) => void): () => void {
-  readinessListeners.add(listener);
-  listener(isRealtimeSocketReady() ? activeSocket : null);
-  return () => {
-    readinessListeners.delete(listener);
-  };
-}
 
 function resolveSocketUrl(): string {
   const fromEnv = import.meta.env.VITE_API_URL?.trim();
@@ -106,10 +97,10 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
   let ready = false;
   const scope = authRequestScope();
   const connectionFailure = (code: 'NETWORK_ERROR' | 'REQUEST_TIMEOUT') => {
-    if (activeSocket === sock && scope === authRequestScope())
+    if (getActiveSocket() === sock && scope === authRequestScope())
       observeDirectTransport('realtime_connection').report(code);
   };
-  clearActiveHandshake = () => {
+  const clearHandshake = () => {
     clearTimeout(handshakeTimer);
     ready = false;
   };
@@ -144,7 +135,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     ready = true;
     clearTimeout(handshakeTimer);
     opts.onReady?.(ack as RealtimeConnectionAck);
-    if (activeSocket === sock && sock.connected) publishReadiness(sock);
+    if (getActiveSocket() === sock && sock.connected) publishReadiness(sock);
   });
   sock.on('disconnect', (reason) => {
     ready = false;
@@ -153,7 +144,7 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     if (reason === 'ping timeout') connectionFailure('REQUEST_TIMEOUT');
     else if (reason === 'transport error' || reason === 'transport close')
       connectionFailure('NETWORK_ERROR');
-    if (activeSocket === sock) publishReadiness(null);
+    if (getActiveSocket() === sock) publishReadiness(null);
     opts.onDisconnect?.(reason);
   });
   sock.on('connect_error', (error) => {
@@ -161,33 +152,18 @@ export function openRealtimeSocket(opts: OpenRealtimeSocketOptions): Socket {
     opts.onConnectError?.(error);
   });
   sock.on('realtime.recover', () => {
-    if (ready && activeSocket === sock && sock.connected) opts.onRecovery?.();
+    if (ready && getActiveSocket() === sock && sock.connected) opts.onRecovery?.();
   });
   sock.on('realtime.policy', (value: unknown) => {
-    if (ready && activeSocket === sock && sock.connected) opts.onPolicy?.(value);
+    if (ready && getActiveSocket() === sock && sock.connected) opts.onPolicy?.(value);
   });
   sock.on('realtime.event', (event: RealtimeEvent) => {
     if (ready) opts.onEvent?.(event);
   });
 
-  activeSocket = sock;
+  bindRealtimeSocket(sock, clearHandshake);
   sock.connect();
   return sock;
-}
-
-export function closeRealtimeSocket(): void {
-  publishReadiness(null);
-  clearActiveHandshake?.();
-  clearActiveHandshake = null;
-  if (activeSocket) {
-    activeSocket.removeAllListeners();
-    activeSocket.disconnect();
-    activeSocket = null;
-  }
-}
-
-export function getActiveSocket(): Socket | null {
-  return activeSocket;
 }
 
 // Outbound `subscribe:conversation` ack — server runs the participant
@@ -202,7 +178,7 @@ export interface SubscribeConversationAck {
 export async function subscribeToConversation(
   conversationId: string,
 ): Promise<SubscribeConversationAck> {
-  const sock = activeSocket;
+  const sock = getActiveSocket();
   if (!sock || !sock.connected) return { ok: false, code: 'NOT_CONNECTED' };
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(conversationId)) {
     return { ok: false, code: 'INVALID_CONVERSATION' };
@@ -233,14 +209,14 @@ function supportCommand(
   input: { ticketId: string },
   expectedSocket?: Socket,
 ): Promise<SubscribeConversationAck> {
-  const socket = expectedSocket ?? activeSocket;
+  const socket = expectedSocket ?? getActiveSocket();
   // A lease always releases its original socket, never a new account's one.
   // Leaving an old room grants nothing; joining/typing still requires the
   // current page connection's completed authorization handshake.
   if (
     !socket?.connected ||
     (!(event === 'unsubscribe:support' && expectedSocket) &&
-      (socket !== activeSocket || !isRealtimeSocketReady()))
+      (socket !== getActiveSocket() || !isRealtimeSocketReady()))
   )
     return Promise.resolve({ ok: false, code: 'NOT_CONNECTED' });
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.ticketId))
@@ -260,7 +236,7 @@ function acknowledgedCommand(
     socket
       .timeout(5_000)
       .emit(event, input, (error: Error | null, ack?: SubscribeConversationAck) => {
-        if (socket === activeSocket && socket.connected && (error || !ack)) {
+        if (socket === getActiveSocket() && socket.connected && (error || !ack)) {
           transport.report(error ? 'REQUEST_TIMEOUT' : 'NETWORK_ERROR');
         }
         resolve(
