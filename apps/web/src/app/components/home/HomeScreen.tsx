@@ -20,6 +20,7 @@ import type { RootContext } from '../../Root';
 import { AllLeadsView } from './AllLeadsView';
 import { JobListPagination } from './JobListPagination';
 import { NotificationDrawer, AppNotification } from '../notifications/NotificationDrawer';
+import { inboxDestination, noticeLabel, unifiedInbox } from '../../../lib/marketplace-inbox';
 import { flattenNotificationPages } from '../../../lib/notification-pages';
 import { Snackbar } from '../ds/Snackbar';
 import { AsyncBoundary } from '../../AsyncBoundary';
@@ -249,7 +250,7 @@ function apiNotifToRender(row: ContractNotificationSummary, lang: 'en' | 'ar'): 
   return {
     id: row.id,
     type: uiTypeForNotification(row.type),
-    title: row.title,
+    title: noticeLabel(row.deepLink, lang) + row.title,
     body: row.body,
     time: formatRelativeNotificationTime(row.createdAt, lang),
     read: row.readAt !== null,
@@ -491,6 +492,11 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
 
   const handleNotifTap = (n: AppNotification) => {
     setNotifOpen(false);
+    if (unifiedInbox && n.deepLink?.startsWith('/provider/')) {
+      const destination = inboxDestination(n.deepLink);
+      if (destination) navigate(destination);
+      return;
+    }
     setTimeout(() => {
       const target = resolveNotificationTarget(
         {
@@ -924,7 +930,11 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
               <ProfileTab
                 notifications={notifications}
                 onMarkAllRead={markAllRead}
-                onMarkRead={markRead}
+                onMarkRead={(id) => {
+                  markRead(id);
+                  const row = unifiedInbox && notifications.find((item) => item.id === id);
+                  if (row) handleNotifTap(row);
+                }}
                 unreadCount={unreadCount}
                 notificationsStatus={notificationsStatus}
                 onRetryNotifications={retryNotifications}
@@ -946,7 +956,10 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   return (
     <div
       className="flex flex-col bg-slate-50 dark:bg-slate-900"
-      style={{ height: activeTab === 'messages' ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)' }}
+      style={{
+        height:
+          activeTab === 'messages' ? 'var(--chat-height, 100dvh)' : 'var(--app-height, 100svh)',
+      }}
     >
       {/* ══ TOP BAR ══════════════════════════════════════════════════════════ */}
       <div className="flex-shrink-0 bg-white/95 dark:bg-slate-800/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-700 shadow-sm z-30 relative">

@@ -5,7 +5,7 @@ import type {
   NotificationExperience,
 } from '@homeservicemarketplace/contracts';
 
-const EXPERIENCES = ['seeker', 'provider', 'admin'] as const;
+const EXPERIENCES = ['seeker', 'provider', 'admin', 'marketplace'] as const;
 
 // Query-string DTO for GET /v1/me/notifications. All fields optional.
 // `forbidNonWhitelisted: true` (set globally) blocks IDOR vectors like

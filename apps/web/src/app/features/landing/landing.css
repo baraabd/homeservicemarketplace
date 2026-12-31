@@ -70,7 +70,6 @@
 .bm-heading,
 .bm-tabs,
 .bm-options,
-.bm-stores,
 .bm-footer nav,
 .bm-footer .bm-wrap > div,
 .bm-city {
@@ -112,8 +111,7 @@
 }
 .bm-header nav a,
 .bm-options a,
-.bm-footer a,
-.bm-stores a {
+.bm-footer a {
   padding-block: 0.65rem;
 }
 .bm :is(.bm-header, .bm-footer, .bm-options) a:not(.bm-button, .bm-brand):hover {
@@ -156,8 +154,7 @@
 .bm-heading,
 .bm-tabs,
 .bm-options,
-.bm-footer nav,
-.bm-stores {
+.bm-footer nav {
   flex-wrap: wrap;
 }
 .bm-heading {
@@ -206,7 +203,7 @@
 .bm-role h3 {
   font-size: 1.5rem;
 }
-.bm-role > svg {
+.bm-role h3 svg {
   color: #ad5200;
 }
 .bm-role p {
@@ -220,23 +217,50 @@
   background: linear-gradient(135deg, #e7f2ff, #f7f9ff);
   border-color: #d0e3ff;
 }
-.bm-provider > svg {
+.bm-provider h3 svg {
   color: var(--blue);
 }
 .bm-provider .bm-button {
   background: var(--blue);
 }
-.bm-options,
-.bm-stores {
+.bm-options {
   gap: 0.95rem;
 }
-.bm-stores {
-  font-size: 0.8rem;
-  color: var(--mute);
-  gap: 0.5rem;
+.bm-account-note {
+  margin-block-start: 0.6rem;
+  font-size: 0.925rem;
 }
-.bm-stores a {
-  text-decoration: underline;
+.bm-installed .bm-header {
+  inset-block-start: var(--safe-top, 0px);
+}
+.bm-installed #apps {
+  margin-block: 1rem 1.5rem;
+}
+.bm-installed .bm-roles {
+  gap: 0.8rem;
+  margin-block-start: 1rem;
+}
+.bm-installed .bm-role {
+  gap: 0.4rem;
+  padding: 1rem;
+}
+.bm-installed .bm-role h3 {
+  font-size: 1.18rem;
+}
+.bm-installed .bm-role p {
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.bm-installed .bm-options {
+  width: 100%;
+  gap: 0.2rem 1rem;
+  margin-block-start: 0.3rem;
+}
+.bm-installed .bm-options .bm-button {
+  flex: 1 0 100%;
+}
+.bm-installed .bm-options a {
+  min-height: 44px;
 }
 .bm-tools {
   background: #f5f9fe;

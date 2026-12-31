@@ -22,14 +22,15 @@ const env = {
   HSM_WEB_ORIGIN: 'https://app.example.test',
   VITE_API_URL: 'https://api.example.test',
 };
-const args = ['provider', 'android'];
+const args = ['unified', 'android'];
 const fixture = (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bamrak-mobile-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 };
 
-test('both shells refuse remote pages, cleartext, debug inspection and bridge logs', () => {
+test('the unified shell refuses remote pages, cleartext, debug inspection and bridge logs', () => {
+  assert.equal(apps.length, 1);
   for (const app of apps) {
     const config = bridgeConfiguration(app);
     assert.deepEqual(config.server, {
@@ -38,7 +39,8 @@ test('both shells refuse remote pages, cleartext, debug inspection and bridge lo
       iosScheme: 'capacitor',
       cleartext: false,
     });
-    assert.equal(config.appId, app.id);
+    assert.equal(config.appId, 'com.bamrak.client');
+    assert.equal(config.appName, 'بأمرك BAmrak');
     assert.equal(config.loggingBehavior, 'none');
     assert.equal(config.android.allowMixedContent, false);
     for (const os of ['android', 'ios'])
@@ -49,9 +51,11 @@ test('both shells refuse remote pages, cleartext, debug inspection and bridge lo
 test('release mode never falls through to preview or accepts insecure origins', () => {
   for (const options of [
     ['admin', 'ios'],
+    ['provider', 'ios'],
+    ['seeker', 'android'],
     [...args, '--debug'],
     [...args, '--release', '--skip'],
-    ['provider', 'other'],
+    ['unified', 'other'],
   ])
     assert.throws(() => packagingOptions(options, env));
   for (const [field, bad] of Object.entries({
@@ -63,7 +67,7 @@ test('release mode never falls through to preview or accepts insecure origins', 
   }))
     assert.throws(() => packagingOptions(args, { ...env, [field]: bad }));
   for (const platform of ['android', 'ios']) {
-    const release = ['seeker', platform, '--release'];
+    const release = ['unified', platform, '--release'];
     assert.throws(() => packagingOptions(release, env), /MOBILE_VERSION/);
     const versioned = { ...env, MOBILE_VERSION_CODE: '9', MOBILE_VERSION_NAME: '1.2.3' };
     assert.throws(() => packagingOptions(release, versioned), /Production origins|dotenv/);
@@ -74,7 +78,7 @@ test('release mode never falls through to preview or accepts insecure origins', 
           HSM_WEB_ORIGIN: 'https://app.bamrak.tld',
           VITE_API_URL: 'https://api.bamrak.tld',
         }),
-      /APPLE_TEAM_ID|dotenv/,
+      platform === 'ios' ? /APPLE_TEAM_ID|dotenv/ : /CLIENT_ANDROID_SHA256|dotenv/,
     );
   }
 });
@@ -88,7 +92,13 @@ test('web tooling sees only explicitly public inputs, without inherited signing 
     VITE_UNREVIEWED: 'excluded',
     NODE_OPTIONS: 'excluded',
   });
-  assert.equal(child.VITE_APP_SURFACE, 'provider');
+  assert.equal(child.VITE_APP_SURFACE, 'unified');
+  assert.equal(child.VITE_PROVIDER_ONBOARDING_V2, 'true');
+  assert.equal(
+    webEnvironment(options, { ...env, VITE_PROVIDER_ONBOARDING_V2: 'false' })
+      .VITE_PROVIDER_ONBOARDING_V2,
+    'false',
+  );
   assert.equal(child.VITE_NATIVE_FCM, 'false');
   assert.ok(!Object.values(child).includes('excluded'));
 });
@@ -142,7 +152,7 @@ test('Firebase passes only the selected app public fields, rejects duplicates an
   };
   writeFileSync(path, JSON.stringify(config));
   assert.ok(!JSON.stringify(firebaseClient(path, id)).includes('excluded'));
-  assert.throws(() => firebaseClient(path, apps[1].id));
+  assert.throws(() => firebaseClient(path, 'com.bamrak.professional'), /Expected Firebase/);
   for (const bad of [
     { type: 'service_account' },
     { client: [client, client] },

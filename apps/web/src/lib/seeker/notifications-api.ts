@@ -8,13 +8,10 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { inboxExperience } from '../marketplace-inbox';
 import { markShownNotificationsRead } from '../notification-pages';
 
-// R17-B — the seeker app reads and marks only seeker-experience
-// notifications (deep links under /home/, plus dispute notices, which belong
-// to both participant experiences). Without it the seeker drawer showed the
-// same account's provider rows, and its read-all cleared them.
-const SEEKER_EXPERIENCE = 'seeker' as const;
+const SEEKER_EXPERIENCE = inboxExperience('seeker');
 
 // Thin typed wrappers around the /v1/me/notifications endpoints. All
 // requests carry credentials (api.ts sets `withCredentials: true`);

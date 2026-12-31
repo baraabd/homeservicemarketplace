@@ -129,7 +129,7 @@ function editConfigurations(text, visit) {
 }
 
 export function configureIOS(opts) {
-  const { iosDir, app } = opts;
+  const { iosDir } = opts;
   const { domain, debug, distribution, versionCode, versionName } = options(opts);
   function insert(path, pattern, replacement) {
     const file = join(iosDir, path);
@@ -137,7 +137,7 @@ export function configureIOS(opts) {
     if (old.match(pattern)?.length !== 1) throw new Error('Unexpected iOS template in ' + path);
     writeFileSync(file, old.replace(pattern, replacement));
   }
-  configureIOSPrompts(iosDir, app.surface, insert);
+  configureIOSPrompts(iosDir, insert);
   insert(info, /<\/dict>\s*<\/plist>/g, ats + '\n</dict>\n</plist>');
   insert(delegate, /\n}\s*$/g, pushCallbacks + '}\n');
   writeFileSync(join(iosDir, 'App/App', debug), entitlements(domain, 'development'));
@@ -165,6 +165,7 @@ export function checkNativePayload(bundle, app) {
   const config = JSON.parse(readFileSync(join(bundle, 'capacitor.config.json'), 'utf8'));
   if (
     config.appId !== app.id ||
+    config.appName !== app.name ||
     config.ios?.webContentsDebuggingEnabled !== false ||
     (config.ios.loggingBehavior ?? config.loggingBehavior) !== 'none' ||
     config.server?.cleartext !== false ||
@@ -181,10 +182,9 @@ export function checkNativePayload(bundle, app) {
     'GeolocationPlugin',
     'PushNotificationsPlugin',
     'CAPNetworkPlugin',
+    'PurchasesPlugin',
   ])
     if (!classes.has(name)) throw new Error('Missing iOS plugin ' + name);
-  if (classes.has('PurchasesPlugin') !== (app.surface === 'provider'))
-    throw new Error('Incorrect iOS subscription plugin assignment');
 
   // Inspect the assets copied into the app. A successful web build alone
   // doesn't show that the container actually received the layout rules.
@@ -216,7 +216,7 @@ export function verifyIOS(opts) {
     plist.match(/<key>CAPACITOR_DEBUG<\/key>/g)?.length !== 1
   )
     throw new Error('Unsafe iOS transport, background or debugging configuration');
-  for (const [key, [en, ar]] of Object.entries(usageDescriptions(app.surface))) {
+  for (const [key, [en, ar]] of Object.entries(usageDescriptions())) {
     if (
       !plist.includes(`<key>${key}</key><string>${en}</string>`) ||
       !read('App/App/en.lproj/InfoPlist.strings').includes(`"${key}" = "${en}";`) ||
@@ -265,8 +265,7 @@ export function verifyIOS(opts) {
     'CapacitorNetwork',
     'RevenuecatPurchasesCapacitor',
   ]) {
-    const needed = name !== 'RevenuecatPurchasesCapacitor' || app.surface === 'provider';
-    if (packages.includes('.product(name: "' + name + '"') !== needed)
+    if (!packages.includes('.product(name: "' + name + '"'))
       throw new Error('Invalid iOS package ' + name);
   }
 }

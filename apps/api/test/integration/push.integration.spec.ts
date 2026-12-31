@@ -36,6 +36,11 @@ suite('Push device session scope (real PostgreSQL)', () => {
   beforeAll(async () => {
     db = (await import('@homeservicemarketplace/database')).prisma;
     repository = new PushDeviceRepository({ client: db } as PrismaService);
+    const role = await db.role.upsert({
+      where: { name: 'provider' },
+      create: { name: 'provider' },
+      update: {},
+    });
     await db.user.create({
       data: {
         id: userId,
@@ -43,10 +48,13 @@ suite('Push device session scope (real PostgreSQL)', () => {
         firstName: 'Push',
         lastName: 'Test',
         status: 'ACTIVE',
+        userRoles: { create: { roleId: role.id } },
+        providerProfile: { create: { displayName: 'Push Test', initials: 'PT', status: 'ACTIVE' } },
       },
     });
   });
   afterAll(async () => {
+    await db.providerProfile.deleteMany({ where: { userId } });
     await db.user.deleteMany({ where: { id: userId } });
     await db.$disconnect();
   });
@@ -58,6 +66,7 @@ suite('Push device session scope (real PostgreSQL)', () => {
       status: 401,
     });
     await repository.save(row);
+    expect(await repository.customerRegistration(userId, familyId, 'apns')).toBeNull();
     await repository.save({ ...row, id: randomUUID() });
     expect(await repository.active(userId, 'provider')).toHaveLength(1);
     expect(await repository.active(userId, 'seeker')).toHaveLength(0);
@@ -70,5 +79,41 @@ suite('Push device session scope (real PostgreSQL)', () => {
     await expect(repository.save(row)).rejects.toMatchObject({ status: 401 });
     await repository.remove(userId, familyId);
     expect(await repository.registered(userId, familyId, 'apns')).toBe(false);
+  });
+
+  it('updates only live customer opt-ins, with delivery checked against each current role', async () => {
+    const session = await issue();
+    await repository.save({ ...row, surface: 'seeker' });
+    const original = await repository.customerRegistration(userId, familyId, 'apns');
+    expect(original).not.toBeNull();
+    expect(await repository.customerRegistration(userId, familyId, 'fcm')).toBeNull();
+    expect(await repository.customerRegistration(userId, 'other', 'apns')).toBeNull();
+    expect(await repository.active(userId, 'provider')).toHaveLength(0);
+    const upgraded = Uint8Array.from([7, 8, 9]);
+    expect(await repository.upgrade(original!, upgraded)).toEqual({ count: 1 });
+    expect(await repository.upgrade(original!, upgraded)).toEqual({ count: 0 });
+    expect(await repository.active(userId, 'seeker')).toHaveLength(1);
+    expect(await repository.active(userId, 'provider')).toHaveLength(1);
+    await db.user.update({ where: { id: userId }, data: { providerRoleRevokedAt: new Date() } });
+    expect(await repository.active(userId, 'seeker')).toHaveLength(1);
+    expect(await repository.active(userId, 'provider')).toHaveLength(0);
+    await db.user.update({
+      where: { id: userId },
+      data: { providerRoleRevokedAt: null, customerRoleRevokedAt: new Date() },
+    });
+    expect(await repository.active(userId, 'seeker')).toHaveLength(0);
+    expect(await repository.active(userId, 'provider')).toHaveLength(1);
+    await db.user.update({ where: { id: userId }, data: { customerRoleRevokedAt: null } });
+
+    await repository.save({ ...row, surface: 'seeker' });
+    const enabled = await repository.customerRegistration(userId, familyId, 'apns');
+    await repository.remove(userId, familyId);
+    expect(await repository.upgrade(enabled!, upgraded)).toEqual({ count: 0 });
+    await repository.save({ ...row, surface: 'seeker' });
+    const stale = await repository.customerRegistration(userId, familyId, 'apns');
+    await db.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    expect(await repository.upgrade(stale!, upgraded)).toEqual({ count: 0 });
+    expect(await repository.active(userId, 'provider')).toHaveLength(0);
+    await repository.remove(userId, familyId);
   });
 });

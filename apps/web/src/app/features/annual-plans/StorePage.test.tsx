@@ -12,6 +12,7 @@ vi.mock('../../../lib/auth-provider', () => ({
 }));
 vi.mock('../../../runtime/store-billing', () => ({
   storePlatform: 'mobile-android',
+  catalogPlatform: 'mobile-android',
   connectStore: store.connect,
 }));
 const endpoint = '/v1/me/annual-plans/store';

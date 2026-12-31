@@ -12,7 +12,6 @@ const env = {
   HSM_WEB_ORIGIN: host.origin,
   APPLE_TEAM_ID: 'A123456789',
   CLIENT_ANDROID_SHA256: digest('AB') + ', ' + digest('cd'),
-  PROFESSIONAL_ANDROID_SHA256: digest('01'),
 };
 const apple = 'apple-app-site-association';
 const android = 'assetlinks.json';
@@ -28,16 +27,24 @@ async function fixture(t) {
   return { files, directory, options: { webDir, host, env, live: false } };
 }
 
-test('the verified release covers both app identities and Play signing key rotation', async (t) => {
+test('the verified release covers both roles on one app identity and Play signing key rotation', async (t) => {
   const { files, options } = await fixture(t);
   assert.deepEqual(files[apple].applinks.details, [
     {
       appID: 'A123456789.com.bamrak.client',
-      paths: ['/home/bookings/*', '/home/messages/*', '/home/requests/*', '/r/customer/*'],
-    },
-    {
-      appID: 'A123456789.com.bamrak.professional',
-      paths: ['/provider/bookings/*', '/provider/messages/*', '/provider/bids/*', '/r/provider/*'],
+      paths: [
+        '/home',
+        '/home/bookings/*',
+        '/home/messages/*',
+        '/home/requests/*',
+        '/r/customer/*',
+        '/provider',
+        '/provider/bookings/*',
+        '/provider/messages/*',
+        '/provider/bids/*',
+        '/provider/requests/*',
+        '/r/provider/*',
+      ],
     },
   ]);
   assert.deepEqual(
@@ -47,11 +54,6 @@ test('the verified release covers both app identities and Play signing key rotat
         namespace: 'android_app',
         package_name: 'com.bamrak.client',
         sha256_cert_fingerprints: [digest('AB'), digest('CD')],
-      },
-      {
-        namespace: 'android_app',
-        package_name: 'com.bamrak.professional',
-        sha256_cert_fingerprints: [digest('01')],
       },
     ],
   );
@@ -71,9 +73,8 @@ test('release rejects incomplete and malformed identities or unsafe origins befo
     { APPLE_TEAM_ID: '' },
     { APPLE_TEAM_ID: 'A12345x789' },
     { CLIENT_ANDROID_SHA256: undefined },
-    { PROFESSIONAL_ANDROID_SHA256: '' },
     { CLIENT_ANDROID_SHA256: digest('aa') + ',' + digest('AA') },
-    { PROFESSIONAL_ANDROID_SHA256: 'upload-certificate' },
+    { CLIENT_ANDROID_SHA256: 'upload-certificate' },
     { HSM_WEB_ORIGIN: 'https://other.example.test' },
   ])
     await assert.rejects(verifyAssociations({ ...options, env: { ...env, ...patch }, live: true }));
@@ -87,6 +88,24 @@ test('release rejects incomplete and malformed identities or unsafe origins befo
   assert.equal(requests.mock.callCount(), 0);
 });
 
+test('the first platform can ship independently and cannot substitute the other identity', async (t) => {
+  const { options } = await fixture(t);
+  for (const [platform, other, key, file] of [
+    ['android', 'ios', 'APPLE_TEAM_ID', android],
+    ['ios', 'android', 'CLIENT_ANDROID_SHA256', apple],
+  ]) {
+    const single = { ...env, [key]: undefined };
+    const documents = associationFiles(single, { required: platform });
+    assert.deepEqual(Object.keys(documents), [file]);
+    await verifyAssociations({ ...options, env: single, platform });
+    await assert.rejects(
+      verifyAssociations({ ...options, env: single, platform: other }),
+      /Missing/,
+    );
+  }
+  await assert.rejects(verifyAssociations({ ...options, platform: 'unknown' }), /Unknown/);
+});
+
 test('refuses malformed, overbroad or stale files on disk', async (t) => {
   const { files, directory, options } = await fixture(t);
   for (const [name, document] of [
@@ -95,9 +114,9 @@ test('refuses malformed, overbroad or stale files on disk', async (t) => {
     [apple, JSON.stringify(files[apple]).replace('/home/bookings/*', '/*')],
     [apple, JSON.stringify(files[apple]).replace('A123456789', 'A000000001')],
     [apple, JSON.stringify(files[apple]) + ' '.repeat(128 * 1024)],
-    [android, JSON.stringify(files[android]).replace('com.bamrak.professional', 'com.evil.app')],
+    [android, JSON.stringify(files[android]).replace('com.bamrak.client', 'com.evil.app')],
     [android, JSON.stringify(files[android]).replace(digest('AB'), digest('42'))],
-    [android, JSON.stringify(files[android].slice(0, 1))],
+    [android, JSON.stringify([...files[android], ...files[android]])],
     [
       android,
       JSON.stringify(files[android]).replace('common.handle_all_urls', 'common.get_login_creds'),

@@ -1,10 +1,10 @@
 # Mobile device verification
 
-[Mobile packaging](../.github/workflows/mobile-packaging.yml) runs both roles on GitHub-hosted Linux and macOS when a pull request affects the app or the pipeline. Each role runs independently. No production identities, personal accounts or real booking APIs are needed. A smoke pass covers install and process stability. Continue the [device acceptance checklist](mobile-release.md#credential-free-verification-and-device-acceptance) for permissions, signed domain links, live services and billing.
+[Mobile packaging](../.github/workflows/mobile-packaging.yml) runs one unified app on GitHub-hosted Linux and macOS when a pull request affects the app or the pipeline. Verify each role on that same installation. No production identities, personal accounts or real booking APIs are needed. A smoke pass covers install and process stability. Continue the [device acceptance checklist](mobile-release.md#credential-free-verification-and-device-acceptance) for permissions, signed domain links, live services and billing.
 
 ## Reading a run
 
-Open the job summary for the package, its symbol files and the installation outcome. Download `<platform>-<role>-<run ID>-<attempt>` under **Artifacts** within seven days. The job checks out the event SHA. On a pull request, `manifest.json` distinguishes the tested merge SHA from `sourceSha`, the contributor's head. It records the run and attempt as strings, bundle or binary digest, verified signing information, symbols, and last attempted stage. Use that exact mapping or dSYM for crash analysis. Do not select a mapping by app version alone.
+Open the job summary for the package, its symbol files and the installation outcome. Download `<platform>-unified-<run ID>-<attempt>` under **Artifacts** within seven days. The job checks out the event SHA. On a pull request, `manifest.json` distinguishes the tested merge SHA from `sourceSha`, the contributor's head. It records the run and attempt as strings, bundle or binary digest, verified signing information, symbols, and last attempted stage. Use that exact mapping or dSYM for crash analysis. Do not select a mapping by app version alone.
 
 | Observation           | Interpretation                                                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -21,7 +21,7 @@ Start with the [build toolchain](mobile-release.md). Run each command in a clean
 
 ```sh
 export MOBILE_EVIDENCE_DIR="$(mktemp -d)"
-node apps/web/scripts/mobile-smoke.mjs seeker android
+node apps/web/scripts/mobile-smoke.mjs unified android
 ```
 
 - Android needs Java 21, the pinned bundletool JAR and Android Build Tools 36.0.0. Set `ANDROID_SERIAL` only for an authorized, dedicated test device or set `MOBILE_AVD_NAME` for an existing disposable AVD. An explicit serial takes precedence. The installation refuses replacement and is removed after testing.
@@ -31,7 +31,7 @@ node apps/web/scripts/mobile-smoke.mjs seeker android
 
 ## Trusted Android cloud run
 
-[Cloud device verification](../.github/workflows/mobile-cloud.yml) uses manual dispatch from `develop` or `main`. Enable it on the default branch and select the role in GitHub Actions. Cloud usage may incur fees. A fresh build job produces a QA universal APK for the remote provider. A separate job verifies its certificate, the APK and mapping digests, and the run identity against the manifest digest returned independently by the build. Re-run **all jobs** for a retry so build and test share the same attempt. An artifact from another attempt fails closed.
+[Cloud device verification](../.github/workflows/mobile-cloud.yml) uses manual dispatch from `develop` or `main`. Enable it on the default branch and run the unified package in GitHub Actions. Cloud usage may incur fees. A fresh build job produces a QA universal APK for the remote provider. A separate job verifies its certificate, the APK and mapping digests, and the run identity against the manifest digest returned independently by the build. Re-run **all jobs** for a retry so build and test share the same attempt. An artifact from another attempt fails closed.
 
 Provision a dedicated non-production project with the Testing, Tool Results, Storage, IAM Credentials and required federation APIs. Pre-create distinct private staging and results buckets with short lifecycle policies. Set up [GitHub OIDC federation](https://github.com/google-github-actions/auth) with an attribute condition pinned to this repository's numeric ID, owner, workflow path, trusted branch refs and the `mobile-device-lab` environment. Protect that environment with deployment branch restrictions and reviewer approval. Grant workload identity impersonation only to that principal for the two service accounts. Do not install JSON keys.
 

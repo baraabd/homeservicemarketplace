@@ -1227,8 +1227,8 @@ export function JobWizardModal({
                 {requester.isProvider && !target && (
                   <p className="mt-1">
                     {lang === 'ar'
-                      ? 'يمكن للمهنيين الآخرين المؤهلين رؤية طلبك. لن يظهر ضمن فرص العمل الخاصة بك في تطبيق المهني.'
-                      : 'Other eligible professionals can see your request. It will not appear among your own job opportunities in the provider app.'}
+                      ? 'يمكن للمهنيين الآخرين المؤهلين رؤية طلبك. لن يظهر ضمن فرص العمل الخاصة بك كمهني.'
+                      : 'Other eligible professionals can see your request. It will not appear among your own job opportunities.'}
                   </p>
                 )}
               </div>

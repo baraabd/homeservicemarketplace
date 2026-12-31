@@ -3,28 +3,42 @@ import { useAuth } from '../../lib/auth-provider';
 import { setIntendedApp, type IntendedApp } from '../../lib/intended-app';
 import { useLang } from '../i18n/LanguageContext';
 import { Calculator, House, BriefcaseBusiness, LayoutGrid } from 'lucide-react';
+import { marketplaceEntry } from '../features/landing/app-entry';
 
 export function AppLinks({ current }: { current?: IntendedApp }) {
   const { user } = useAuth();
   const ar = useLang().lang === 'ar';
-  const roles = user?.roles ?? [];
+  const { customer, professional, canApply } = marketplaceEntry(user);
   const style =
     'inline-flex items-center gap-2 min-h-11 rounded-xl bg-slate-100 px-3 text-sm font-bold text-slate-800 hover:bg-amber-100';
   return (
-    <nav
-      className="flex flex-wrap gap-2 p-3"
-      aria-label={ar ? 'التنقل بين التطبيقات' : 'Switch apps'}
-    >
-      {current !== 'provider' && roles.includes('provider') && (
-        <Link className={style} to="/provider" onClick={() => setIntendedApp('provider')}>
-          <BriefcaseBusiness size={17} />
-          {ar ? 'تطبيق المهني' : 'Professional app'}
+    <nav className="flex flex-wrap gap-2 p-3" aria-label={ar ? 'التنقل في بأمرك' : 'Switch roles'}>
+      {current !== 'provider' && (professional || canApply) && (
+        <Link
+          className={style}
+          data-testid="profile-open-provider"
+          to="/provider"
+          onClick={() => setIntendedApp('provider')}
+        >
+          <BriefcaseBusiness size={17} aria-hidden />
+          {canApply
+            ? ar
+              ? 'انضم كمهني بنفس الحساب'
+              : 'Become a professional with this account'
+            : ar
+              ? 'التبديل إلى المهني'
+              : 'Switch to professional'}
         </Link>
       )}
-      {current !== 'seeker' && roles.includes('customer') && !user?.customerRoleRevoked && (
-        <Link className={style} to="/home" onClick={() => setIntendedApp('seeker')}>
-          <House size={17} />
-          {ar ? 'تطبيق العميل' : 'Customer app'}
+      {current !== 'seeker' && customer && (
+        <Link
+          className={style}
+          data-testid="profile-open-customer"
+          to="/home"
+          onClick={() => setIntendedApp('seeker')}
+        >
+          <House size={17} aria-hidden />
+          {ar ? 'التبديل إلى العميل' : 'Switch to customer'}
         </Link>
       )}
       <Link className={style} to="/select">

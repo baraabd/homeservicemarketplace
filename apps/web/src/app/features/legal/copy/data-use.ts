@@ -9,7 +9,7 @@ export const deletionCopy = {
   en: {
     title: 'Delete your BAmrak account',
     intro:
-      'BAmrak and BAmrak Pro share one account. You can delete it here in your browser or in the app under Settings → Delete account.',
+      'Your BAmrak account covers your customer and professional profiles. You can delete it here in your browser or in the app under Settings → Delete account.',
     before: 'Before you confirm',
     steps:
       'Complete or cancel open requests, withdraw pending quotes and resolve active bookings, disputes and pending payments or refunds. Sign in again if more than ten minutes have passed. Select Delete account, check the account shown, type DELETE and confirm.',
@@ -27,7 +27,7 @@ export const deletionCopy = {
   ar: {
     title: 'حذف حسابك في بأمرك',
     intro:
-      'تستخدم «بأمرك» و«بأمرك برو» حسابًا واحدًا. يمكنك حذفه هنا من المتصفح أو من «الإعدادات» ثم «حذف الحساب» داخل التطبيق.',
+      'يشمل حسابك في «بأمرك» ملفّي العميل والمهني. يمكنك حذفه هنا من المتصفح أو من «الإعدادات» ثم «حذف الحساب» داخل التطبيق.',
     before: 'قبل تأكيد الحذف',
     steps:
       'أكمل الطلبات المفتوحة أو ألغها، واسحب العروض المعلّقة، وأنهِ الحجوزات والنزاعات وانتظر تسوية المدفوعات والمبالغ المستردة. سجّل الدخول مجددًا إذا مرّت أكثر من عشر دقائق. اختر «حذف الحساب»، وراجع الحساب المعروض، ثم اكتب «حذف» وأكّد العملية.',
@@ -64,7 +64,7 @@ export const dataUse: Record<LegalLang, Guide> = {
     topics: {
       identity: [
         'Account and sign-in',
-        'We use your name and contact details for your account. The selected delivery service sends a verification code by email or WhatsApp. Browsers use session cookies. Installed apps store the refresh credential in secure device storage.',
+        'We use your name and contact details for your account. The selected delivery service sends a verification code by email or WhatsApp. Browsers use session cookies. The installed app stores the refresh credential in secure device storage.',
       ],
       photos: [
         'Camera and files',

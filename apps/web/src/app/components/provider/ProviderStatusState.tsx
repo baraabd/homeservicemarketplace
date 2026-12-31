@@ -69,12 +69,12 @@ function copyFor(status: ProviderProfileStatus, lang: 'en' | 'ar'): CopyBlock {
           ? ar({
               title: 'قيد المراجعة',
               body: 'تم استلام طلبك ويُراجع من قبل فريقنا. سنخبرك بمجرد تفعيل حسابك.',
-              ctaLabel: 'العودة إلى التطبيقات',
+              ctaLabel: 'العودة لاختيار الدور',
             })
           : en({
               title: 'Pending review',
               body: 'Your provider application has been received and is being reviewed. We will notify you once your account is activated.',
-              ctaLabel: 'Back to apps',
+              ctaLabel: 'Back to role selection',
             });
       return {
         ...t,
@@ -90,12 +90,12 @@ function copyFor(status: ProviderProfileStatus, lang: 'en' | 'ar'): CopyBlock {
           ? ar({
               title: 'الحساب موقوف',
               body: 'تم إيقاف حسابك مؤقتاً. تواصل مع الدعم لمعرفة التفاصيل.',
-              ctaLabel: 'العودة إلى التطبيقات',
+              ctaLabel: 'العودة لاختيار الدور',
             })
           : en({
               title: 'Account suspended',
               body: 'Your provider account has been temporarily suspended. Contact support for details.',
-              ctaLabel: 'Back to apps',
+              ctaLabel: 'Back to role selection',
             });
       return {
         ...t,
@@ -111,12 +111,12 @@ function copyFor(status: ProviderProfileStatus, lang: 'en' | 'ar'): CopyBlock {
           ? ar({
               title: 'تم رفض الطلب',
               body: 'لم تتم الموافقة على طلب التسجيل كمزوّد خدمة. للاستفسار، تواصل مع الدعم.',
-              ctaLabel: 'العودة إلى التطبيقات',
+              ctaLabel: 'العودة لاختيار الدور',
             })
           : en({
               title: 'Application not approved',
               body: 'Your provider application was not approved at this time. Please contact support for more information.',
-              ctaLabel: 'Back to apps',
+              ctaLabel: 'Back to role selection',
             });
       return {
         ...t,
@@ -135,13 +135,13 @@ function copyFor(status: ProviderProfileStatus, lang: 'en' | 'ar'): CopyBlock {
         lang === 'ar'
           ? ar({
               title: 'الحساب نشط',
-              body: 'يمكنك الآن استخدام التطبيق.',
-              ctaLabel: 'فتح التطبيق',
+              body: 'يمكنك الآن الدخول إلى مساحة المهني.',
+              ctaLabel: 'العودة لاختيار الدور',
             })
           : en({
               title: 'Account active',
-              body: 'You can now use the Provider app.',
-              ctaLabel: 'Open app',
+              body: 'You can now open your professional workspace.',
+              ctaLabel: 'Back to role selection',
             });
       return {
         ...t,
@@ -185,12 +185,12 @@ export function ProviderStatusState({
         ? {
             title: 'صلاحية العمل غير مفعّلة',
             body: 'لا يمكنك استقبال الأعمال حالياً. راجع حالة طلبك أو تواصل مع الدعم.',
-            ctaLabel: 'العودة إلى التطبيقات',
+            ctaLabel: 'العودة لاختيار الدور',
           }
         : {
             title: 'Work access is not active',
             body: 'You cannot take work right now. Check your application status or contact support.',
-            ctaLabel: 'Back to apps',
+            ctaLabel: 'Back to role selection',
           },
     );
     copy.Icon = ShieldAlert;

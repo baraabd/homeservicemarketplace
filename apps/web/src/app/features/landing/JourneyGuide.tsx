@@ -38,8 +38,8 @@ export function JourneyGuide() {
           'نعم، افتح ملفه في الدليل واختر طلب عرض خاص عند توفر الخيار. يمكنك مراجعة عرضه قبل تأكيد الحجز.',
         ],
         [
-          'هل يجب تنزيل التطبيق؟',
-          'يمكنك إكمال الطلب أو إدارة عملك من المتصفح. اختر دورك في قسم التطبيقات.',
+          'هل أحتاج إلى حساب مهني منفصل؟',
+          'لا. من ملفك الشخصي اختر «انضم كمهني بنفس الحساب» وأكمل طلبك للمراجعة. يمكنك متابعة طلباتك كعميل.',
         ],
       ]
     : [
@@ -52,8 +52,8 @@ export function JourneyGuide() {
           'Open their directory profile and choose a private quote when available. Review their offer before confirming a booking.',
         ],
         [
-          'Do I need to download an app?',
-          'You can request a service or manage your work in the browser. Choose your role in Apps.',
+          'Do I need a separate professional account?',
+          'No. Select “Become a professional with this account” in your profile and submit your details for review. Your customer requests stay with you.',
         ],
       ];
   return (

@@ -9,6 +9,27 @@ import { publishDiagnostics } from './mobile-diagnostics.mjs';
 import { webSymbols } from './web-symbols.mjs';
 import { stageWeb } from './web-diagnostics.mjs';
 
+const previews = [
+  ['seeker', '/explore', 'ماذا تحتاج؟'],
+  ['provider', '/explore/pro', 'اعرض شغلك، واختر الطلبات التي تناسبك'],
+];
+
+async function previewRole(page, origin, role, path, heading) {
+  await page.getByTestId('app-card-' + role).click({ timeout: 15000 });
+  await page.waitForURL(origin + path, { timeout: 15000 });
+  const title = page.locator('html[dir=rtl]').getByText(heading, { exact: true });
+  await title.waitFor({ timeout: 15000 });
+  await page.context().setOffline(true);
+  await page.locator('dialog.offline-screen[open][dir=rtl]').waitFor({ timeout: 5000 });
+  await page.context().setOffline(false);
+  await page.locator('dialog.offline-screen').waitFor({ state: 'hidden', timeout: 5000 });
+  await page
+    .getByText('عاد الاتصال بالإنترنت', { exact: true })
+    .waitFor({ state: 'hidden', timeout: 10000 });
+  await title.waitFor({ timeout: 15000 });
+  await page.evaluate(() => globalThis.document.fonts.ready.then(() => true));
+}
+
 async function exercise(browser, origin, app, report, temp) {
   const page = await browser.newPage({
     locale: 'ar-SY',
@@ -38,32 +59,27 @@ async function exercise(browser, origin, app, report, temp) {
   );
   await page.addInitScript(() => globalThis.localStorage.setItem('hsm.lang', 'ar'));
   try {
-    await page.goto(origin + (app.surface === 'seeker' ? '/explore' : '/explore/pro'));
-    const title = page
-      .locator('html[dir=rtl]')
-      .getByText(
-        app.surface === 'seeker' ? 'ماذا تحتاج؟' : 'اعرض شغلك، واختر الطلبات التي تناسبك',
-        { exact: true },
-      );
-    await title.waitFor({ timeout: 15000 });
-    await page.context().setOffline(true);
-    await page.locator('dialog.offline-screen[open][dir=rtl]').waitFor({ timeout: 5000 });
-    await page.context().setOffline(false);
-    await page.locator('dialog.offline-screen').waitFor({ state: 'hidden', timeout: 5000 });
-    await page
-      .getByText('عاد الاتصال بالإنترنت', { exact: true })
-      .waitFor({ state: 'hidden', timeout: 10000 });
-    await title.waitFor({ timeout: 15000 });
-    await page.evaluate(() => globalThis.document.fonts.ready.then(() => true));
+    // Visit both entry points in the same browser session and return to the
+    // selector each time, so one role cannot silently replace the other.
+    await page.goto(origin + '/select');
+    for (const [role, path, heading] of previews) {
+      try {
+        await previewRole(page, origin, role, path, heading);
+      } finally {
+        try {
+          const name = role + '-web.png';
+          const screen = join(temp, name);
+          await page.screenshot({ path: screen, animations: 'disabled', timeout: 5000 });
+          report.keep(screen, name);
+        } catch {
+          report.log('No browser screenshot available for ' + role);
+        }
+      }
+      await page.locator('header a[href="/select"]').click({ timeout: 15000 });
+      await page.waitForURL(origin + '/select', { timeout: 15000 });
+    }
     if (crashed) throw new Error('Uncaught web application error');
   } finally {
-    try {
-      const screen = join(temp, app.surface + '.png');
-      await page.screenshot({ path: screen, animations: 'disabled', timeout: 5000 });
-      report.keep(screen, 'screen.png');
-    } catch {
-      report.log('No browser screenshot available');
-    }
     await page.close();
     await publishDiagnostics(
       {

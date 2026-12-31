@@ -46,7 +46,7 @@ export interface ExitCopy {
 
 const EN: ExitCopy = {
   signOut: 'Sign out',
-  signOutHome: 'Sign out and return to app selection',
+  signOutHome: 'Sign out and return to role selection',
   signOutUnsaved: 'Sign out without saving changes',
   signOutWithoutPhoto: 'Sign out without the photo',
   leaving: 'Saving…',
@@ -71,7 +71,7 @@ const EN: ExitCopy = {
 
 const AR: ExitCopy = {
   signOut: 'خروج',
-  signOutHome: 'تسجيل الخروج والعودة لاختيار التطبيق',
+  signOutHome: 'تسجيل الخروج والعودة لاختيار الدور',
   signOutUnsaved: 'تسجيل الخروج دون حفظ التغييرات',
   signOutWithoutPhoto: 'تسجيل الخروج دون الصورة',
   leaving: 'جارٍ الحفظ…',

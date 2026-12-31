@@ -24,6 +24,7 @@
 // cursor would be required for cross-device parity; that is a larger
 // change deferred until the product needs it.
 
+import { inboxExperience } from '../marketplace-inbox';
 import type { NotificationExperience } from './notification-target';
 import { authRequestScope, isLocallySignedOut } from '../auth-session-boundary';
 
@@ -34,7 +35,7 @@ interface PersistedBaseline {
 }
 
 function storageKey(experience: NotificationExperience, userId: string): string {
-  return `${STORAGE_PREFIX}:${experience}:${userId}`;
+  return `${STORAGE_PREFIX}:${inboxExperience(experience)}:${userId}`;
 }
 
 function safeLocalStorage(): Storage | null {

@@ -2,19 +2,10 @@ import type { MouseEvent } from 'react';
 import { getChoice } from '../../../lib/tracking/consent';
 import { currentSession } from '../../../lib/tracking/session';
 import type { GuestApp } from '../explore/auth-link';
+import { nativeRuntime } from '../../../runtime/environment';
+import mobileApps from '../../../../mobile-apps.json';
 
 type Store = 'ios' | 'android';
-
-const urls: Record<GuestApp, Record<Store, unknown>> = {
-  seeker: {
-    ios: import.meta.env.VITE_SEEKER_IOS_URL,
-    android: import.meta.env.VITE_SEEKER_ANDROID_URL,
-  },
-  provider: {
-    ios: import.meta.env.VITE_PROVIDER_IOS_URL,
-    android: import.meta.env.VITE_PROVIDER_ANDROID_URL,
-  },
-};
 
 export function storeListing(store: Store, raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -58,8 +49,19 @@ export function storeDestination(raw: string, app: GuestApp) {
 }
 
 export function storeLinks(app: GuestApp) {
+  if (nativeRuntime) return [];
+  // Both entry points install the same package. Only attribution varies.
+  const urls = {
+    ios: import.meta.env.VITE_BAMRAK_IOS_URL,
+    android: import.meta.env.VITE_BAMRAK_ANDROID_URL,
+  };
   return (['ios', 'android'] as const).flatMap((store) => {
-    const url = storeListing(store, urls[app][store]);
+    const url = storeListing(store, urls[store]);
+    if (!url) return [];
+    if (store === 'android') {
+      const ids = new URL(url).searchParams.getAll('id');
+      if (ids.length !== 1 || ids[0] !== mobileApps[0].id) return [];
+    }
     const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
       const anchor = event.currentTarget;
       const clean = anchor.href;
@@ -68,6 +70,6 @@ export function storeLinks(app: GuestApp) {
         anchor.href = clean;
       }, 0);
     };
-    return url ? [{ url, onClick, label: store === 'ios' ? 'App Store' : 'Google Play' }] : [];
+    return [{ url, onClick, label: store === 'ios' ? 'App Store' : 'Google Play' }];
   });
 }

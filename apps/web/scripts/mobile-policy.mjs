@@ -153,7 +153,7 @@ export function packagingOptions(args, env) {
     args.length > 3 ||
     (args.length === 3 && !release)
   )
-    throw new Error('Expected <seeker|provider> <android|ios> [--release]');
+    throw new Error('Expected unified <android|ios> [--release]');
   const origin = productionWebOrigin({ ...env, DEPLOY_TARGET: 'production' }, 'build');
   if (!origin) throw new Error('Mobile builds require a production web origin.');
   const host = new URL(origin);
@@ -182,8 +182,8 @@ export function packagingOptions(args, env) {
       )
     )
       throw new Error('Production origins are required for distribution');
-    for (const key of associationKeys)
-      if (!env[key]) throw new Error(key + ' is required for distribution');
+    const signingKey = platform === 'ios' ? 'APPLE_TEAM_ID' : app.sha;
+    if (!env[signingKey]) throw new Error(signingKey + ' is required for distribution');
     if (platform === 'android') {
       externalPath(env, 'ANDROID_KEYSTORE_PATH');
       for (const key of [
@@ -215,7 +215,7 @@ export function packagingOptions(args, env) {
     release,
     firebase,
     outputDir: release ? externalPath(env, 'MOBILE_OUTPUT_DIR', true) : undefined,
-    associations: release || associationKeys.every((key) => Boolean(env[key])),
+    associations: release || Boolean(env[platform === 'ios' ? 'APPLE_TEAM_ID' : app.sha]),
   };
 }
 
@@ -246,19 +246,15 @@ export function webEnvironment(options, source) {
     'VITE_CSP_MEDIA_ORIGINS',
     'VITE_CSP_UPLOAD_ORIGINS',
     'VITE_DISPUTE_INTAKE_V1',
-    'VITE_PROVIDER_ANDROID_URL',
-    'VITE_PROVIDER_IOS_URL',
-    'VITE_PROVIDER_ONBOARDING_V2',
     'VITE_REALTIME_SOCKET_IO',
     'VITE_REALTIME_TRANSPORTS',
-    'VITE_SEEKER_ANDROID_URL',
-    'VITE_SEEKER_IOS_URL',
   ];
   return {
     ...Object.fromEntries(
       allowed.filter((key) => source[key] !== undefined).map((key) => [key, source[key]]),
     ),
     VITE_APP_SURFACE: options.app.surface,
+    VITE_PROVIDER_ONBOARDING_V2: source.VITE_PROVIDER_ONBOARDING_V2 || 'true',
     VITE_NATIVE_FCM: String(Boolean(options.firebase)),
     DEPLOY_TARGET: 'production',
   };

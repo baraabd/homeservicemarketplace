@@ -1,16 +1,21 @@
 [
   {
-    "surface": "seeker",
-    "name": "BAmrak",
+    "surface": "unified",
+    "name": "بأمرك BAmrak",
     "id": "com.bamrak.client",
-    "paths": ["/home/bookings/*", "/home/messages/*", "/home/requests/*", "/r/customer/*"],
+    "paths": [
+      "/home",
+      "/home/bookings/*",
+      "/home/messages/*",
+      "/home/requests/*",
+      "/r/customer/*",
+      "/provider",
+      "/provider/bookings/*",
+      "/provider/messages/*",
+      "/provider/bids/*",
+      "/provider/requests/*",
+      "/r/provider/*"
+    ],
     "sha": "CLIENT_ANDROID_SHA256"
-  },
-  {
-    "surface": "provider",
-    "name": "BAmrak Pro",
-    "id": "com.bamrak.professional",
-    "paths": ["/provider/bookings/*", "/provider/messages/*", "/provider/bids/*", "/r/provider/*"],
-    "sha": "PROFESSIONAL_ANDROID_SHA256"
   }
 ]
