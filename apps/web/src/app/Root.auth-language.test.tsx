@@ -205,3 +205,24 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
     );
   },
 );
+
+describe('first visit to a public search document', () => {
+  it.each([
+    ['/apps/customer', null, 'ar'],
+    ['/apps/professional', null, 'ar'],
+    ['/cities/aleppo', null, 'ar'],
+    ['/guides', null, 'ar'],
+    ['/apps/customer', 'en', 'en'],
+    ['/select', null, 'en'],
+  ] as const)('opens %s with preference %s in %s', (path, preference, expected) => {
+    if (preference) localStorage.setItem('hsm.lang', preference);
+    else localStorage.removeItem('hsm.lang');
+    router = createMemoryRouter(
+      [{ Component: Root, children: [{ path, element: <main>Public page</main> }] }],
+      { initialEntries: [path] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(document.documentElement.lang).toBe(expected);
+    expect(document.documentElement.dir).toBe(expected === 'ar' ? 'rtl' : 'ltr');
+  });
+});

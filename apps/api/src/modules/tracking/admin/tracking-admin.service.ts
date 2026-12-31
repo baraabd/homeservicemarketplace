@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type {
+  OrganicPostInput,
   TrackingLeadUpdate,
   TrackingLinkInput,
   TrackingRules,
@@ -22,6 +23,7 @@ export interface TrackingOperator {
 }
 
 type ReadAction =
+  | 'organic-posts'
   | 'search-console'
   | 'overview'
   | 'funnels'
@@ -64,6 +66,49 @@ export class TrackingAdminService {
       const targetId = await write(tx);
       await tx.trackingAdminAudit.create({ data: { ...actor, action, targetId } });
       return { id: targetId };
+    });
+  }
+
+  async organicCalendar(actor: TrackingOperator) {
+    const [canManage, items] = await Promise.all([
+      this.canManage(actor),
+      this.prisma.client.organicPost.findMany({
+        select: {
+          week: true,
+          channel: true,
+          stage: true,
+          plannedDay: true,
+          body: true,
+          destination: true,
+          revision: true,
+        },
+        orderBy: [{ week: 'asc' }, { channel: 'asc' }],
+      }),
+    ]);
+    return { canManage, items };
+  }
+
+  // The calendar is a shared draft book. It has no third-party credentials
+  // or outbound publishing capability. A revision prevents lost edits.
+  saveOrganicPost(actor: TrackingOperator, input: OrganicPostInput) {
+    return this.command(actor, 'organic.' + input.stage, async (tx) => {
+      const { revision, ...data } = input;
+      if (!revision) {
+        const [created] = await tx.organicPost.createManyAndReturn({
+          data: [data],
+          select: { id: true },
+          skipDuplicates: true,
+        });
+        if (created) return created.id;
+      } else {
+        const [changed] = await tx.organicPost.updateManyAndReturn({
+          where: { week: input.week, channel: input.channel, revision },
+          data: { ...data, revision: { increment: 1 } },
+          select: { id: true },
+        });
+        if (changed) return changed.id;
+      }
+      throw new AppError('CONFLICT', 'A newer version of this post exists.', 409);
     });
   }
 

@@ -214,6 +214,41 @@ export class CertifiedDirectoryService {
     return result;
   }
 
+  /** Indexing is an extra permission, never a way around directory rules.
+   * Keep the same bulk entitlement check for one profile and for a sitemap batch.
+   * Exclude raw bios, user-entered locations, photo paths and customer reviews. */
+  async searchCards(db: PrismaTx, handles: string[]) {
+    const rows = await db.providerProfile.findMany({
+      where: {
+        ...this.scope(),
+        directoryHandle: { in: handles },
+        operatingCity: { countryCode: 'SY', isActive: true },
+      },
+      select: { ...directoryFields, operatingCity: { select: { labelAr: true } } },
+    });
+    const eligible = await this.project(db, rows, 'ar', new Date());
+    const entries = new Map(eligible.map(({ entry }) => [entry.handle, entry.profile]));
+    return rows.flatMap(({ directoryHandle, userId, operatingCity }) => {
+      const entry = entries.get(directoryHandle);
+      const city = operatingCity?.labelAr.trim();
+      if (!userId || !entry?.standing.verified || !entry.displayName || !city) return [];
+      return [
+        {
+          ownerId: userId,
+          card: {
+            handle: directoryHandle,
+            name: entry.displayName,
+            city,
+            services: entry.services,
+            rating: entry.standing.ratingAvg,
+            reviews: entry.standing.reviewCount,
+            jobs: entry.standing.completedJobs,
+          },
+        },
+      ];
+    });
+  }
+
   profile(
     viewerId: string | null,
     handle: string,

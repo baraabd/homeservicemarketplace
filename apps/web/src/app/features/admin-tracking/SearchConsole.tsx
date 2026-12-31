@@ -1,18 +1,12 @@
 import * as Tabs from '@radix-ui/react-tabs';
-import {
-  ExternalLink,
-  Eye,
-  MousePointerClick,
-  Percent,
-  RefreshCw,
-  Rows3,
-  Sparkles,
-} from 'lucide-react';
+import { ExternalLink, RefreshCw, Sparkles } from 'lucide-react';
 import type { SearchConsoleReport, SearchConsoleRow } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { DataTable, Result } from './elements';
 import { useReport } from './tracking-api';
 import { useReportText } from './tracking-copy';
+import { useSearchMetrics } from './search-metrics';
+import { Comparison, SearchInsights } from './SearchInsights';
 import './search-console.css';
 
 type Ready = Extract<SearchConsoleReport, { status: 'ready' }>;
@@ -191,23 +185,6 @@ function ConnectionIssue({ status }: { status: Issue }) {
   );
 }
 
-function useSearchMetrics() {
-  const { t, n } = useReportText();
-  const { lang } = useLang();
-  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 2 });
-  return [
-    { key: 'clicks', name: t('Clicks', 'النقرات'), icon: MousePointerClick, format: n },
-    { key: 'impressions', name: t('Impressions', 'مرات الظهور'), icon: Eye, format: n },
-    {
-      key: 'ctr',
-      name: t('Click-through rate', 'نسبة النقر إلى الظهور'),
-      icon: Percent,
-      format: percent.format,
-    },
-    { key: 'position', name: t('Average position', 'متوسط الترتيب'), icon: Rows3, format: n },
-  ] as const;
-}
-
 function Performance({ report }: { report: Ready }) {
   const { t, stamp } = useReportText();
   const metrics = useSearchMetrics();
@@ -226,6 +203,14 @@ function Performance({ report }: { report: Ready }) {
           <time dateTime={report.fetchedAt}>{stamp(report.fetchedAt)} UTC</time>
         </span>
       </div>
+      {report.insights && (
+        <div className="tr-caption">
+          {t('Compared with ', 'مقارنةً بالفترة ')}
+          <bdi dir="ltr">
+            {report.insights.previousStart} – {report.insights.previousEnd}
+          </bdi>
+        </div>
+      )}
       {totals ? (
         <>
           <dl className="tr-kpis">
@@ -237,10 +222,14 @@ function Performance({ report }: { report: Ready }) {
                 </dt>
                 <dd>
                   <bdi>{format(totals[key])}</bdi>
+                  {report.insights?.site && (
+                    <Comparison pair={report.insights.site} metric={key} format={format} />
+                  )}
                 </dd>
               </div>
             ))}
           </dl>
+          {report.insights && <SearchInsights data={report.insights} />}
           <section className="tr-card tr-stack">
             <div className="tr-row">
               <Sparkles aria-hidden size={18} />
@@ -287,12 +276,15 @@ function Performance({ report }: { report: Ready }) {
           <Breakdown report={report} />
         </>
       ) : (
-        <p className="tr-card" role="status">
-          {t(
-            'Connected. Google returned no data for these dates. Check the home page in URL Inspection.',
-            'تم الربط. لم تُرجع Google بيانات لهذه الفترة. راجع الصفحة الرئيسية في أداة فحص عنوان URL.',
-          )}
-        </p>
+        <>
+          {report.insights && <SearchInsights data={report.insights} />}
+          <p className="tr-card" role="status">
+            {t(
+              'Connected. Google returned no data for these dates. Check the home page in URL Inspection.',
+              'تم الربط. لم تُرجع Google بيانات لهذه الفترة. راجع الصفحة الرئيسية في أداة فحص عنوان URL.',
+            )}
+          </p>
+        </>
       )}
     </>
   );

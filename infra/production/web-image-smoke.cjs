@@ -43,6 +43,16 @@ async function main() {
   assert.equal(await home.text(), html);
   assert.match(html, /rel="canonical"/u);
   assert.match(html, /application\/ld\+json/u);
+  for (const role of ['customer', 'professional']) {
+    const guide = await fetch(root + '/apps/' + role);
+    assert.equal(guide.status, 200);
+    const source = await guide.text();
+    const canonical = source.match(/rel="canonical" href="([^"]+)"/u);
+    assert.ok(canonical);
+    assert.equal(new URL(canonical[1]).pathname, '/apps/' + role);
+    assert.match(source, /<h1>[^<]+<\/h1>/u);
+  }
+  assert.equal((await fetch(root + '/apps/missing')).status, 404);
   const shell = await fetch(`${root}/app.html`);
   assert.equal(shell.status, 200);
   assert.equal(shell.headers.get('cache-control'), 'no-store');

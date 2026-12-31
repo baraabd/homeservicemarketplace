@@ -188,6 +188,10 @@ export const router = createBrowserRouter([
         },
       },
       { path: 'select', Component: AppSelector },
+      ...['apps/customer', 'apps/professional'].map((path) => ({
+        path,
+        Component: lazyPage(() => import('./features/landing/AppGuidePage')),
+      })),
       { path: 'cities/*', Component: lazyPage(() => import('./features/landing/local/LocalPage')) },
       ...['about', 'press', 'faq', 'guides'].map((path) => ({
         path,

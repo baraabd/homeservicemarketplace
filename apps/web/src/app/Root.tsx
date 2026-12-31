@@ -17,7 +17,6 @@ import {
 import { AsyncBoundary } from './AsyncBoundary';
 import { ASYNC_COPY } from './async-copy';
 import { buttonVariants } from './components/ui/button-variants';
-import { Snackbar } from './components/ds/Snackbar';
 import { Toaster } from './components/ui/sonner';
 import { LanguageProvider, useLang } from './i18n/LanguageContext';
 import { EcosystemProvider } from './context/EcosystemContext';
@@ -47,6 +46,12 @@ function ConsentedTracking({ account }: { account?: string }) {
     </Suspense>
   );
 }
+
+// The reconnection toast is only needed after connectivity returns. A slow
+// notice chunk must never suspend the form or discard the current draft.
+const Snackbar = lazy(() =>
+  import('./components/ds/Snackbar').then(({ Snackbar }) => ({ default: Snackbar })),
+);
 
 const JobWizardModal = lazy(() =>
   import('./components/wizard/JobWizardModal').then((module) => ({
@@ -169,12 +174,7 @@ function RootInner() {
       handle.standalone === true,
   );
   const showRequestUI = canPost && location.pathname.startsWith('/home');
-  const isSelect =
-    location.pathname === '/' ||
-    location.pathname === '/select' ||
-    /^\/(?:cities|about|press|faq|guides)(?:\/|$)/.test(location.pathname) ||
-    location.pathname === '/tools' ||
-    location.pathname.startsWith('/services/');
+  const isSelect = location.pathname === '/select' || isPublicLanding(location.pathname);
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
   const isProvider =
@@ -404,13 +404,17 @@ function RootInner() {
           )}
         </motion.div>
       </AnimatePresence>
-      <Snackbar
-        visible={reconnected && !isOffline}
-        variant="success"
-        message={lang === 'ar' ? 'عاد الاتصال بالإنترنت' : 'You’re back online'}
-        onDismiss={() => setReconnected(false)}
-        duration={5000}
-      />
+      {reconnected && !isOffline && (
+        <AsyncBoundary loading={null} error={null}>
+          <Snackbar
+            visible
+            variant="success"
+            message={lang === 'ar' ? 'عاد الاتصال بالإنترنت' : 'You’re back online'}
+            onDismiss={() => setReconnected(false)}
+            duration={5000}
+          />
+        </AsyncBoundary>
+      )}
       {/* Sprint 7.x — toast surface used for graceful error handling
           (e.g. 409 on duplicate bid). Mounted once at the Root so any
           screen can call sonner's `toast.*` helpers without per-screen
@@ -433,13 +437,21 @@ function RootInner() {
   );
 }
 
+// First visits to the search documents should retain their pre-rendered Arabic
+// language. LanguageProvider always gives an explicit stored preference priority.
+function isPublicLanding(path: string) {
+  return (
+    path === '/' || /^\/(?:cities|about|press|faq|guides|tools|services|apps)(?:\/|$)/.test(path)
+  );
+}
+
 // ─── Public Root ─────────────────────────────────────────────────────────────
 export function Root() {
   const { user } = useAuth();
   const [entry] = useIdentityState(user?.id ?? 'guest', createRequestEntryChannel());
   const { pathname } = useLocation();
   return (
-    <LanguageProvider fallback={pathname === '/' ? 'ar' : 'en'}>
+    <LanguageProvider fallback={isPublicLanding(pathname) ? 'ar' : 'en'}>
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>
         <VoiceCallProvider enabled={!!user}>
           <RequestEntryContext.Provider value={entry}>

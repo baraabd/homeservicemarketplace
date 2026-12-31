@@ -47,3 +47,45 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.seo-change {
+  display: grid;
+  font-size: 0.875rem;
+  font-weight: 500;
+  gap: 4px;
+  margin-block-start: 4px;
+}
+.seo-move {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.seo-up {
+  color: var(--tr-accent);
+}
+.seo-down {
+  font-weight: 700;
+}
+.seo-signal {
+  border-inline-start: 4px solid #c57908;
+}
+.seo-health {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 16px;
+}
+.seo-health > div {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--ar-border);
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+.seo-unavailable {
+  display: grid;
+  gap: 6px;
+}
+.seo-guide .tr-table {
+  margin-block-start: 12px;
+}

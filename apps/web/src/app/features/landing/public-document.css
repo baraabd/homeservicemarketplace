@@ -109,3 +109,25 @@
   padding-block: 1.6rem;
   border-top: 1px solid var(--line);
 }
+.bm-guide-start {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.bm-guide-start p {
+  flex: 1 1 17rem;
+}
+.bm .bm-guide-start a.bm-button {
+  background: #134fb0;
+  color: white;
+  border-radius: 1rem;
+  padding: 0.75rem 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+}
+.bm .bm-guide-start a.bm-button:hover {
+  background: #0e3c88;
+}

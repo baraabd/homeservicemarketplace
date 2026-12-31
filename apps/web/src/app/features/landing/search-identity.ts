@@ -75,7 +75,7 @@ export function searchHead(page: PageIdentity, ar: boolean, origin: string) {
   const type =
     page.path === '/about'
       ? 'AboutPage'
-      : page.path === '/press' || page.path === '/tools'
+      : page.path.startsWith('/apps/') || page.path === '/press' || page.path === '/tools'
         ? 'WebPage'
         : 'CollectionPage';
   const document = {

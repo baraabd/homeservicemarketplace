@@ -7,6 +7,11 @@ import {
   PublicDirectoryController,
 } from './certified-directory.controller';
 import { CertifiedDirectoryService } from './certified-directory.service';
+import {
+  PublicProfileConsentController,
+  PublicProfilePageController,
+} from './public-profile-consent.controller';
+import { PublicProfileConsentService } from './public-profile-consent.service';
 import { RequestOutboxModule } from './outbox/request-outbox.module';
 import { RequestsController } from './requests.controller';
 import { RequestsService } from './requests.service';
@@ -31,8 +36,14 @@ import { RequestIntakeModule } from '../request-intake/request-intake.module';
     RequestOutboxModule,
     ProviderCapabilityModule,
   ],
-  controllers: [RequestsController, CertifiedDirectoryController, PublicDirectoryController],
-  providers: [RequestsService, CertifiedDirectoryService],
+  controllers: [
+    RequestsController,
+    CertifiedDirectoryController,
+    PublicDirectoryController,
+    PublicProfileConsentController,
+    PublicProfilePageController,
+  ],
+  providers: [RequestsService, CertifiedDirectoryService, PublicProfileConsentService],
   exports: [RequestsService],
 })
 export class RequestsModule {}

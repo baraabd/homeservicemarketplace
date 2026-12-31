@@ -1,3 +1,4 @@
+import { heroSizes, heroSrcSet } from './hero-image';
 import { Link, useSearchParams } from 'react-router';
 import { CatalogPages } from '../../components/CatalogPages';
 import { catalogPage } from '../../components/catalog-page';
@@ -161,7 +162,16 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
           </div>
           <div className="bm-villa">
             <div className="bm-orbit" />
-            <img alt="" src="/bamrak/villa.webp" width="980" height="980" />
+            <img
+              alt=""
+              src="/bamrak/villa.webp"
+              sizes={heroSizes}
+              srcSet={heroSrcSet}
+              {...{ fetchpriority: 'high' }}
+              decoding="async"
+              width="980"
+              height="980"
+            />
             {shortcuts.map((slug, index) => {
               const item = featured.find((row) => row.slug === slug);
               const className = 'bm-float bm-float-' + index;

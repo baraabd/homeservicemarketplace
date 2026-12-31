@@ -174,15 +174,44 @@ export interface SearchConsoleRow extends SearchConsoleMetrics {
   key: string;
 }
 
+export type SearchConsoleIssue =
+  | 'not_configured'
+  | 'invalid_config'
+  | 'access_denied'
+  | 'rate_limited'
+  | 'unavailable';
+
+/** null = no row disclosed for that period. Never default unknown traffic to zero. */
+export interface SearchComparison {
+  current: SearchConsoleMetrics | null;
+  previous: SearchConsoleMetrics | null;
+}
+
+export interface SearchConsoleInsights {
+  previousStart: string;
+  previousEnd: string;
+  site?: SearchComparison;
+  syriaMobile?: SearchComparison;
+  syriaQueries?: Array<SearchComparison & { query: string }>;
+  homeUrl: string;
+  sitemap?: {
+    state: 'not_listed' | 'pending' | 'errors' | 'processed' | 'unknown';
+    errors?: number;
+    warnings?: number;
+    lastDownloaded?: string;
+  };
+  home?: {
+    verdict: 'PASS' | 'FAIL' | 'NEUTRAL' | 'UNKNOWN';
+    lastCrawlTime?: string;
+    canonicalMatches?: boolean;
+  };
+  failures: Partial<
+    Record<'site' | 'syriaMobile' | 'syriaQueries' | 'sitemap' | 'home', SearchConsoleIssue>
+  >;
+}
+
 export type SearchConsoleReport =
-  | {
-      status:
-        | 'not_configured'
-        | 'invalid_config'
-        | 'access_denied'
-        | 'rate_limited'
-        | 'unavailable';
-    }
+  | { status: SearchConsoleIssue }
   | {
       status: 'ready';
       siteUrl: string;
@@ -191,6 +220,8 @@ export type SearchConsoleReport =
       endDate: string;
       fetchedAt: string;
       totals: SearchConsoleMetrics | null;
+      /** Optional during a rolling upgrade. Each section fails independently. */
+      insights?: SearchConsoleInsights;
       /** A subset of totals. Omitted on failure, null when no rows are reported. */
       aiTotals?: Omit<SearchConsoleMetrics, 'position'> | null;
       queries: SearchConsoleRow[];

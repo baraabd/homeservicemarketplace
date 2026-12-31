@@ -1,3 +1,4 @@
+import PublishedGuides from '../editorial/PublishedGuides';
 import { useLocation } from 'react-router';
 import { useLang } from '../../i18n/LanguageContext';
 import { PublicDocument, PublicLayout } from './PublicDocument';
@@ -10,7 +11,7 @@ export default function InformationPage() {
   );
   return page ? (
     <PublicLayout>
-      <PublicDocument page={page} />
+      <PublicDocument page={page}>{page.path === '/guides' && <PublishedGuides />}</PublicDocument>
     </PublicLayout>
   ) : null;
 }

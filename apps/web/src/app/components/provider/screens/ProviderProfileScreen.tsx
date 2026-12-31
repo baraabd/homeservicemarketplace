@@ -15,6 +15,7 @@ import { AsyncBoundary } from '../../../AsyncBoundary';
 import { useLang } from '../../../i18n/LanguageContext';
 import { ProviderAvatar } from '../ProviderProfilePreview';
 import { JobClusterSettings } from '../JobClusterRadiusSelect';
+import { ProfileSearchSettings } from '../../../features/certified-directory/ProfileSearchSettings';
 import { PortfolioSection } from '../portfolio/PortfolioSection';
 import { ProviderVerificationScreen } from '../../../features/provider-verification/components/ProviderVerificationScreen';
 import {
@@ -595,6 +596,8 @@ export function ProviderProfileScreen() {
         <div className="px-5 pb-6">
           <PortfolioSection />
         </div>
+
+        <ProfileSearchSettings profileId={profile.id} ar={lang === 'ar'} />
 
         {/* Phase 5 Bug 4 — Sign Out wired to useAuth().logout() (clears
             cookies + auth state + purges protected React Query) followed
