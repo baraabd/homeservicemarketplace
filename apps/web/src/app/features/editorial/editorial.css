@@ -1,0 +1,137 @@
+.bm-editor {
+  color: #162e55;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.bm-editor > header,
+.bm-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.bm-editor > header {
+  justify-content: space-between;
+  background: linear-gradient(112deg, #123361, #0b437b);
+  border-radius: 1.25rem;
+  color: #fff;
+  padding: 1.35rem;
+  margin-bottom: 1rem;
+}
+.bm-editor h2 {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.bm-editor-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2.8fr);
+  gap: 1rem;
+}
+.bm-editor-grid aside,
+.bm-editor-grid form {
+  min-width: 0;
+  background: #fff;
+  color: #142854;
+  border: 1px solid #d5dfec;
+  border-radius: 1.2rem;
+  padding: clamp(0.85rem, 2vw, 1.35rem);
+}
+.bm-editor fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+.bm-editor aside {
+  display: grid;
+  gap: 0.55rem;
+}
+.bm-editor button {
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
+  border-radius: 0.8rem;
+  background: #e9f2ff;
+  color: #144f99;
+  font-weight: 700;
+  cursor: pointer;
+}
+.bm-editor button:hover:enabled {
+  box-shadow: inset 0 0 0 2px #87b0ef;
+}
+.bm-editor button:disabled {
+  background: #e9eef5;
+  color: #4e6278;
+  cursor: default;
+}
+.bm-editor button.primary:enabled {
+  background: #1352ab;
+  color: white;
+}
+.bm-editor button.danger:enabled,
+.bm-editor [role='alert'] {
+  color: #9d281b;
+  background: #fff0ec;
+}
+.bm-editor a {
+  color: #1451a1;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.bm-editor .bm-article-choice {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+  text-align: start;
+  background: #f6f9ff;
+}
+.bm-editor .bm-article-choice[aria-current] {
+  box-shadow: inset 0 0 0 2px #1658b0;
+}
+.bm-editor label {
+  display: grid;
+  gap: 0.32rem;
+  font-weight: 700;
+}
+.bm-editor small {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: #455a75;
+}
+.bm-editor input,
+.bm-editor textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem;
+  font-size: 1rem;
+  font-weight: 400;
+  color: #102c50;
+  background: white;
+  border: 1px solid #8499ad;
+  border-radius: 0.65rem;
+}
+.bm-editor :where(input, textarea):read-only {
+  background: #f0f5fb;
+}
+.bm-editor :focus-visible {
+  outline: 3px solid #2876d5;
+  outline-offset: 3px;
+}
+.bm-editor-confirm {
+  display: grid;
+  gap: 0.5rem;
+  border-inline-start: 0.3rem solid #f17d1c;
+  padding: 0.8rem;
+  background: #fff8ee;
+}
+.bm-editor [role='status']:empty {
+  display: none;
+}
+@media (max-width: 860px) {
+  .bm-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bm-editor-grid aside {
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+}

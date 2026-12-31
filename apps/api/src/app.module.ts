@@ -1,3 +1,4 @@
+import { EditorialModule } from './modules/editorial/editorial.module';
 import { TrackingAdminModule } from './modules/tracking/admin/tracking-admin.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { SubscriptionActivatedHandler } from './modules/notifications/subscription-activated.handler';
@@ -182,6 +183,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     // R13 — durable, authenticated help/support tickets.
     SupportModule,
     TechnicalMonitorModule,
+    EditorialModule,
     TrackingModule,
     TrackingAdminModule,
     DisputesModule,

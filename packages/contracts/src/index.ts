@@ -73,5 +73,14 @@ export type * from './guest-funnel';
 export { notificationRoute } from './notification-route';
 export type * from './notification-route';
 
+export {
+  PUBLIC_MARKETING_PAGES,
+  ORGANIC_TARGETS,
+  ORGANIC_CHANNELS,
+  ORGANIC_STAGES,
+} from './tracking';
 export * from './tracking';
 export * from './tracking-admin';
+
+export type * from './editorial';
+export { ARTICLE_SLUG, ARTICLE_LIMITS, ARTICLE_PAGE_SIZE } from './editorial';

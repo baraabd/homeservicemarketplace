@@ -22,6 +22,9 @@ export const TRACKING_PAGE_GROUPS = [
   'service_detail',
   'pricing',
   'how_it_works',
+  'city',
+  'app_guide',
+  'editorial',
   'faq',
   'about',
   'legal',
@@ -60,6 +63,28 @@ export const TRACKING_FRICTION = [
   'dead_click',
   'exit_intent_on_signup',
 ] as const;
+// Track curated public paths only. Never accept arbitrary handles or identifiers.
+export const PUBLIC_MARKETING_PAGES = [
+  '/about',
+  '/faq',
+  '/press',
+  '/guides',
+  '/apps/customer',
+  '/apps/professional',
+  '/cities',
+  '/cities/aleppo',
+  '/cities/damascus',
+  '/cities/hama',
+  '/cities/homs',
+  '/cities/latakia',
+  '/cities/tartus',
+  '/cities/damascus/electrical',
+  '/cities/aleppo/ac-repair',
+  '/cities/homs/cleaning',
+  '/cities/hama/plumbing',
+  '/cities/latakia/carpentry',
+  '/cities/tartus/appliance-repair',
+] as const;
 export const TRACKING_DESTINATIONS = [
   '/',
   '/select',
@@ -72,6 +97,7 @@ export const TRACKING_DESTINATIONS = [
   '/home',
   '/provider',
   '/provider/onboarding',
+  ...PUBLIC_MARKETING_PAGES,
 ] as const;
 export const TRACKING_SCROLL = [25, 50, 75, 90] as const;
 export const TRACKING_BATCH_LIMIT = 25;
@@ -162,3 +188,36 @@ export type TrackingClientEvent = TrackingSignal & {
   schema_version: '1.0.0';
   occurred_at: string;
 };
+
+export const ORGANIC_CHANNELS = [
+  'facebook',
+  'instagram',
+  'tiktok',
+  'threads',
+  'snapchat',
+  'x',
+  'youtube',
+  'linkedin',
+] as const;
+export const ORGANIC_STAGES = ['draft', 'ready', 'shared'] as const;
+export const ORGANIC_TARGETS = [
+  '/',
+  '/tools',
+  '/services/heaters',
+  '/services/plumbing',
+  '/services/upholstery',
+  ...PUBLIC_MARKETING_PAGES,
+] as const;
+export interface OrganicPostInput {
+  week: number;
+  channel: (typeof ORGANIC_CHANNELS)[number];
+  body: string;
+  destination: (typeof ORGANIC_TARGETS)[number];
+  plannedDay: string;
+  stage: (typeof ORGANIC_STAGES)[number];
+  revision: number;
+}
+export interface OrganicCalendar {
+  items: OrganicPostInput[];
+  canManage: boolean;
+}

@@ -198,7 +198,9 @@ export function AppSelector() {
                         : 'Customer';
                   return (
                     <div key={role} className="flex flex-wrap items-center gap-2">
-                      <strong>{title}</strong>
+                      <Link to={role === 'provider' ? '/apps/professional' : '/apps/customer'}>
+                        <strong>{ar ? 'دليل تطبيق ' + title : title + ' app guide'}</strong>
+                      </Link>
                       {links.length ? (
                         links.map(({ url, label, onClick }) => (
                           <a key={url} className="market-badge" href={url} onClick={onClick}>

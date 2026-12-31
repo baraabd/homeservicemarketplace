@@ -40,6 +40,8 @@ RUN SOURCE_SHA=${SOURCE_SHA} WEB_CONFIG_FINGERPRINT=${WEB_CONFIG_FINGERPRINT} \
     node scripts/production/security-app/web-build-identity.cjs --write-build-info \
       apps/web/dist/index.html apps/web/dist/build-info.json
 
+RUN node apps/web/scripts/publish-proxy.mjs /app/web-nginx.conf
+
 FROM nginx:alpine
 ARG SOURCE_SHA
 ARG VITE_API_URL
@@ -52,7 +54,7 @@ LABEL org.opencontainers.image.revision=${SOURCE_SHA} \
       io.hsm.web.stripe-sandbox=${VITE_STRIPE_SANDBOX_ENABLED} \
       io.hsm.web.config-fingerprint=${WEB_CONFIG_FINGERPRINT}
 COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
-COPY apps/web/nginx.conf /etc/nginx/nginx.conf
+COPY --from=builder /app/web-nginx.conf /etc/nginx/nginx.conf
 USER nginx
 EXPOSE 8080
 ENTRYPOINT ["nginx", "-g", "daemon off;"]

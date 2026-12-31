@@ -35,6 +35,7 @@ import {
 } from './tracking-admin.service';
 import {
   adminQuery,
+  organicPostInput,
   linkInput,
   rulesInput,
   toggleInput,
@@ -67,6 +68,20 @@ export class TrackingAdminController {
   async searchReport(@Operator() actor: TrackingOperator) {
     await this.service.recordRead(actor, 'search-console');
     return this.searchConsole.report();
+  }
+
+  @Get('organic-posts')
+  @Header('Cache-Control', 'private, no-store')
+  async organicPosts(@Operator() actor: TrackingOperator) {
+    await this.service.recordRead(actor, 'organic-posts');
+    return this.service.organicCalendar(actor);
+  }
+
+  @Put('organic-posts')
+  @Permissions(...TRACKING_WRITE_ACCESS)
+  @Throttle(WRITE_BUDGET)
+  saveOrganicPost(@Operator() actor: TrackingOperator, @Body() body: unknown) {
+    return this.service.saveOrganicPost(actor, parseInput(organicPostInput, body));
   }
 
   @Get('overview')

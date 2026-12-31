@@ -60,7 +60,7 @@ describe('Search Console admin report', () => {
     const [report, concurrent] = await Promise.all([instance.report(), instance.report()]);
     expect(concurrent).toEqual(report);
     expect(await instance.report()).toEqual(report);
-    expect(mock).toHaveBeenCalledTimes(7);
+    expect(mock).toHaveBeenCalledTimes(14);
 
     const [[url, options], ...calls] = mock.mock.calls;
     expect(url).toBe('https://oauth2.googleapis.com/token');
@@ -78,7 +78,7 @@ describe('Search Console admin report', () => {
     });
     expect(claims.exp - claims.iat).toBe(300);
     expect(claims).not.toHaveProperty('sub');
-    const queries = calls.map(([endpoint, options]) => {
+    const queries = calls.slice(0, 6).map(([endpoint, options]) => {
       expect(endpoint).toBe(
         'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Abamrak.com/searchAnalytics/query',
       );
@@ -121,7 +121,7 @@ describe('Search Console admin report', () => {
     );
     jest.advanceTimersByTime(30 * 60_000);
     expect(await instance.report()).toEqual({ status: 'unavailable' });
-    expect(mock).toHaveBeenCalledTimes(8);
+    expect(mock).toHaveBeenCalledTimes(15);
   });
 
   it('preserves empty reports and omits unavailable AI data without fabricating traffic', async () => {
@@ -189,5 +189,174 @@ describe('Search Console admin report', () => {
     const report = service().report();
     await jest.advanceTimersByTimeAsync(8000);
     expect(await report).toEqual({ status: 'unavailable' });
+  });
+});
+
+describe('Search Console comparison and coverage', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now });
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(access());
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  it('uses separate consecutive windows, compares Syria mobile and tracks exact queries beyond the top ten', async () => {
+    const mock = jest.mocked(fetch);
+    const previous = { ...metric, clicks: 1 };
+    const queries: Record<string, unknown>[] = [];
+    mock.mockImplementation(async (url, init) => {
+      expect(init?.headers).toMatchObject({ Authorization: 'Bearer oauth-test-token' });
+      expect(init?.redirect).toBe('error');
+      if (String(url).includes('/sitemaps/')) {
+        expect(url).toBe(
+          'https://www.googleapis.com/webmasters/v3/sites/sc-domain%3Abamrak.com/sitemaps/https%3A%2F%2Fbamrak.com%2Fsitemap.xml',
+        );
+        expect(init?.method).toBe('GET');
+        return Response.json({
+          path: 'https://bamrak.com/sitemap.xml',
+          lastDownloaded: '2026-03-01T04:30:00Z',
+          errors: '0',
+          warnings: '2',
+          contents: [{ indexed: 999999 }],
+        });
+      }
+      const body = JSON.parse(String(init?.body));
+      if (String(url).includes('/urlInspection/')) {
+        expect(url).toBe('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect');
+        expect(body).toEqual({ inspectionUrl: 'https://bamrak.com/', siteUrl: env.GSC_SITE_URL });
+        return Response.json({
+          inspectionResult: {
+            indexStatusResult: {
+              verdict: 'PASS',
+              lastCrawlTime: '2026-03-03T08:13:00Z',
+              googleCanonical: 'https://unrelated.invalid/?private=1',
+              coverageState: 'private',
+            },
+          },
+        });
+      }
+      queries.push(body);
+      const row = body.startDate === '2026-01-10' ? previous : metric;
+      if (body.rowLimit === 50)
+        return Response.json({
+          rows: [
+            { ...row, keys: ['فني تكييف في حلب'] },
+            { ...row, keys: ['private'] },
+          ],
+        });
+      if (body.dimensions) return Response.json({});
+      return Response.json({ rows: [row] });
+    });
+    const report = await service().report();
+    if (report.status !== 'ready') throw new Error('Missing report');
+    expect(report.insights).toMatchObject({
+      previousStart: '2026-01-10',
+      previousEnd: '2026-02-06',
+      site: { current: metric, previous },
+      syriaMobile: { current: metric, previous },
+      failures: {},
+      sitemap: {
+        state: 'processed',
+        errors: 0,
+        warnings: 2,
+        lastDownloaded: '2026-03-01T04:30:00Z',
+      },
+      home: { verdict: 'PASS', canonicalMatches: false, lastCrawlTime: '2026-03-03T08:13:00Z' },
+    });
+    expect(report.insights?.syriaQueries?.length).toBeGreaterThan(10);
+    expect(report.insights?.syriaQueries).toContainEqual({
+      query: 'فني تكييف في حلب',
+      current: metric,
+      previous,
+    });
+    expect(report.insights?.syriaQueries).toContainEqual({
+      query: 'بأمرك',
+      current: null,
+      previous: null,
+    });
+    expect(queries.slice(6).map((q) => q.endDate)).toEqual([
+      '2026-02-06',
+      '2026-03-06',
+      '2026-02-06',
+      '2026-03-06',
+      '2026-02-06',
+    ]);
+    const country = { dimension: 'country', operator: 'equals', expression: 'syr' };
+    for (const request of queries.slice(7, 9))
+      expect(request).toMatchObject({
+        dataState: 'final',
+        type: 'web',
+        rowLimit: 1,
+        dimensionFilterGroups: [
+          { filters: [country, { dimension: 'device', operator: 'equals', expression: 'MOBILE' }] },
+        ],
+      });
+    for (const request of queries.slice(9))
+      expect(request).toMatchObject({
+        dataState: 'final',
+        type: 'web',
+        dimensions: ['query'],
+        rowLimit: 50,
+        dimensionFilterGroups: [
+          {
+            filters: [
+              country,
+              {
+                dimension: 'query',
+                operator: 'includingRegex',
+                expression: expect.stringMatching(/^\(\?i\)\^.*حلب.*\$$/u),
+              },
+            ],
+          },
+        ],
+      });
+    expect(JSON.stringify(report)).not.toMatch(/unrelated|private|999999|oauth-test-token/);
+  });
+
+  it('preserves working sections on partial failure, distinguishes absence and stays in the configured prefix', async () => {
+    const mock = jest.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).includes('/sitemaps/')) {
+        expect(url).toContain('https%3A%2F%2Fwww.bamrak.com%2Fsitemap.xml');
+        return new Response(null, { status: 404 });
+      }
+      const body = JSON.parse(String(init?.body));
+      if (body.inspectionUrl) {
+        expect(body.inspectionUrl).toBe('https://www.bamrak.com/');
+        return Response.json({ error: { message: 'sensitive' } }, { status: 403 });
+      }
+      if (body.rowLimit === 50) return Response.json({ error: 'sensitive' }, { status: 429 });
+      return Response.json({});
+    });
+    const report = await service({ ...env, GSC_SITE_URL: 'https://www.bamrak.com/' }).report();
+    expect(report).toMatchObject({
+      status: 'ready',
+      totals: null,
+      insights: {
+        homeUrl: 'https://www.bamrak.com/',
+        sitemap: { state: 'not_listed' },
+        site: { current: null, previous: null },
+        failures: { syriaQueries: 'rate_limited', home: 'access_denied' },
+      },
+    });
+    expect(mock).toHaveBeenCalledTimes(14);
+    expect(JSON.stringify(report)).not.toMatch(/sensitive|NEUTRAL|oauth-test-token/);
+  });
+
+  it('rejects sitemap data for another domain and invalid inspection timestamps', async () => {
+    jest.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).includes('/sitemaps/'))
+        return Response.json({ path: 'https://other.invalid/sitemap.xml', errors: 0 });
+      if (String(url).includes('/urlInspection/'))
+        return Response.json({
+          inspectionResult: { indexStatusResult: { verdict: 'PASS', lastCrawlTime: 'invalid' } },
+        });
+      return Response.json({});
+    });
+    expect(await service().report()).toMatchObject({
+      status: 'ready',
+      insights: { failures: { home: 'unavailable', sitemap: 'unavailable' } },
+    });
   });
 });

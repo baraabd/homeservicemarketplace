@@ -260,3 +260,16 @@ describe('consented engagement and signup', () => {
     expect(JSON.stringify(events())).not.toContain('never collect');
   });
 });
+
+it('retains the public campaign pages without leaking unlisted city or professional paths', () => {
+  expect(trackingPage('/apps/professional').page_group).toBe('app_guide');
+  expect(trackingPage('/cities/damascus/electrical').page_group).toBe('city');
+  expect(trackingPage('/guides').page_group).toBe('editorial');
+  for (const path of [
+    '/cities/untrusted',
+    '/professionals/f8aacb51-3696-40bf-81d9-b71ad55aa4af',
+    '/apps/customer?id=private',
+  ]) {
+    expect(trackingPage(path).path).toBe('/other');
+  }
+});

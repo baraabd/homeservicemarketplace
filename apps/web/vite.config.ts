@@ -1,3 +1,4 @@
+import { publishingProxy } from './publishing-proxy';
 import { searchBuild } from './search-build';
 import { appAssociations } from './app-associations';
 import {
@@ -47,6 +48,8 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
   const documentPolicy = command === 'build' ? buildWebCsp(env) : null;
 
   return {
+    server: { proxy: publishingProxy(endpoint.origin) },
+    preview: { proxy: publishingProxy(endpoint.origin) },
     // Derive only a missing development origin from the same PORT contract as
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
     define: {

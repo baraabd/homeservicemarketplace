@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router';
 import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
+  CalendarDays,
+  Newspaper,
   ChartNoAxesColumn,
   Download,
   Link2,
@@ -29,6 +31,8 @@ import { Links } from './Links';
 import { Rules } from './Rules';
 import './tracking.css';
 
+const EditorialDesk = lazy(() => import('../editorial/EditorialDesk'));
+const OrganicPlanner = lazy(() => import('./OrganicPlanner'));
 const SearchConsole = lazy(() => import('./SearchConsole'));
 
 export default function TrackingCenter() {
@@ -37,7 +41,9 @@ export default function TrackingCenter() {
   const { t } = useReportText();
   if (!user?.roles.includes('admin'))
     return <p role="alert">{t('Administrator access required.', 'يلزم دور المدير.')}</p>;
-  const seo = params.get('report') === 'seo';
+  const report = params.get('report');
+  const current =
+    report === 'editorial' || report === 'campaigns' || report === 'seo' ? report : 'visits';
   const visitParams = new URLSearchParams(params);
   visitParams.delete('report');
   const searchParams = new URLSearchParams(visitParams);
@@ -50,7 +56,7 @@ export default function TrackingCenter() {
     >
       <AdminSectionNav
         label={t('Analytics source', 'مصدر التحليلات')}
-        activeId={seo ? 'seo' : 'visits'}
+        activeId={current}
         items={[
           {
             id: 'visits',
@@ -64,9 +70,29 @@ export default function TrackingCenter() {
             label: t('Google Search (SEO)', 'بحث Google (SEO)'),
             to: '/admin/tracking?' + searchParams,
           },
+          {
+            id: 'editorial',
+            icon: Newspaper,
+            label: t('Guide editor', 'إدارة المقالات'),
+            to: '/admin/tracking?report=editorial',
+          },
+          {
+            id: 'campaigns',
+            icon: CalendarDays,
+            label: t('Organic campaigns', 'الحملات المجانية'),
+            to: '/admin/tracking?report=campaigns',
+          },
         ]}
       />
-      {seo ? (
+      {current === 'editorial' ? (
+        <AsyncBoundary>
+          <EditorialDesk />
+        </AsyncBoundary>
+      ) : current === 'campaigns' ? (
+        <AsyncBoundary>
+          <OrganicPlanner />
+        </AsyncBoundary>
+      ) : current === 'seo' ? (
         <AsyncBoundary>
           <SearchConsole />
         </AsyncBoundary>

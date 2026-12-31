@@ -1,3 +1,5 @@
+import { ORGANIC_TARGETS } from '@homeservicemarketplace/contracts';
+import { heroSizes, heroSrcSet } from './hero-image';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { publicPages, searchAssets, publicHtml } from '../../../../search-build';
@@ -71,4 +73,31 @@ describe('BAmrak static search documents', () => {
     expect(JSON.parse(searchHead(page, true, SITE).json).description).toBe(page.description);
     expect(() => publicHtml('', page, SITE)).toThrow('template');
   });
+});
+
+it('publishes the two app guides and all campaign destinations with the correct discovery links', () => {
+  const paths = pages.map((page) => page.path);
+  expect(paths).toEqual(expect.arrayContaining([...ORGANIC_TARGETS]));
+  for (const role of ['customer', 'professional']) {
+    expect(files['index.html']).toContain('href="/apps/' + role + '"');
+    expect(files['apps/' + role + '.html']).toContain('href="' + SITE + '/apps/' + role + '"');
+  }
+  for (const name of ['guides', 'professionals']) {
+    expect(files['robots.txt']).toContain('Sitemap: ' + SITE + '/sitemap-' + name + '.xml');
+  }
+});
+it('preloads responsive candidates only at home and guards phone transfer sizes', () => {
+  const preload = new DOMParser()
+    .parseFromString(files['index.html'], 'text/html')
+    .querySelector('link[as=image]');
+  expect(preload?.getAttribute('imagesrcset')).toBe(heroSrcSet);
+  expect(preload?.getAttribute('imagesizes')).toBe(heroSizes);
+  for (const [name, html] of Object.entries(files))
+    if (name !== 'index.html') expect(html).not.toContain('imagesrcset=');
+  for (const [width, limit] of [
+    [320, 35000],
+    [512, 75000],
+  ]) {
+    expect(readFileSync('public/bamrak/villa-' + width + '.webp').length).toBeLessThan(limit);
+  }
 });

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import type {
+  OrganicCalendar,
+  OrganicPostInput,
   SearchConsoleReport,
   TrackingAdminQuery,
   TrackingEventItem,
@@ -23,6 +25,7 @@ const liveInterval = 15_000;
 export const trackingKey = 'admin-tracking';
 type Reports = {
   'search-console': SearchConsoleReport;
+  'organic-posts': OrganicCalendar;
   overview: TrackingOverview;
   funnels: TrackingFunnels;
   leads: TrackingList<TrackingLead>;
@@ -50,7 +53,7 @@ export function useReport<K extends keyof Reports>(
     gcTime: 0,
     staleTime: 0,
     retry: false,
-    refetchOnWindowFocus: path !== 'search-console',
+    refetchOnWindowFocus: path !== 'search-console' && path !== 'organic-posts',
     refetchInterval: (query) => (live && !query.state.error ? liveInterval : false),
     refetchIntervalInBackground: false,
   });
@@ -85,3 +88,6 @@ export async function exportEvents(params: TrackingAdminQuery) {
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const saveOrganicPost = (draft: OrganicPostInput) =>
+  api.put(endpoint + '/organic-posts', draft);

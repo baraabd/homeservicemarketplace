@@ -1,3 +1,4 @@
+import { PUBLIC_MARKETING_PAGES } from '@homeservicemarketplace/contracts';
 import type {
   TrackingContext,
   TrackingPageGroup,
@@ -36,6 +37,9 @@ const PAGE_GROUPS: Record<string, TrackingPageGroup> = {
   '/tools': 'other',
 };
 const GROUP_TITLES: Record<TrackingPageGroup, string> = {
+  city: 'City services',
+  editorial: 'Guides and press',
+  app_guide: 'App guide',
   home: 'Home',
   services: 'Services',
   service_detail: 'Service details',
@@ -57,6 +61,12 @@ export function trackingPage(pathname: string, hash = '') {
   if ((path === '/' || path === '/select') && /^#(services|how|faq)$/u.test(hash))
     path = '/' + hash.slice(1);
   if (Object.prototype.hasOwnProperty.call(PAGE_GROUPS, path)) group = PAGE_GROUPS[path];
+  else if (PUBLIC_MARKETING_PAGES.some((known) => known === path))
+    group = path.startsWith('/cities')
+      ? 'city'
+      : path.startsWith('/apps/')
+        ? 'app_guide'
+        : 'editorial';
   else if (/^\/services\/[a-z][a-z-]{1,63}$/u.test(path)) group = 'service_detail';
   else if (/^\/legal\/(terms|contact|privacy|operator|subscriptions|delete-account)$/u.test(path))
     group = 'legal';

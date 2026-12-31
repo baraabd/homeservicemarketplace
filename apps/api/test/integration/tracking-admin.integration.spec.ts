@@ -34,6 +34,7 @@ dbDescribe('Tracking reports and transactional administration (Postgres)', () =>
       await db.trackingAdminAudit.deleteMany({ where: { actorId: actor.actorId } });
       await db.trackingSession.deleteMany({ where: { id: { startsWith: prefix } } });
       await db.trackingLink.deleteMany({ where: { slug } });
+      await db.organicPost.deleteMany({ where: { body: { startsWith: prefix } } });
     };
     // These fixtures exercise real database commands without granting any
     // account a system role. HTTP tests separately cover live revocation.
@@ -42,6 +43,26 @@ dbDescribe('Tracking reports and transactional administration (Postgres)', () =>
       .mockResolvedValue(true);
     try {
       await cleanup();
+      const draft = {
+        week: 13,
+        channel: 'threads',
+        revision: 0,
+        plannedDay: '2027-01-21',
+        body: prefix + 'copy',
+        destination: '/apps/customer',
+        stage: 'draft',
+      } as const;
+      const saved = await admin.saveOrganicPost(actor, draft);
+      await expect(admin.saveOrganicPost(actor, draft)).rejects.toMatchObject({ status: 409 });
+      const ready = { ...draft, revision: 1, stage: 'ready' as const };
+      await admin.saveOrganicPost(actor, ready);
+      await expect(admin.saveOrganicPost(actor, ready)).rejects.toMatchObject({ status: 409 });
+      expect((await admin.organicCalendar(actor)).items).toContainEqual({ ...ready, revision: 2 });
+      expect(
+        await db.trackingAdminAudit.count({
+          where: { actorId: actor.actorId, targetId: saved.id },
+        }),
+      ).toBe(2);
       const linkInput = {
         slug,
         channel: 'social',

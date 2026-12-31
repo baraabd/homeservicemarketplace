@@ -1,3 +1,5 @@
+import { heroSizes, heroSrcSet } from './src/app/features/landing/hero-image';
+import { appGuides } from './src/app/features/landing/app-guides';
 import type { Plugin } from 'vite';
 import { SERVICE_SPECIALTIES } from '../../packages/contracts/src/service-catalog';
 import { informationPages } from './src/app/features/landing/information';
@@ -29,10 +31,20 @@ export function publicPages(): SearchPage[] {
       ...services.map((page) => ({ href: page.path, label: page.heading })),
       { href: '/cities', label: 'دليل المدن' },
       { href: '/tools', label: 'أدوات مفيدة' },
-      ...informationPages(true).map((page) => ({ href: page.path, label: page.heading })),
+      ...[...appGuides(true), ...informationPages(true)].map((page) => ({
+        href: page.path,
+        label: page.heading,
+      })),
     ],
   };
-  return [home, ...services, ...localPages(true), ...informationPages(true), toolsGuide(true)];
+  return [
+    home,
+    ...services,
+    ...localPages(true),
+    ...appGuides(true),
+    ...informationPages(true),
+    toolsGuide(true),
+  ];
 }
 
 const escape = (value: string) =>
@@ -41,6 +53,15 @@ const escape = (value: string) =>
 export function publicHtml(template: string, page: SearchPage, origin: string) {
   const head = searchHead(page, true, origin);
   const tags = [
+    ...(page.path === '/'
+      ? [
+          '<link rel="preload" as="image" fetchpriority="high" imagesrcset="' +
+            escape(heroSrcSet) +
+            '" imagesizes="' +
+            escape(heroSizes) +
+            '">',
+        ]
+      : []),
     '<link data-bamrak-head rel="canonical" href="' + escape(head.url) + '">',
     ...Object.entries(head.meta).map(
       ([name, value]) =>
@@ -99,7 +120,14 @@ export function searchAssets(template: string, origin = SITE) {
     '</urlset>',
     '',
   ].join('\n');
-  files['robots.txt'] = 'User-agent: *\nAllow: /\nSitemap: ' + origin + '/sitemap.xml\n';
+  files['robots.txt'] = [
+    'User-agent: *',
+    'Allow: /',
+    ...['sitemap.xml', 'sitemap-guides.xml', 'sitemap-professionals.xml'].map(
+      (name) => 'Sitemap: ' + origin + '/' + name,
+    ),
+    '',
+  ].join('\n');
   return files;
 }
 

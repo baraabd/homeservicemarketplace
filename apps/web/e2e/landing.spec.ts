@@ -203,3 +203,25 @@ test('dual-role session can reach shared tools and switch surfaces from profile'
   await page.context().setOffline(false);
   await expect(mark.getByRole('img', { name: 'Online' })).toBeVisible();
 });
+
+test('Arabic app guides open the guest journey for the selected role on a narrow phone', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await stubApi(page, { me: null, extra: { '/v1/services': { items } } });
+  for (const [role, label, target] of [
+    ['customer', 'افتح تطبيق العميل', '/explore'],
+    ['professional', 'افتح تطبيق المهني', '/explore/pro'],
+  ]) {
+    await page.goto('/apps/' + role);
+    const open = page.getByRole('link', { name: label, exact: true });
+    await expect(open).toHaveAttribute('href', target);
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute(
+      'href',
+      new URL('/apps/' + role, page.url()).href,
+    );
+    await expectNoHorizontalPageOverflow(page);
+    await open.click();
+    await expect(page).toHaveURL((url) => url.pathname === target);
+  }
+});

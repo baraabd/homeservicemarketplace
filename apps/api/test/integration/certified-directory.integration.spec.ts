@@ -15,6 +15,7 @@ import { ServiceCategoryRepository } from '../../src/infrastructure/persistence/
 import { readAnnualPlan } from '../../src/modules/annual-plans/annual-plan-resolver';
 import { ProviderCapabilityService } from '../../src/modules/provider/capability/provider-capability.service';
 import { AvailableRequestsService } from '../../src/modules/provider/available-requests/available-requests.service';
+import { PublicProfileConsentService } from '../../src/modules/requests/public-profile-consent.service';
 import { CertifiedDirectoryService } from '../../src/modules/requests/certified-directory.service';
 import { RequestsService } from '../../src/modules/requests/requests.service';
 import {
@@ -43,7 +44,12 @@ run(
       const tx = { run: <T>(fn: (trx: PrismaTx) => Promise<T>) => fn(db) } as TransactionRunner;
       const notifications = new NotificationRepository(source);
       const config = {
-        get: (key: string) => (key === 'OUTBOX_FANOUT_BATCH_SIZE' ? 25 : false),
+        get: (key: string) =>
+          key === 'FRONTEND_URL'
+            ? 'https://bamrak.com'
+            : key === 'OUTBOX_FANOUT_BATCH_SIZE'
+              ? 25
+              : false,
       } as unknown as AppConfigService;
       const capability = new ProviderCapabilityService(source, config);
       const directory = new CertifiedDirectoryService(source, capability, tx, notifications);
@@ -190,6 +196,58 @@ run(
       const profile = await directory.profile(customer, a.directoryHandle, 'ar');
       expect(JSON.stringify(profile)).not.toContain(a.id);
       expect(JSON.stringify(profile)).not.toContain(a.phoneNumber);
+      expect(await directory.card(first)).toEqual({ handle: a.directoryHandle });
+      // A QR and a directory subscription alone do not enable search.
+      const publication = new PublicProfileConsentService(directory, tx, source, config);
+      const publicUrl = 'https://bamrak.com/professionals/' + a.directoryHandle;
+      expect(await publication.status(first)).toMatchObject({
+        eligible: true,
+        granted: false,
+        revision: 0,
+        url: null,
+      });
+      await expect(publication.page(a.directoryHandle)).rejects.toMatchObject({ status: 404 });
+      expect(await publication.sitemap()).not.toContain(publicUrl);
+      await publication.grant(first, 0);
+      expect(await publication.status(first)).toMatchObject({
+        granted: true,
+        revision: 1,
+        url: publicUrl,
+      });
+      expect(await publication.sitemap()).toContain(publicUrl);
+      expect(await publication.page(a.directoryHandle)).toEqual({
+        handle: a.directoryHandle,
+        name: a.displayName,
+        city: 'حلب',
+        services: ['سباكة'],
+        rating: 0,
+        reviews: 0,
+        jobs: 0,
+      });
+      await publication.revoke(second);
+      expect(await publication.sitemap()).toContain(publicUrl);
+      await db.providerProfile.update({
+        where: { id: a.id },
+        data: { verificationState: 'UNVERIFIED' },
+      });
+      await expect(publication.page(a.directoryHandle)).rejects.toMatchObject({ status: 404 });
+      expect(await publication.sitemap()).not.toContain(publicUrl);
+      await publication.revoke(first);
+      await db.providerProfile.update({
+        where: { id: a.id },
+        data: { verificationState: 'VERIFIED' },
+      });
+      await expect(publication.grant(first, 1)).rejects.toMatchObject({ status: 409 });
+      expect(await publication.status(first)).toMatchObject({
+        granted: false,
+        revision: 2,
+        url: null,
+      });
+      await expect(publication.page(a.directoryHandle)).rejects.toMatchObject({ status: 404 });
+      expect(await publication.sitemap()).not.toContain(publicUrl);
+      await publication.grant(first, 2);
+      expect(await publication.sitemap()).toContain(publicUrl);
+      await publication.revoke(first);
       expect(await directory.card(first)).toEqual({ handle: a.directoryHandle });
       await expect(requests.create(first, body)).rejects.toMatchObject({ status: 404 });
       await expect(

@@ -1,0 +1,64 @@
+{
+  "language": "ar",
+  "locale": "ar-SY",
+  "timezoneId": "Asia/Damascus",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "cpuSlowdown": 4,
+  "network": {
+    "latencyMs": 150,
+    "downloadKbps": 1600,
+    "uploadKbps": 750
+  },
+  "timeoutMs": 60000,
+  "observationMs": 1200,
+  "routes": [
+    {
+      "name": "home",
+      "path": "/",
+      "readySelectors": ["[data-testid=\"selector-brand\"]", "[data-testid=\"lang-toggle\"]"],
+      "interactions": [
+        {
+          "type": "click",
+          "selector": "[data-testid=\"lang-toggle\"]",
+          "acknowledge": {
+            "selector": "html[lang=\"en\"]",
+            "state": "attached"
+          }
+        }
+      ]
+    },
+    {
+      "name": "customer",
+      "path": "/apps/customer",
+      "readySelectors": [".bm-guide-start a", "[data-testid=\"lang-toggle\"]"],
+      "interactions": [
+        {
+          "type": "click",
+          "selector": "[data-testid=\"lang-toggle\"]",
+          "acknowledge": {
+            "selector": "html[lang=\"en\"]",
+            "state": "attached"
+          }
+        }
+      ]
+    },
+    {
+      "name": "professional",
+      "path": "/apps/professional",
+      "readySelectors": [".bm-guide-start a", "[data-testid=\"lang-toggle\"]"],
+      "interactions": [
+        {
+          "type": "click",
+          "selector": "[data-testid=\"lang-toggle\"]",
+          "acknowledge": {
+            "selector": "html[lang=\"en\"]",
+            "state": "attached"
+          }
+        }
+      ]
+    }
+  ]
+}

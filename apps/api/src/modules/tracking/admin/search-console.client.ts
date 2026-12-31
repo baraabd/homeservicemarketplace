@@ -85,22 +85,38 @@ export async function connectSearchConsole(config: AppConfigService, signal: Abo
   });
   if (!response.ok) throw new SearchConsoleError(await failure(response, true));
   const token = tokenSchema.parse(await readBoundedResponse(response, 16_384)).access_token;
-  const endpoint =
-    'https://www.googleapis.com/webmasters/v3/sites/' +
-    encodeURIComponent(account.siteUrl) +
-    '/searchAnalytics/query';
+  const property =
+    'https://www.googleapis.com/webmasters/v3/sites/' + encodeURIComponent(account.siteUrl);
+  const homeUrl =
+    account.siteUrl === 'sc-domain:bamrak.com' ? 'https://bamrak.com/' : account.siteUrl;
+
+  // This helper stays private. No user-controlled origin or path receives the token.
+  async function send(endpoint: string, body?: Record<string, unknown>, allowMissing = false) {
+    const result = await fetch(endpoint, {
+      method: body ? 'POST' : 'GET',
+      redirect: 'error',
+      signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    if (allowMissing && result.status === 404) {
+      await result.body?.cancel();
+      return null;
+    }
+    if (!result.ok) throw new SearchConsoleError(await failure(result, false));
+    return readBoundedResponse(result, 96 * 1024);
+  }
+
   return {
     siteUrl: account.siteUrl,
-    async query(body: Record<string, unknown>) {
-      const result = await fetch(endpoint, {
-        method: 'POST',
-        redirect: 'error',
-        signal,
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify(body),
-      });
-      if (!result.ok) throw new SearchConsoleError(await failure(result, false));
-      return readBoundedResponse(result, 96 * 1024);
-    },
+    homeUrl,
+    query: (body: Record<string, unknown>) => send(property + '/searchAnalytics/query', body),
+    sitemap: () =>
+      send(property + '/sitemaps/' + encodeURIComponent(homeUrl + 'sitemap.xml'), undefined, true),
+    inspectHome: () =>
+      send('https://searchconsole.googleapis.com/v1/urlInspection/index:inspect', {
+        inspectionUrl: homeUrl,
+        siteUrl: account.siteUrl,
+      }),
   };
 }

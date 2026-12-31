@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  ORGANIC_CHANNELS,
+  ORGANIC_STAGES,
+  ORGANIC_TARGETS,
   TRACKING_CATEGORIES,
   TRACKING_DESTINATIONS,
   TRACKING_SCROLL,
@@ -132,3 +135,18 @@ export function cursorPosition(cursor: string) {
 export function cursorFor(at: Date, id: string) {
   return `${at.valueOf()}:${id}`;
 }
+
+export const organicPostInput = z.strictObject({
+  week: z.number().int().min(1).max(13),
+  channel: z.enum(ORGANIC_CHANNELS),
+  stage: z.enum(ORGANIC_STAGES),
+  plannedDay: z.iso.date(),
+  destination: z.enum(ORGANIC_TARGETS),
+  revision: z.number().int().min(0).max(2147483646),
+  body: z
+    .string()
+    .trim()
+    .min(4)
+    .max(1800)
+    .refine((value) => !/[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value.replace(/[\r\n\t]/g, ''))),
+});

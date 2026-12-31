@@ -3,20 +3,12 @@ import type { SearchConsoleReport, SearchConsoleRow } from '@homeservicemarketpl
 import { z } from 'zod';
 import { AppConfigService } from '../../../config/app-config.service';
 import { connectSearchConsole, SearchConsoleError } from './search-console.client';
+import { metrics, searchInsights, success, totals, traffic } from './search-console.insights';
 import { cleanTrackingText } from './tracking-admin.privacy';
 import { DAY_MS } from './tracking-admin.validation';
 
 const LIMIT = 10;
 const countryCode = z.string().regex(/^[a-z]{3}$/iu);
-const traffic = z.object({
-  clicks: z.number().nonnegative(),
-  impressions: z.number().nonnegative(),
-  ctr: z.number().min(0).max(1),
-});
-const metrics = traffic.extend({ position: z.number().nonnegative() });
-// Successful reports can omit rows entirely when the property has no data.
-const success = z.object({ error: z.never().optional() });
-const totals = success.extend({ rows: z.array(metrics).max(1).optional() });
 const aiTotals = success.extend({ rows: z.array(traffic).max(1).optional() });
 const breakdown = success.extend({
   rows: z
@@ -96,7 +88,8 @@ export class SearchConsoleService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8_000);
     try {
-      const { siteUrl, query } = await connectSearchConsole(this.config, controller.signal);
+      const client = await connectSearchConsole(this.config, controller.signal);
+      const { siteUrl, query } = client;
       const range = dateRange();
       const request = { ...range, type: 'web', dataState: 'final' };
       const top = async (dimension: Dimension, filter = {}): Promise<SearchConsoleRow[]> => {
@@ -123,8 +116,11 @@ export class SearchConsoleService {
           .then((data) => aiTotals.parse(data).rows?.[0] ?? null)
           .catch(() => undefined),
       ]);
+      // Avoid additional requests if the primary report failed (e.g. quota).
+      const insights = await searchInsights(client, range, overall);
       return {
         status: 'ready',
+        insights,
         siteUrl,
         ...range,
         fetchedAt: new Date().toISOString(),

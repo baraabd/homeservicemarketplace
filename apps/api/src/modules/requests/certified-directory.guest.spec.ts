@@ -220,6 +220,43 @@ describe('Guest directory', () => {
     expect(db.bookingReview.findMany).not.toHaveBeenCalled();
   });
 
+  it('shares directory eligibility and approved trades with the smaller search card', async () => {
+    const directory = app.get(CertifiedDirectoryService);
+    const read = () =>
+      app.get(TransactionRunner).run((tx) => directory.searchCards(tx, [row.directoryHandle]));
+    db.providerProfile.findMany.mockResolvedValueOnce([
+      { ...row, operatingCity: { labelAr: 'حلب' } },
+    ]);
+    expect(await read()).toEqual([
+      {
+        ownerId: row.userId,
+        card: {
+          name: row.displayName,
+          handle: row.directoryHandle,
+          city: 'حلب',
+          services: ['سباكة'],
+          rating: 4.8,
+          reviews: 9,
+          jobs: 20,
+        },
+      },
+    ]);
+    expect(db.providerProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([{ verificationState: 'VERIFIED' }]),
+          operatingCity: { isActive: true, countryCode: 'SY' },
+        }),
+      }),
+    );
+    expect(await read()).toEqual([]); // Raw location is not a public city.
+    db.providerProfile.findMany.mockResolvedValueOnce([
+      { ...row, operatingCity: { labelAr: 'حلب' } },
+    ]);
+    holdersAmong.mockResolvedValueOnce(new Set());
+    expect(await read()).toEqual([]);
+  });
+
   it('allows only validated reads and keeps the account card and actions protected', async () => {
     const http = request(app.getHttpServer());
     await http.get('/v1/directory?group=craftsmen&userId=x').expect(400);

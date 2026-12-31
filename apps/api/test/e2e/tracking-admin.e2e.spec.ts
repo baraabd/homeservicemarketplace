@@ -92,6 +92,7 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
 
   it.each([
     'search-console',
+    'organic-posts',
     'overview',
     'funnels',
     'leads',
@@ -112,6 +113,31 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
     grants.mockResolvedValueOnce(new Set(['user:read:any']));
     await get().expect(403);
     expect(readRows).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it('rejects external destinations and invalid campaign dates before saving', async () => {
+    const post = {
+      week: 1,
+      channel: 'threads',
+      body: 'Public text',
+      plannedDay: '2027-01-01',
+      stage: 'draft',
+      revision: 0,
+      destination: '/guides',
+    };
+    for (const invalid of [
+      { destination: '//evil.test' },
+      { plannedDay: '2027-02-31' },
+      { channel: 'private' },
+      { stage: 'post-now' },
+      { week: 14 },
+    ]) {
+      await request(app.getHttpServer())
+        .put(base + '/organic-posts')
+        .send({ ...post, ...invalid })
+        .expect(400);
+    }
     expect(audit).not.toHaveBeenCalled();
   });
 
@@ -136,6 +162,10 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
     grants.mockResolvedValue(new Set(TRACKING_READ_ACCESS));
     const api = request(app.getHttpServer());
     await api
+      .put(base + '/organic-posts')
+      .send({})
+      .expect(403);
+    await api
       .post(base + '/links')
       .send({})
       .expect(403);
@@ -153,6 +183,10 @@ describe('Tracking administrator HTTP access and privacy boundary', () => {
       .expect(403);
     grants.mockResolvedValue(new Set(TRACKING_WRITE_ACCESS));
     transport = 'cookie';
+    await api
+      .put(base + '/organic-posts')
+      .send({})
+      .expect(403);
     await api
       .patch(base + '/leads/' + id)
       .send({ status: 'needs_help' })

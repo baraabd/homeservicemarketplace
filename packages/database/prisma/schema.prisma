@@ -22,6 +22,7 @@ datasource db {
 }
 
 model User {
+  publicProfileConsents             PublicProfileConsent[]
   id                                String                         @id @default(cuid())
   email                             String?                        @unique
   phoneNumber                       String?                        @unique
@@ -107,6 +108,37 @@ model User {
   @@index([deletedAt])
   @@index([status])
   @@index([lockedUntil])
+}
+
+/// Draft edits are isolated from the most recently approved public snapshot.
+model EditorialArticle {
+  slug         String   @id @db.VarChar(96)
+  version      Int      @default(1)
+  title        String
+  summary      String
+  body         String
+  submittedAt  DateTime?
+  liveVersion  Int?
+  liveTitle    String?
+  liveSummary  String?
+  liveBody     String?
+  publishedAt  DateTime?
+  modifiedAt   DateTime?
+  updatedAt    DateTime @updatedAt
+
+  @@index([publishedAt, slug])
+  @@index([updatedAt, slug])
+}
+
+/// Audit only. No raw drafts or private reviewer notes in the ledger.
+model EditorialChange {
+  slug      String   @db.VarChar(96)
+  version   Int
+  actorId   String
+  action    String
+  createdAt DateTime @default(now())
+
+  @@id([slug, version])
 }
 
 model Role {
@@ -634,6 +666,7 @@ model Notification {
 }
 
 model ProviderProfile {
+  publicProfileConsent     PublicProfileConsent?
   storeMemberships         StoreMembership[]
   directoryHandle          String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   directRequests           ServiceRequest[]                 @relation("DirectRequests")
@@ -4672,4 +4705,35 @@ model TrackingAdminAudit {
   @@index([actorId, createdAt])
   @@index([createdAt])
   @@map("admin_audit_logs")
+}
+
+/// Separate permission for indexing a directory profile on the open web.
+/// A missing row is private. A closed tab cannot overwrite a newer decision.
+model PublicProfileConsent {
+  providerProfileId String          @id
+  providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)
+  ownerId           String
+  owner             User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  version           String
+  grantedAt         DateTime        @default(now())
+  revokedAt         DateTime?
+  revision          Int             @default(1)
+
+  @@index([ownerId])
+  @@index([version, revokedAt, providerProfileId])
+}
+
+/// Shared editorial calendar. State describes a manual hand-off, never a remote post.
+model OrganicPost {
+  id          String   @id @default(uuid())
+  week        Int
+  channel     String
+  body        String
+  destination String
+  plannedDay  String
+  stage       String
+  revision    Int      @default(1)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([week, channel])
 }
