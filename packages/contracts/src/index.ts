@@ -96,3 +96,5 @@ export {
   articleReadMinutes,
   articleSponsorAfter,
 } from './editorial';
+
+export { guideArt, guideSource, guidePictureAfter } from './guide-art';

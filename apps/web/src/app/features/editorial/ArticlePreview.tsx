@@ -4,6 +4,9 @@ import {
   ARTICLE_CATEGORY_LABELS,
   articleReadMinutes,
   articleSponsorAfter,
+  guideArt,
+  guidePictureAfter,
+  guideSource,
   type ArticleSponsor,
   type EditorialDocument,
 } from '@homeservicemarketplace/contracts';
@@ -25,11 +28,24 @@ function AdPreview({ ad }: { ad: ArticleSponsor }) {
   );
 }
 
+function PreviewBlock({ text }: { text: string }) {
+  if (text.startsWith('## ')) return <h4>{text.slice(3)}</h4>;
+  const source = guideSource(text);
+  if (!source) return <p>{text}</p>;
+  return (
+    <p className="bm-preview-source">
+      <bdi dir="ltr">{source}</bdi>
+    </p>
+  );
+}
+
 export default function ArticlePreview({ draft }: { draft: EditorialDocument }) {
   const { t } = useReportText();
   const category = draft.category ?? 'planning';
   const sections = draft.body.trim().split(/\n\s*\n/u);
   const position = draft.sponsor && articleSponsorAfter(sections, draft.sponsor.position);
+  const art = guideArt(draft.slug);
+  const pictureAfter = art && guidePictureAfter(sections);
 
   return (
     <div className="bm-preview">
@@ -40,7 +56,10 @@ export default function ArticlePreview({ draft }: { draft: EditorialDocument }) 
         )}
       </small>
       <article dir="rtl" lang="ar">
-        <img alt="" src={'/bamrak/journal/' + category + '.webp'} />
+        <img
+          alt={art?.coverAlt ?? ''}
+          src={art?.cover ?? '/bamrak/journal/' + category + '.webp'}
+        />
         <div className="bm-editor-actions">
           <span className="bm-category-tag">{ARTICLE_CATEGORY_LABELS[category].ar}</span>
           <small>
@@ -52,7 +71,13 @@ export default function ArticlePreview({ draft }: { draft: EditorialDocument }) 
         <p className="bm-preview-summary">{draft.summary || 'وصف المقال'}</p>
         {sections.map((text, index) => (
           <Fragment key={index}>
-            {text.startsWith('## ') ? <h4>{text.slice(3)}</h4> : <p>{text}</p>}
+            <PreviewBlock text={text} />
+            {art && index + 1 === pictureAfter && (
+              <figure>
+                <img alt={art.insideAlt} src={art.inside} loading="lazy" decoding="async" />
+                <figcaption>{art.caption}</figcaption>
+              </figure>
+            )}
             {draft.sponsor && index + 1 === position && <AdPreview ad={draft.sponsor} />}
           </Fragment>
         ))}
