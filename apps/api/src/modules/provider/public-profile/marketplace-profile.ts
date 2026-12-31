@@ -9,6 +9,7 @@ import { publicMarketplaceText } from '../../../shared/identity/marketplace-cont
 import { LIVE_PORTFOLIO_ASSET } from '../../media/portfolio-media.service';
 import { eligibleSpecialties } from '../available-requests/feed-category-scope';
 import { publicProviderIdentity } from './marketplace-identity';
+import { founderBadge } from '../../../infrastructure/persistence/provider/founder-badge';
 import { buildPublicProfile } from './public-profile-projection';
 
 // An authorized bid and a directory listing have different admission rules,
@@ -30,6 +31,7 @@ export const marketplaceProfileFields = {
   reviewCount: true,
   completedJobs: true,
   verificationState: true,
+  programRewards: founderBadge,
   primaryServiceCategoryId: true,
   serviceCategories: {
     select: {
@@ -83,6 +85,7 @@ export function marketplaceProfile(
     reviewCount: row.reviewCount,
     completedJobs: row.completedJobs,
     verified: row.verificationState === 'VERIFIED',
+    founder: row.programRewards?.length > 0,
     approvedPortfolio: portfolio,
     approvedServices: approved.map((s) => s.label),
   });

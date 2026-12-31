@@ -259,6 +259,10 @@ export const router = createBrowserRouter([
           // K06 — outside the workspace splat and its status gate, like onboarding:
           // a provider denied work access must still be able to reach support.
           { path: 'provider/support', Component: ProviderSupportPage },
+          {
+            path: 'provider/invitation',
+            Component: lazyPage(() => import('./features/programs/Invitation')),
+          },
           // Applicants must be able to provide identity evidence before the
           // workspace becomes active. The API owns eligibility and actions.
           { path: 'provider/verification', Component: ProviderVerificationPage },

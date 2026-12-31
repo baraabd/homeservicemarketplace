@@ -8,6 +8,7 @@ import {
   ChartNoAxesCombined,
   DollarSign,
   FileText,
+  Gift,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
   { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
+  { id: 'programs', icon: Gift, en: 'Ambassadors & rewards', ar: 'السفراء والمكافآت' },
   { id: 'tracking', icon: ChartNoAxesCombined, en: 'Visit analytics', ar: 'تحليلات الزيارات' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
   { id: 'realtime', icon: Radio, en: 'Monitoring dashboard', ar: 'لوحة المراقبة' },
@@ -81,7 +83,8 @@ export function AdminDashboard() {
   const showTechnicalStats = technicalAccess && !technicalStats.isError;
   const navigationItems = NAV_ITEMS.filter(
     (item) =>
-      (item.id !== 'realtime' || technicalAccess) && (item.id !== 'tracking' || adminAccess),
+      (item.id !== 'realtime' || technicalAccess) &&
+      ((item.id !== 'tracking' && item.id !== 'programs') || adminAccess),
   );
   const active = navigationItems.find((item) => item.id === activeSection);
   const title =

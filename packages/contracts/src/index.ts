@@ -8,6 +8,7 @@ export * from './iam';
 export { MAX_REQUEST_MEDIA_ITEMS } from './media/constants';
 export * from './seeker';
 export * from './provider';
+export * from './programs';
 export * from './admin';
 export * from './realtime';
 export * from './money';

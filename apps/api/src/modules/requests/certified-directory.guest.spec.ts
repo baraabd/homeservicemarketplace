@@ -166,6 +166,33 @@ describe('Guest directory', () => {
     expect(db.bookingReview.findMany).not.toHaveBeenCalled();
   });
 
+  it('projects only the founder badge from non-revoked award records', async () => {
+    db.providerProfile.findMany.mockResolvedValueOnce([
+      { ...row, programRewards: [{ kind: 'FOUNDER', reason: 'internal award data' }] },
+    ]);
+    const result = await request(app.getHttpServer())
+      .get('/v1/directory?group=craftsmen&locale=en')
+      .expect(200);
+    expect(result.body.items[0].profile.standing.founder).toBe(true);
+    expect(result.text).not.toMatch(/programRewards|internal award data|FOUNDER/);
+    const query = db.providerProfile.findMany.mock.calls[0][0];
+    expect(query.select.programRewards).toEqual({
+      where: { kind: 'FOUNDER', status: 'GRANTED' },
+      select: { kind: true },
+      take: 1,
+    });
+    expect(query.where.AND[1].OR).toContainEqual({
+      programRewards: {
+        some: {
+          status: 'GRANTED',
+          planCode: { in: ['pro_plus'] },
+          startsAt: { lte: expect.any(Date) },
+          endsAt: { gt: expect.any(Date) },
+        },
+      },
+    });
+  });
+
   it('limits the gallery to approved work and public reviews to an anonymous sample', async () => {
     const response = await request(app.getHttpServer()).get(profileUrl).expect(200);
     expect(db.providerProfile.findFirst).toHaveBeenCalledWith(

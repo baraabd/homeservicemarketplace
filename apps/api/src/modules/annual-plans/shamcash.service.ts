@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { deferOverlappingRewards } from '../programs/paid-overlap';
 import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
 import { MANUAL_RECEIPT_PREFIX } from './annual-image';
 import {
@@ -558,6 +559,12 @@ export class ShamCashService {
       where: { id: providerProfileId, annualEnrolled: false },
       data: { annualEnrolled: true },
     });
+    await deferOverlappingRewards(
+      tx,
+      providerProfileId,
+      new Date(result.periodStartsAt),
+      new Date(result.periodEndsAt),
+    );
     await this.periods.activatePeriod(
       { ...result, providerProfileId, planVersionId: intent.planVersionId },
       tx,

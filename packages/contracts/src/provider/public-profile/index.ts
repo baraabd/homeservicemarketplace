@@ -73,6 +73,8 @@ export interface PublicProfileStanding {
   reviewCount: number;
   completedJobs: number;
   verified: boolean;
+  /** A founding professional badge is separate from identity verification. */
+  founder?: boolean;
 }
 
 export interface ProviderPublicProfile {

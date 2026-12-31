@@ -1,4 +1,5 @@
 import { EditorialModule } from './modules/editorial/editorial.module';
+import { ProgramsModule } from './modules/programs/programs.module';
 import { TrackingAdminModule } from './modules/tracking/admin/tracking-admin.module';
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { SubscriptionActivatedHandler } from './modules/notifications/subscription-activated.handler';
@@ -184,6 +185,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     SupportModule,
     TechnicalMonitorModule,
     EditorialModule,
+    ProgramsModule,
     TrackingModule,
     TrackingAdminModule,
     DisputesModule,
