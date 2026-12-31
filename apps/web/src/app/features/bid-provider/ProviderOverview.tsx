@@ -1,3 +1,4 @@
+import { FounderBadge } from '../programs/FounderBadge';
 import { BadgeCheck, MapPin } from 'lucide-react';
 import type { BidProviderResponse } from '@homeservicemarketplace/contracts';
 import type { Lang } from '../../i18n/translations';
@@ -37,6 +38,7 @@ export function ProviderOverview({
               </span>
             )}
           </h3>
+          {standing.founder === true && <FounderBadge ar={ar} />}
           {about.headline && (
             <p className="text-sm font-medium">
               <bdi>{about.headline}</bdi>

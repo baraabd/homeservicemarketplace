@@ -66,6 +66,17 @@ describe('Professional directory on the landing page', () => {
     });
   });
 
+  it('shows membership separately from identity verification', async () => {
+    const profile = {
+      ...listing.profile,
+      standing: { ...listing.profile.standing, founder: true },
+    };
+    mock.onGet('/v1/directory').reply(200, { items: [{ ...listing, profile }], nextCursor: null });
+    show();
+    expect(await screen.findByText('مهني مؤسس')).toBeVisible();
+    expect(screen.getByLabelText('موثّق')).toBeInTheDocument();
+  });
+
   it('uses the customer listing without exposing subscription metadata', async () => {
     auth.user = { id: 'customer' };
     mock

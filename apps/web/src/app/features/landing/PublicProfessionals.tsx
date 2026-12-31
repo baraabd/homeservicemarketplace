@@ -1,3 +1,4 @@
+import { FounderBadge } from '../programs/FounderBadge';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, BadgeCheck, MapPin, Star, UsersRound } from 'lucide-react';
 import { useState } from 'react';
@@ -137,6 +138,7 @@ export function PublicProfessionals({ lang, city, signedIn, cityLabel, categoryI
                       <BadgeCheck aria-label={ar ? 'موثّق' : 'Verified'} size={17} />
                     )}
                   </h3>
+                  {profile.standing.founder === true && <FounderBadge ar={ar} />}
                   <p>{specialties.map((item) => item.label).join(ar ? '، ' : ', ')}</p>
                 </div>
               </div>

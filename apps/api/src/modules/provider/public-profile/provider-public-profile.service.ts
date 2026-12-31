@@ -6,6 +6,7 @@ import type {
 
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { AppError } from '../../../shared/errors/app-error';
+import { founderBadge } from './founder-badge';
 import { buildPublicProfile } from './public-profile-projection';
 
 // Sprint 9B.22 — serving the public projection to the provider who owns it.
@@ -67,6 +68,7 @@ export class ProviderPublicProfileService {
         reviewCount: true,
         completedJobs: true,
         verified: true,
+        programRewards: founderBadge,
         serviceCategories: {
           select: {
             serviceCategory: { select: { labelEn: true, labelAr: true, isLeaf: true } },
@@ -139,6 +141,7 @@ export class ProviderPublicProfileService {
         reviewCount: profile.reviewCount,
         completedJobs: profile.completedJobs,
         verified: profile.verified,
+        founder: profile.programRewards?.length > 0,
         approvedPortfolio: portfolio,
         approvedServices: services,
       }),

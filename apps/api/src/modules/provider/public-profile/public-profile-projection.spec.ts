@@ -58,6 +58,18 @@ describe('the public projection publishes exactly what it is given', () => {
     });
   });
 
+  it('keeps the founder distinction independent of identity verification', () => {
+    const profile = buildPublicProfile(source({ founder: true, verified: false }));
+    expect(profile.standing).toEqual({
+      ratingAvg: 4.8,
+      reviewCount: 12,
+      completedJobs: 30,
+      verified: false,
+      founder: true,
+    });
+    expect(buildPublicProfile(source({ founder: false })).standing).not.toHaveProperty('founder');
+  });
+
   it('rounds the rating to the precision the product displays', () => {
     // An un-rounded float is a fingerprint: 4.833333333333333 identifies a
     // provider far more precisely than "4.8", and nothing public needs it.

@@ -75,22 +75,31 @@ function tierCandidates(
       },
     },
   } satisfies Prisma.ProviderProfileWhereInput;
-  // The shared resolver still checks the latest decision before projection.
-  if (!annualSandboxEnabled()) return paid;
-  return {
-    OR: [
-      paid,
-      {
-        annualPlanSimulations: {
-          some: {
-            planCode: { in: codes },
-            startsAt: { lte: now },
-            endsAt: { gt: now },
-          },
+  const alternatives: Prisma.ProviderProfileWhereInput[] = [
+    paid,
+    {
+      programRewards: {
+        some: {
+          status: 'GRANTED',
+          planCode: { in: codes },
+          startsAt: { lte: now },
+          endsAt: { gt: now },
         },
       },
-    ],
-  };
+    },
+  ];
+  // The shared resolver checks the effective grant and market before projection.
+  if (annualSandboxEnabled())
+    alternatives.push({
+      annualPlanSimulations: {
+        some: {
+          planCode: { in: codes },
+          startsAt: { lte: now },
+          endsAt: { gt: now },
+        },
+      },
+    });
+  return { OR: alternatives };
 }
 
 @Injectable()

@@ -42,6 +42,7 @@ export interface PublicProfileSource {
   reviewCount: number;
   completedJobs: number;
   verified: boolean;
+  founder?: boolean;
   /** ALREADY filtered to approved-and-public by the caller. The filtering is
    *  the caller's job because it is a query; keeping it out of here is what
    *  lets the projection stay pure and exhaustively testable. */
@@ -83,6 +84,7 @@ export function buildPublicProfile(source: PublicProfileSource): ProviderPublicP
       reviewCount: source.reviewCount,
       completedJobs: source.completedJobs,
       verified: source.verified,
+      ...(source.founder ? { founder: true } : {}),
     },
     portfolio: source.approvedPortfolio.map(
       (image): PublicPortfolioImage => ({

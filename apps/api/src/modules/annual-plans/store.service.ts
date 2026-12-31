@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { deferOverlappingRewards } from '../programs/paid-overlap';
 import {
   benefit,
   paymentChannel,
@@ -170,11 +171,13 @@ export class StoreService {
               }),
         },
       });
-      if (changed.count && term)
+      if (changed.count && term) {
+        await deferOverlappingRewards(tx, row.providerProfileId, checkedAt, term.expiresAt);
         await tx.providerProfile.updateMany({
           where: { id: row.providerProfileId, annualEnrolled: false },
           data: { annualEnrolled: true },
         });
+      }
     });
   }
 }
