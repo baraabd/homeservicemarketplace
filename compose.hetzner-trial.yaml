@@ -212,6 +212,8 @@ services:
       SMTP_USER: "${BAMRAK_SMTP_USER:-}"
       SMTP_PASS: "${BAMRAK_SMTP_PASS:-}"
       SMTP_FROM: "${BAMRAK_SMTP_FROM:?Set a sender verified by the SMTP provider in Coolify}"
+      SMTP_REPLY_TO: "${BAMRAK_SMTP_REPLY_TO:-}"
+      RESEND_WEBHOOK_SECRET: "${BAMRAK_RESEND_WEBHOOK_SECRET:-}"
       SMTP_SECURE: "${BAMRAK_SMTP_SECURE:-auto}"
       EVIDENCE_SCANNER_DRIVER: clamav
       EVIDENCE_SCAN_WORKER_ENABLED: "true"

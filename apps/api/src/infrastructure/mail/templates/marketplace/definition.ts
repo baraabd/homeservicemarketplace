@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { MailRenderContext } from '../mail-templates';
 import { appUrl } from '../escape';
 import { marketplacePath } from './links';
 import { renderMarketplaceMessage } from './templates';
@@ -27,10 +28,11 @@ export const marketplaceVars = z.union([
 
 export type MarketplaceVars = z.infer<typeof marketplaceVars>;
 
-export function renderMarketplace(vars: MarketplaceVars, ctx: { frontendUrl: string | null }) {
+export function renderMarketplace(vars: MarketplaceVars, ctx: MailRenderContext) {
   const url = appUrl(ctx.frontendUrl, marketplacePath(vars));
   const { subject, html, text, whatsapp, whatsappBody } = renderMarketplaceMessage({
     ...vars,
+    locale: ctx.locale,
     url,
   });
   return { subject, html, text, notice: { text: whatsapp, body: whatsappBody, url } };

@@ -1,3 +1,4 @@
+import type { MailLocale } from './mail-locale';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 
 // R21 — sealing for EmailDelivery.envelope.
@@ -16,6 +17,7 @@ const TAG_BYTES = 16;
 
 export interface SealedEnvelope {
   channel?: 'email' | 'whatsapp';
+  locale?: MailLocale;
   to: string;
   vars: unknown;
 }

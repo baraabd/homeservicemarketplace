@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { EmailFeedbackKind } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 
@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { deliveryIdFromMessageId } from '../durable-mail.service';
 import { MailMetrics } from '../mail.metrics';
 import { FEEDBACK_SOURCE } from './feedback-signature';
+import type { ResendFeedback } from './resend-feedback';
 
 const event = z
   .object({
@@ -22,13 +23,22 @@ export const feedbackBody = z.object({ events: z.array(event).min(1).max(100) })
 export type FeedbackBody = z.infer<typeof feedbackBody>;
 export type FeedbackResult = 'applied' | 'duplicate' | 'unmatched';
 
+type VerifiedEvent = {
+  source: typeof FEEDBACK_SOURCE | 'resend';
+  externalId: string;
+  kind: EmailFeedbackKind;
+  deliveryId: string | null;
+  occurredAt: Date;
+  recipientHash?: string;
+};
+
 /**
  * R21 — applies VERIFIED delivery feedback.
  *
  * Safety properties, each pinned by r21-mail-feedback.integration.spec.ts:
  *
  *  - Feedback can only affect a message WE minted and the provider ACCEPTED:
- *    the Message-ID must decode to an EmailDelivery id whose status is
+ *    the Message-ID or signed tag must identify an EmailDelivery whose status is
  *    ACCEPTED or later. Anything else is "unmatched" and changes nothing.
  *  - The suppressed address is taken from OUR row (recipientHash), never from
  *    the payload, so even a holder of the signing secret cannot suppress an
@@ -59,20 +69,27 @@ export class MailFeedbackService {
             : e.bounceType === 'permanent'
               ? 'BOUNCE_PERMANENT'
               : 'BOUNCE_TRANSIENT';
-      const result = await this.applyOne(e.id, kind, e.messageId, new Date(e.occurredAt));
+      const result = await this.applyOne({
+        source: FEEDBACK_SOURCE,
+        externalId: e.id,
+        kind,
+        deliveryId: deliveryIdFromMessageId(e.messageId),
+        occurredAt: new Date(e.occurredAt),
+      });
       totals[result] += 1;
       this.metrics.feedbackTotal.inc({ kind: kind.toLowerCase(), result });
     }
     return totals;
   }
 
-  private async applyOne(
-    externalId: string,
-    kind: EmailFeedbackKind,
-    messageId: string,
-    occurredAt: Date,
-  ): Promise<FeedbackResult> {
-    const deliveryId = deliveryIdFromMessageId(messageId);
+  async applyResend(externalId: string, event: ResendFeedback): Promise<FeedbackResult> {
+    const result = await this.applyOne({ ...event, source: 'resend', externalId });
+    this.metrics.feedbackTotal.inc({ kind: event.kind.toLowerCase(), result });
+    return result;
+  }
+
+  private async applyOne(event: VerifiedEvent): Promise<FeedbackResult> {
+    const { source, externalId, kind, deliveryId, occurredAt } = event;
     if (!deliveryId) return 'unmatched';
 
     return this.prisma.client.$transaction(async (tx) => {
@@ -83,20 +100,25 @@ export class MailFeedbackService {
         FROM "EmailDelivery" WHERE "id" = ${deliveryId} FOR UPDATE
       `;
       const delivery = rows[0];
-      if (
-        !delivery ||
-        !['ACCEPTED', 'DELIVERED', 'BOUNCED', 'COMPLAINED'].includes(delivery.status)
-      ) {
+      if (!delivery) return 'unmatched';
+      if (source === 'resend') {
+        if (delivery.recipientHash !== event.recipientHash) return 'unmatched';
+        // The signed callback can arrive before acceptance is committed.
+        // Ask Resend to retry without recording or suppressing anything yet.
+        if (delivery.status === 'SENDING' || delivery.status === 'QUEUED')
+          throw new ServiceUnavailableException();
+      }
+      if (!['ACCEPTED', 'DELIVERED', 'BOUNCED', 'COMPLAINED'].includes(delivery.status)) {
         return 'unmatched';
       }
 
       const inserted = await tx.emailFeedbackEvent.createMany({
-        data: [{ source: FEEDBACK_SOURCE, externalId, kind, deliveryId, occurredAt }],
+        data: [{ source, externalId, kind, deliveryId, occurredAt }],
         skipDuplicates: true,
       });
       if (inserted.count === 0) return 'duplicate';
       const feedback = await tx.emailFeedbackEvent.findUniqueOrThrow({
-        where: { source_externalId: { source: FEEDBACK_SOURCE, externalId } },
+        where: { source_externalId: { source, externalId } },
         select: { id: true },
       });
 

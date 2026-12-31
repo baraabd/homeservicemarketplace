@@ -47,6 +47,9 @@ describe('technical incident privacy and deferral policy', () => {
     ['/provider/profile/rewards', '/provider/profile/rewards'],
     ['/v1/me/account', '/v1/me/account'],
     ['/v1/me/push', '/v1/me/push'],
+    ['/v1/me/notifications/mail-locale', '/v1/me/notifications/mail-locale'],
+    ['/v1/mail/feedback/resend', '/v1/mail/feedback/resend'],
+    ['/v1/mail/feedback/resend/owner@example.test', '/v1/mail/feedback/resend/:id'],
     ['/v1/auth/mobile/logout', '/v1/auth/mobile/logout'],
     ['/v1/provider/bookings/private-trip/location/stop', '/v1/provider/bookings/:id/location/stop'],
     [

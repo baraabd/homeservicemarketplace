@@ -179,12 +179,12 @@ describe('DurableMailService.process', () => {
     expect(h.repo.markAccepted).not.toHaveBeenCalled();
   });
 
-  it('sends the rendered bilingual message with a stable Message-ID and records ACCEPTED, not DELIVERED', async () => {
+  it('sends a legacy envelope in the default language with a stable Message-ID and records ACCEPTED, not DELIVERED', async () => {
     const h = harness();
     await h.svc.process(h.row(), WORKER);
     const sent = h.transport.lastSentTo('ada@example.test')!;
     expect(sent.text).toContain(`https://app.example.test/reset-password?token=${TOKEN}`);
-    expect(sent.html).toContain('dir="rtl"');
+    expect(sent.html).toContain('<html lang="en" dir="ltr">');
     expect(sent.messageId).toBe('<cmabcdefghijklmnopqrstuv@mail.example.test>');
     expect(h.repo.markAccepted).toHaveBeenCalledWith('cmabcdefghijklmnopqrstuv', WORKER, 1, null);
   });
@@ -615,6 +615,27 @@ describe('DurableMailService.enqueue throttle', () => {
       ),
     ).rejects.toMatchObject({ code: 'EENVELOPE' });
     expect(h.repo.insertIfAbsent).not.toHaveBeenCalled();
+  });
+
+  it('seals the requested email locale and uses it on a later delivery attempt', async () => {
+    const h = withCounts(0);
+    await h.svc.enqueue(
+      {
+        locale: 'ar',
+        template: 'auth.registration_otp',
+        to: 'a@x.test',
+        vars: { code: '012345', minutes: 5 },
+        expiresAt: later(),
+      },
+      tx,
+    );
+    const intent = h.repo.insertIfAbsent.mock.calls[0][0];
+    const queued = h.row({ ...intent, attempts: 1 });
+    await h.svc.process(queued, WORKER);
+    const message = h.transport.lastSentTo('a@x.test')!;
+    expect(message.text).toContain('012345');
+    expect(message.text).not.toContain('Your code');
+    expect(message.html).toContain('<html lang="ar" dir="rtl">');
   });
 
   it('records the 6th', async () => {

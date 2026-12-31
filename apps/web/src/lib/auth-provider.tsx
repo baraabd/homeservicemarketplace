@@ -20,7 +20,7 @@ import { CanceledError, isCancel, type AxiosError } from 'axios';
 import type { MeResponse, OtpChallengeResponse } from '@homeservicemarketplace/contracts';
 import * as authApi from './auth-api';
 import { accessWindow } from './auth-access-window';
-import { getCsrfToken } from './api';
+import { api, getCsrfToken } from './api';
 import { clearIntendedApp } from './intended-app';
 import { clearAuthSession, clearPreviousAccountData } from './auth-session-reset';
 import {
@@ -174,6 +174,28 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
       detachApp?.();
     };
   }, [user?.id, technicalUser]);
+
+  // Session creation already saves the chosen app language. Explicit
+  // changes apply to future mail without waiting for another login.
+  useEffect(() => {
+    if (!user?.id || technicalUser) return;
+    const scope = authRequestScope();
+    let pending = Promise.resolve();
+    const onLanguageChange = (event: Event) => {
+      const locale = (event as CustomEvent<unknown>).detail;
+      if (locale !== 'en' && locale !== 'ar') return;
+      pending = pending
+        .then(async () => {
+          if (scope !== authRequestScope() || isLocallySignedOut()) return;
+          await api.put('/v1/me/notifications/mail-locale', { locale });
+        })
+        .catch(() => {
+          // A temporary outage must not block the UI. Next login syncs again.
+        });
+    };
+    window.addEventListener('bamrak:language-changed', onLanguageChange);
+    return () => window.removeEventListener('bamrak:language-changed', onLanguageChange);
+  }, [technicalUser, user?.id]);
 
   // Listen for the session-expired event from the 401 interceptor.
   // Flip the auth observer to null so the UI immediately reflects "logged

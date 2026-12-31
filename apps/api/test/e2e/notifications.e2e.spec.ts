@@ -47,6 +47,7 @@ function makeConfig(overrides: Record<string, unknown> = {}): AppConfigService {
 }
 
 const notificationsService = {
+  setMailLocale: jest.fn(),
   list: jest.fn(),
   unreadCount: jest.fn(),
   markRead: jest.fn(),
@@ -150,6 +151,19 @@ describe('NotificationsController (e2e)', () => {
       expect(res.status).toBe(401);
       expect(notificationsService.delete).not.toHaveBeenCalled();
     });
+  });
+
+  it('only lets the signed-in user update their own supported email locale with CSRF', async () => {
+    const change = () => request(app.getHttpServer()).put('/v1/me/notifications/mail-locale');
+    await change().send({ locale: 'en' }).expect(401);
+    fakeAuthedUser = { id: 'user-1', sessionId: 's', jti: 'j', roles: ['customer'] };
+    await change().send({ locale: 'ar' }).expect(401);
+    const authorized = () => change().set('Cookie', 'hsm_csrf=proof').set('x-csrf-token', 'proof');
+    await authorized().send({ locale: 'ar', userId: 'another' }).expect(400);
+    await authorized().send({ locale: 'other' }).expect(400);
+    expect(notificationsService.setMailLocale).not.toHaveBeenCalled();
+    await authorized().send({ locale: 'ar' }).expect(204);
+    expect(notificationsService.setMailLocale).toHaveBeenCalledWith('user-1', 'ar');
   });
 
   describe('list', () => {

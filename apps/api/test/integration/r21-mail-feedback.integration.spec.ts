@@ -2,20 +2,20 @@
 // R21 — signed delivery feedback and channel suppression against REAL
 // PostgreSQL, over real HTTP through the Nest controller.
 //
-// CONTRACT DOUBLE: the feedback sender here is a test signing with the
-// provider-neutral generic-hmac-v1 contract. No vendor callback format is
-// exercised (no email service has been selected).
+// Contract doubles sign provider-neutral and native Resend webhook events.
+// No calls are made to an external email service.
 //
 // The app mounts `express.raw()` on /v1/mail/feedback ahead of the JSON
 // parser, matching main.ts. Without that parser the production route fails
 // closed (400) — asserted below.
 export {};
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { withAdvisoryLock } from '../support/db-isolation';
 
 const suite = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 jest.setTimeout(90_000);
 
+const resendKey = randomBytes(24);
 const SECRET = 'r21-feedback-test-secret-'.padEnd(48, 'z');
 
 suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
@@ -29,6 +29,7 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
 
   const configValues: Record<string, unknown> = {
     MAIL_FEEDBACK_SIGNING_SECRET: SECRET,
+    RESEND_WEBHOOK_SECRET: `whsec_${resendKey.toString('base64')}`,
     SMTP_FROM: 'Marketplace <no-reply@mail.r21.test>',
     FRONTEND_URL: 'https://app.example.test',
     MAIL_DISPATCH_LEASE_MS: 60_000,
@@ -165,6 +166,47 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
     messageId,
     occurredAt: new Date().toISOString(),
     ...extra,
+  });
+
+  function postResend(id: string, address: string, eventId: string, key = resendKey) {
+    const ts = Math.floor(Date.now() / 1000);
+    const raw = JSON.stringify({
+      type: 'email.bounced',
+      created_at: new Date().toISOString(),
+      data: {
+        to: [address],
+        message_id: '<provider-rewritten@relay.example>',
+        tags: { bamrak_delivery_id: id },
+        bounce: { type: 'Permanent' },
+      },
+    });
+    const signature = createHmac('sha256', key).update(`${eventId}.${ts}.${raw}`).digest('base64');
+    return request(app.getHttpServer())
+      .post('/v1/mail/feedback/resend')
+      .set('content-type', 'application/json')
+      .set('svix-id', eventId)
+      .set('svix-timestamp', String(ts))
+      .set('svix-signature', `v1,${signature}`)
+      .send(raw);
+  }
+
+  it('checks native Resend signatures, accepted delivery tags and recipients before suppression', async () => {
+    const { row, address } = await accepted();
+    const eventId = `msg_${randomUUID()}`;
+    expect((await postResend(row.id, address, eventId, randomBytes(24))).status).toBe(401);
+    expect((await postResend(row.id, 'different@example.test', eventId)).status).toBe(200);
+    expect(await prisma.emailFeedbackEvent.count({ where: { deliveryId: row.id } })).toBe(0);
+    const submit = () => postResend(row.id, address, eventId);
+    expect((await submit()).body).toEqual({ received: true });
+    expect((await submit()).status).toBe(200);
+    expect(
+      await prisma.emailFeedbackEvent.count({ where: { deliveryId: row.id, source: 'resend' } }),
+    ).toBe(1);
+    expect(
+      await prisma.emailSuppression.count({
+        where: { recipientHash: s.recipientHash(address), reason: 'HARD_BOUNCE' },
+      }),
+    ).toBe(1);
   });
 
   it('a signed delivery report moves ACCEPTED → DELIVERED (acceptance is not delivery until then)', async () => {
@@ -393,7 +435,7 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
     return { user, profile };
   }
 
-  it('a correction request becomes one generic, bilingual email linking to the authenticated view', async () => {
+  it('a correction request becomes one generic, localized email linking to the authenticated view', async () => {
     const { user, profile } = await providerFixture();
     try {
       const event = {
@@ -407,7 +449,8 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
       expect(msg.subject).toMatch(/needs attention/);
       expect(msg.text).toContain('https://app.example.test/provider/verification');
       expect(msg.text).not.toContain('case-x');
-      expect(msg.html).toContain('dir="rtl"');
+      expect(msg.html).toContain('<html lang="en" dir="ltr">');
+      expect(msg.html).not.toContain('lang="ar"');
       // Replaying the same event (e.g. marker lost) is still one message.
       await prisma.$transaction((tx: any) => s.handler.handle(event, tx));
       expect(
