@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@homeservicemarketplace/database';
 
+import type { AppConfigService } from '../../src/config/app-config.service';
 import {
   AUTH_OTP_CHANNEL_SETTING,
   AuthChannelService,
@@ -33,6 +34,10 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
   let adminUserId: string;
   let phoneSequence = 0;
   let whatsappConfigured = false;
+  let primaryId: string | undefined;
+  const config = {
+    get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? primaryId : undefined),
+  } as AppConfigService;
   const whatsapp = {
     isConfigured: () => whatsappConfigured,
   } as unknown as WhatsAppAuthAdapter;
@@ -46,7 +51,7 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     const database = { client: prisma } as PrismaService;
     settings = new PlatformSettingRepository(database);
     audit = new AdminAuditService(new AuditEventRepository(database));
-    channels = new AuthChannelService(settings, whatsapp);
+    channels = new AuthChannelService(settings, whatsapp, config);
     adminSettings = new AdminSettingsService(
       settings,
       new PlatformSettingHistoryRepository(database),
@@ -59,6 +64,7 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
 
   beforeEach(async () => {
     whatsappConfigured = false;
+    primaryId = undefined;
     // The singleton policy exists only in this suite's disposable database.
     // Keep every history/audit entry and use a fresh synthetic actor per case.
     await prisma.platformSetting.deleteMany({ where: { key: AUTH_OTP_CHANNEL_SETTING } });
@@ -120,7 +126,7 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
 
   it('keeps an explicit email choice after reloading policy while WhatsApp is unavailable', async () => {
     await adminSettings.updateBulk(adminUserId, { [AUTH_OTP_CHANNEL_SETTING]: 'email' });
-    const reloaded = new AuthChannelService(settings, whatsapp);
+    const reloaded = new AuthChannelService(settings, whatsapp, config);
 
     await expect(reloaded.getPublicConfig()).resolves.toEqual({
       otpChannel: 'email',
@@ -186,28 +192,36 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     ]);
   });
 
-  it('refuses all policy write paths after live admin membership is revoked', async () => {
-    await adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'email');
-    await prisma.userRole.delete({
-      where: { userId_roleId: { userId: adminUserId, roleId: adminRoleId } },
-    });
-    whatsappConfigured = true;
+  it.each(['secondary administrator', 'revoked administrator'])(
+    'refuses channel changes on every write path for a %s',
+    async (actor) => {
+      primaryId = adminUserId;
+      await adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'email');
+      if (actor === 'secondary administrator') {
+        primaryId = 'different-administrator';
+      } else {
+        await prisma.userRole.delete({
+          where: { userId_roleId: { userId: adminUserId, roleId: adminRoleId } },
+        });
+      }
+      whatsappConfigured = true;
 
-    await expect(
-      adminSettings.updateBulk(adminUserId, { [AUTH_OTP_CHANNEL_SETTING]: 'whatsapp' }),
-    ).rejects.toMatchObject({ status: 403 });
-    await expect(
-      adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'whatsapp'),
-    ).rejects.toMatchObject({ status: 403 });
-    await expect(adminSettings.remove(adminUserId, AUTH_OTP_CHANNEL_SETTING)).rejects.toMatchObject(
-      {
+      await expect(
+        adminSettings.updateBulk(adminUserId, { [AUTH_OTP_CHANNEL_SETTING]: 'whatsapp' }),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'whatsapp'),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        adminSettings.remove(adminUserId, AUTH_OTP_CHANNEL_SETTING),
+      ).rejects.toMatchObject({
         status: 403,
-      },
-    );
-    await expect(channels.getChannel()).resolves.toBe('email');
-    expect(await history()).toHaveLength(1);
-    expect(await auditEvents()).toHaveLength(1);
-  });
+      });
+      await expect(channels.getChannel()).resolves.toBe('email');
+      expect(await history()).toHaveLength(1);
+      expect(await auditEvents()).toHaveLength(1);
+    },
+  );
 
   it('rolls back the reset and its history if the audit write fails', async () => {
     await adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'email');

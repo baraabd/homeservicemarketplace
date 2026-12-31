@@ -58,7 +58,7 @@ export const WORKSPACE_COPY = {
     subtitle: 'A clear record of the issue, what is needed, and what happens next.',
     queue: 'Dispute review inbox',
     queueRestricted:
-      'Ask another authorized administrator to assign a dispute role under Users. Reader access is sufficient to view this inbox.',
+      'Ask the primary administrator to assign a dispute role under Users. Reader access is sufficient to view this inbox.',
     queueAccessFailed: 'We could not check your access to this inbox.',
     queueHint: 'Prioritize the next action. Open the full case before a decision.',
     reference: 'Case reference',
@@ -311,7 +311,7 @@ export const WORKSPACE_COPY = {
     subtitle: 'سجل واضح للمشكلة والمعلومات المطلوبة والخطوة التالية.',
     queue: 'صندوق مراجعة النزاعات',
     queueRestricted:
-      'اطلب من مسؤول مخوّل آخر إضافة دور النزاعات من إدارة المستخدمين. يكفي دور قارئ النزاعات لعرض القائمة.',
+      'اطلب من المسؤول الرئيسي إضافة دور النزاعات من إدارة المستخدمين. يكفي دور قارئ النزاعات لعرض القائمة.',
     queueAccessFailed: 'تعذّر التحقق من صلاحية عرض النزاعات.',
     queueHint: 'ابدأ بالحالات التي تحتاج إجراءً. افتح الملف الكامل قبل اتخاذ قرار.',
     reference: 'الرقم المرجعي',

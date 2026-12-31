@@ -7,7 +7,12 @@ import type { AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { api } from '../../../../lib/api';
 import { UsersSection } from '../components/UsersSection';
 
-const viewer = { id: 'operator', roles: ['admin'] };
+const viewer = {
+  id: 'operator',
+  roles: ['admin'],
+  status: 'ACTIVE',
+  isPrimaryAdmin: true as boolean | undefined,
+};
 vi.mock('../../../../lib/auth-provider', () => ({ useAuth: () => ({ user: viewer }) }));
 
 let mock: MockAdapter;
@@ -17,6 +22,7 @@ const path = '/v1/admin/users/target';
 beforeEach(() => {
   viewer.id = 'operator';
   viewer.roles = ['admin'];
+  viewer.isPrimaryAdmin = true;
   target = {
     id: 'target',
     firstName: 'Lina',
@@ -49,12 +55,13 @@ async function openDrawer(lang: 'en' | 'ar' = 'en', expectRoles = true) {
       </QueryClientProvider>
     </MemoryRouter>,
   );
-  expect(
-    screen.getByRole('link', { name: /Technical team accounts|حسابات الفريق التقني/ }),
-  ).toHaveAttribute('href', '/admin/settings/technical-team');
+  const team = screen.queryByRole('link', { name: /Technical team accounts|حسابات الفريق التقني/ });
+  if (viewer.isPrimaryAdmin && viewer.roles.includes('admin'))
+    expect(team).toHaveAttribute('href', '/admin/settings/technical-team');
+  else expect(team).toBeNull();
   fireEvent.click(
     await screen.findByRole('button', {
-      name: /Manage roles · Lina Ahmad|إدارة الأدوار · Lina Ahmad/,
+      name: /(?:Manage roles|View roles|إدارة الأدوار|عرض الأدوار) · Lina Ahmad/,
     }),
   );
   const dialog = within(await screen.findByRole('dialog'));
@@ -129,6 +136,60 @@ it.each(['self', 'non-admin', 'read-only'])('does not expose mutations for %s', 
   expect(mock.history.patch).toHaveLength(0);
 });
 
+it.each([false, undefined])(
+  'ignores stale suggested changes and pending requests when primary is %s',
+  async (primary) => {
+    viewer.isPrimaryAdmin = primary;
+    viewer.roles = ['admin', 'technical'];
+    target = {
+      ...target,
+      roles: ['customer', 'provider'],
+      roleChanges: [
+        { role: 'provider', action: 'revoke' },
+        { role: 'admin', action: 'grant' },
+      ],
+      adminAccessRequestStatus: 'PENDING',
+      pendingAdminAccessRequestId: 'stale',
+    };
+    const dialog = await openDrawer('ar');
+    expect(dialog.getByText(/الأدوار للعرض فقط/)).toBeVisible();
+    expect(
+      dialog.queryByRole('button', { name: /إضافة دور|إزالة دور|مراجعة طلب الإدارة/ }),
+    ).toBeNull();
+    expect(dialog.getByRole('button', { name: 'تعليق' })).toBeEnabled();
+    expect(mock.history.get.some((call) => call.url?.includes('/access-requests/'))).toBe(false);
+    expect(mock.history.patch).toHaveLength(0);
+    expect(mock.history.post).toHaveLength(0);
+  },
+);
+
+it('protects the primary administrator from role edits and suspension', async () => {
+  viewer.isPrimaryAdmin = false;
+  target.isPrimaryAdmin = true;
+  const dialog = await openDrawer();
+  expect(dialog.getByText('Primary administrator')).toBeVisible();
+  expect(dialog.getByText(/primary administrator is protected/)).toBeVisible();
+  expect(dialog.queryByRole('button', { name: /Suspend|Activate|Add |Remove / })).toBeNull();
+});
+
+it('never offers an administrator grant outside a pending review', async () => {
+  target.roles = ['customer'];
+  target.roleChanges = [{ role: 'admin', action: 'grant' }];
+  const dialog = await openDrawer();
+  expect(
+    dialog.queryByRole('button', { name: /Administrator role|Review administrator request/ }),
+  ).toBeNull();
+  expect(dialog.getByText(/request it from the admin page/)).toBeVisible();
+});
+
+it('keeps dedicated technician credentials and status controls out of secondary admin reach', async () => {
+  viewer.isPrimaryAdmin = false;
+  target.roles = ['technical'];
+  const dialog = await openDrawer();
+  expect(dialog.queryByRole('button', { name: /Suspend|Activate|Add |Remove / })).toBeNull();
+  expect(dialog.queryByRole('link', { name: 'Manage technical accounts' })).toBeNull();
+});
+
 it('links dedicated staff to technical settings without a generic account restore', async () => {
   target = {
     ...target,
@@ -139,6 +200,7 @@ it('links dedicated staff to technical settings without a generic account restor
     isActive: false,
   };
   const dialog = await openDrawer();
+  expect(dialog.getByText(/separate account with a verified contact/)).toBeVisible();
   expect(dialog.getByRole('link', { name: 'Manage technical accounts' })).toHaveAttribute(
     'href',
     '/admin/settings/technical-team',
@@ -183,6 +245,7 @@ it.each([true, false])(
       expect(mock.history.post).toHaveLength(0);
       expect(dialog.getByRole('button', { name: 'Confirm decision' })).toBeDisabled();
       fireEvent.click(dialog.getByRole('radio', { name: 'Approve administrator access' }));
+      expect(dialog.getByText(/without permission to assign or remove roles/)).toBeVisible();
       expect(dialog.getByText(/All sessions/)).toBeInTheDocument();
       fireEvent.click(dialog.getByRole('button', { name: 'Confirm decision' }));
       await dialog.findByText('Administrator');

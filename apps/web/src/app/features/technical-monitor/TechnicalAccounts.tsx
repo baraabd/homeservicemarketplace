@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { extractAuthError } from '../../../lib/auth-errors';
+import { useAuth } from '../../../lib/auth-provider';
+import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { KeyRound, UserPlus } from 'lucide-react';
 import type { TechnicalAccountSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
@@ -52,8 +54,24 @@ function TeamSignInLink() {
   );
 }
 
-/** Administrator settings and dual-role monitor only. The API independently enforces this role. */
-export function TechnicalAccounts() {
+/** Gate both entry points before any account data or mutation hooks mount. */
+export function TechnicalAccounts({ embedded = false }: { embedded?: boolean }) {
+  const { user } = useAuth();
+  const { lang } = useLang();
+  if (!isPrimaryAdmin(user)) {
+    if (embedded) return null;
+    return (
+      <p role="alert" className="tm-error">
+        {lang === 'ar'
+          ? 'إدارة حسابات الفريق التقني متاحة للمسؤول الرئيسي فقط.'
+          : 'Only the primary administrator can manage technical team accounts.'}
+      </p>
+    );
+  }
+  return <TechnicalTeamSettings />;
+}
+
+function TechnicalTeamSettings() {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const accounts = useTechnicalAccounts(true);

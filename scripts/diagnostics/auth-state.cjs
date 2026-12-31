@@ -94,12 +94,15 @@ async function inspectAuthState(client, input) {
       await tx.$executeRaw`SET LOCAL statement_timeout = '3000ms'`;
       let account = null;
       if (input.email) {
+        // Prisma writes this Date as a UTC timestamp without a time zone.
+        // Compare like types even when the operator's database uses local time.
         const rows = await tx.$queryRaw`
           SELECT u.status::text AS status, u."isActive" AS active,
             (u."deletedAt" IS NOT NULL) AS deleted,
             (u."emailVerifiedAt" IS NOT NULL) AS "emailVerified",
             (COALESCE(length(u."passwordHash"), 0) > 0) AS "passwordConfigured",
-            (u."lockedUntil" IS NOT NULL AND u."lockedUntil" > CURRENT_TIMESTAMP) AS "temporarilyLocked",
+            (u."lockedUntil" IS NOT NULL AND
+              u."lockedUntil" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')) AS "temporarilyLocked",
             u."lockedUntil", u."failedLoginCount",
             ARRAY(
               SELECT r.name FROM "UserRole" ur JOIN "Role" r ON r.id = ur."roleId"

@@ -35,8 +35,13 @@ import { Permissions } from '../iam/authorization/decorators/permissions.decorat
 import { Roles } from '../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
 import { PermissionsGuard } from '../iam/authorization/guards/permissions.guard';
+import { PrimaryAdminGuard } from '../iam/authorization/guards/primary-admin.guard';
 import { RolesGuard } from '../iam/authorization/guards/roles.guard';
-import { TechnicalAuthService } from './technical-auth.service';
+import {
+  TECHNICAL_ACCOUNT_PERMISSIONS,
+  TECHNICAL_CREATION_PERMISSIONS,
+  TechnicalAuthService,
+} from './technical-auth.service';
 import { TechnicalIncidentsService } from './technical-incidents.service';
 import {
   CreateTechnicalAccountDto,
@@ -151,9 +156,16 @@ export class TechnicalIncidentsController {
   }
 }
 
-@UseGuards(JwtAuthGuard, RolesGuard, CurrentAdminGuard, PermissionsGuard, CsrfGuard)
+@UseGuards(
+  JwtAuthGuard,
+  RolesGuard,
+  CurrentAdminGuard,
+  PrimaryAdminGuard,
+  PermissionsGuard,
+  CsrfGuard,
+)
 @Roles('admin')
-@Permissions('user:write:any')
+@Permissions(...TECHNICAL_ACCOUNT_PERMISSIONS)
 @Controller({ path: 'technical/accounts', version: '1' })
 export class TechnicalAccountsController {
   constructor(private readonly auth: TechnicalAuthService) {}
@@ -164,6 +176,7 @@ export class TechnicalAccountsController {
   }
 
   @Post()
+  @Permissions(...TECHNICAL_CREATION_PERMISSIONS)
   @Throttle({ default: { limit: 10, ttl: 3_600_000 } })
   create(@Body() input: CreateTechnicalAccountDto, @CurrentUser() user: AuthenticatedUser) {
     return this.auth.createAccount(input, user.id);

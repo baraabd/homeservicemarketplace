@@ -128,7 +128,12 @@ d('R13 - durable help and support (real HTTP, real Postgres)', () => {
   }
 
   beforeAll(async () => {
-    locks = await acquireAdvisoryLocks([{ resource: 'seed', mode: 'shared' }]);
+    // Ticket changes enqueue realtime events. Keep the global outbox consumer
+    // from claiming them while this suite owns the fixtures.
+    locks = await acquireAdvisoryLocks([
+      { resource: 'seed', mode: 'shared' },
+      { resource: 'outbox', mode: 'shared' },
+    ]);
 
     const db =
       require('@homeservicemarketplace/database') as typeof import('@homeservicemarketplace/database');

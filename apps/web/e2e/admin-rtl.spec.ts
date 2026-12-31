@@ -305,6 +305,57 @@ test.describe('Admin dashboard — provider status badges', () => {
 
 test.describe('Admin dashboard — dialogs and actions stay reachable', () => {
   for (const lang of ['en', 'ar'] as const) {
+    for (const primary of [true, false]) {
+      test(`role controls honor primary administrator status (${lang}, primary=${primary})`, async ({
+        page,
+      }) => {
+        const ar = lang === 'ar';
+        const target = {
+          ...ADMIN_USER_ROWS[0],
+          roleChanges: [{ role: 'provider', action: 'grant' }],
+        };
+        await seedLanguage(page, lang);
+        // Even a stale suggestion must not become an action for a secondary administrator.
+        await stubApi(page, {
+          me: { ...signedInAdmin(), isPrimaryAdmin: primary },
+          users: [target],
+        });
+        const changes: unknown[] = [];
+        await page.route(`**/v1/admin/users/${target.id}/roles`, (route) => {
+          changes.push(route.request().postDataJSON());
+          target.roles = ['customer', 'provider'];
+          target.roleChanges = [{ role: 'provider', action: 'revoke' }];
+          return route.fulfill({ json: { user: target } });
+        });
+        await page.goto('/admin/users');
+        const action = primary ? /إدارة الأدوار|Manage roles/ : /عرض الأدوار|View roles/;
+        await page.getByRole('button', { name: action }).click();
+        const drawer = page.getByRole('dialog');
+        const grant = drawer.getByRole('button', {
+          name: ar ? 'إضافة دور مهني' : 'Add Provider role',
+        });
+        if (primary) {
+          await grant.click();
+          await expect(drawer.getByText(/ستُنهى جميع جلسات|All sessions/)).toBeVisible();
+          expect(changes).toEqual([]);
+          await drawer
+            .getByRole('button', { name: ar ? 'تأكيد التغيير' : 'Confirm change' })
+            .click();
+          await expect(
+            drawer.getByRole('button', { name: ar ? 'إزالة دور مهني' : 'Remove Provider role' }),
+          ).toBeVisible();
+          expect(changes).toEqual([
+            { role: 'provider', action: 'grant', expectedRoles: ['customer'] },
+          ]);
+        } else {
+          await expect(drawer.getByText(/الأدوار للعرض فقط|Roles are read-only/)).toBeVisible();
+          await expect(grant).toHaveCount(0);
+          expect(changes).toEqual([]);
+        }
+        await expectResponsiveAdminLayout(page, 'account roles');
+      });
+    }
+
     test(`the user detail drawer opens and stays inside the viewport (${lang})`, async ({
       page,
     }) => {

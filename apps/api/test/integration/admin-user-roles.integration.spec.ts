@@ -18,7 +18,7 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
   let admin: Session;
 
   beforeAll(async () => {
-    h = await disputeHttpApp();
+    h = await disputeHttpApp({ primaryAdmin: 'reviewer' });
     const { db, users } = h.fixture;
     // The dispute fixture uses a legacy seeker alias and an additional private
     // role. Give our three targets the same memberships as real sign-ups.
@@ -79,6 +79,70 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
     );
     expect((await detail(users.provider)).roles).toEqual(['provider']);
     expect((await provider.request('/v1/auth/me')).status).toBe(200);
+  });
+
+  it('shows the primary only to signed-in admins and rejects ordinary admins with the same grants', async () => {
+    const { users } = h.fixture;
+    const second = await httpSession(h).login(users.independent);
+    expect((await admin.request('/v1/auth/session')).body.isPrimaryAdmin).toBe(true);
+    expect((await second.request('/v1/auth/me')).body.isPrimaryAdmin).toBe(false);
+    const primary = await second.request<AdminUserSummary>(`/v1/admin/users/${users.reviewer}`);
+    expect(primary.body).toMatchObject({ isPrimaryAdmin: true, roleChanges: [] });
+    const target = await second.request<AdminUserSummary>(`/v1/admin/users/${users.provider}`);
+    expect(target.body.roleChanges).toEqual([]);
+    for (const action of ['grant', 'revoke'] as const) {
+      expect(
+        (
+          await change(
+            users.provider,
+            {
+              role: action === 'grant' ? 'customer' : 'provider',
+              action,
+              expectedRoles: ['provider'],
+            },
+            second,
+          )
+        ).status,
+      ).toBe(403);
+    }
+    for (const [route, method, body] of [
+      ['status', 'PATCH', { status: 'LOCKED' }],
+      ['suspend', 'POST', {}],
+      ['restore', 'POST', {}],
+    ] as const) {
+      expect(
+        (await second.request(`/v1/admin/users/${users.reviewer}/${route}`, { method, body }))
+          .status,
+      ).toBe(403);
+    }
+    expect((await detail(users.provider)).roles).toEqual(['provider']);
+  });
+
+  it('withdraws primary powers from a live session when verification is lost or the actor locks', async () => {
+    const { db, users } = h.fixture;
+    const where = { id: users.reviewer };
+    const { emailVerifiedAt, lockedUntil } = await db.user.findUniqueOrThrow({ where });
+    for (const data of [
+      { emailVerifiedAt: null },
+      { lockedUntil: new Date(Date.now() + 60_000) },
+    ]) {
+      try {
+        await db.user.update({ where, data });
+        expect((await detail(users.provider)).roleChanges).toEqual([]);
+        expect(
+          (
+            await change(users.provider, {
+              role: 'customer',
+              action: 'grant',
+              expectedRoles: ['provider'],
+            })
+          ).status,
+        ).toBe(403);
+      } finally {
+        await db.user.update({ where, data: { emailVerifiedAt, lockedUntil } });
+      }
+    }
+    expect((await detail(users.provider)).roles).toEqual(['provider']);
   });
 
   it('denies a stale admin cookie even when a private role still provides the three permissions', async () => {
@@ -270,6 +334,18 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
     expect(request.status).toBe(202);
     const pending = await detail(id);
     expect(pending.pendingAdminAccessRequestId).toBe(request.body.id);
+    const second = await httpSession(h).login(users.independent);
+    const directory = await second.request<AdminUserSummary>(`/v1/admin/users/${id}`);
+    expect(directory.body.pendingAdminAccessRequestId).toBeUndefined();
+    expect(directory.body.roleChanges).toEqual([]);
+    const path = `/v1/admin/access-requests/${request.body.id}`;
+    expect((await second.request('/v1/admin/access-requests')).status).toBe(403);
+    expect((await second.request(path)).status).toBe(403);
+    for (const decision of ['approve', 'reject']) {
+      expect(
+        (await second.request(`${path}/${decision}`, { method: 'POST', body: {} })).status,
+      ).toBe(403);
+    }
     expect(
       (await change(id, { role: 'admin', action: 'grant', expectedRoles: pending.roles })).status,
     ).toBe(403);
@@ -281,6 +357,17 @@ suite('Admin role management through AppModule, OTP cookies, PostgreSQL and Redi
     const approved = await detail(id);
     expect(approved.roles.slice().sort()).toEqual(['admin', 'customer']);
     expect(approved.pendingAdminAccessRequestId).toBeUndefined();
+    const promoted = await httpSession(h).login(id);
+    expect((await promoted.request('/v1/auth/session')).body.isPrimaryAdmin).toBe(false);
+    expect(
+      (
+        await change(
+          users.independent,
+          { role: 'technical', action: 'grant', expectedRoles: ['admin', 'customer'] },
+          promoted,
+        )
+      ).status,
+    ).toBe(403);
     const revoked = await change(id, {
       role: 'admin',
       action: 'revoke',

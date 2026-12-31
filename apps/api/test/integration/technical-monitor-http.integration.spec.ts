@@ -42,7 +42,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   let url: string;
   let root: string;
   let previous: NodeJS.ProcessEnv;
-  let adminId: string;
+  const adminId = randomUUID();
   let dualId: string;
   let providerId: string;
   let adminToken: string;
@@ -107,6 +107,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     );
     Object.assign(process.env, {
       NODE_ENV: 'test',
+      PRIMARY_ADMIN_USER_ID: adminId,
       REDIS_HOST: redis.hostname,
       REDIS_PORT: redis.port || '6379',
       REDIS_DB: '12',
@@ -152,8 +153,9 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     url = await app.getUrl();
     const hash = await app.get(PasswordService).hash(password);
     const roleIds = await db.role.findMany();
-    const admin = await db.user.create({
+    await db.user.create({
       data: {
+        id: adminId,
         email: 'technical-http-admin@example.test',
         passwordHash: hash,
         firstName: 'HTTP',
@@ -200,7 +202,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
         userRoles: { create: { roleId: roleIds.find((role) => role.name === 'customer')!.id } },
       },
     });
-    adminId = admin.id;
     dualId = dual.id;
     providerId = provider.id;
     const sessions = app.get(SessionService);
@@ -272,7 +273,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect([...routes].filter((route) => sanitizeIncidentRoute(route) !== route)).toEqual([]);
   });
 
-  it('requires administrator provisioning and initializes only a missing technical role', async () => {
+  it('requires primary administrator provisioning and initializes only a missing technical role', async () => {
     // Simulate an existing local installation that ran Prisma migrations without
     // running access:init again. The dual fixture's membership cascades here.
     await db.role.delete({ where: { name: 'technical' } });
@@ -287,6 +288,10 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     );
     expect(
       (await send('/v1/technical/accounts', { method: 'POST', token: providerToken, body: input }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await send('/v1/technical/accounts', { method: 'POST', token: dualToken, body: input }))
         .status,
     ).toBe(403);
     expect(
@@ -323,6 +328,32 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       token: adminToken,
     });
     expect(accounts.body.items.map((row) => row.id)).toEqual([technical.id]);
+  });
+
+  it('denies team administration to a second administrator even with technical access', async () => {
+    const path = '/v1/technical/accounts';
+    expect((await send(path, { token: dualToken })).status).toBe(403);
+    const before = await db.user.findUniqueOrThrow({ where: { id: technical.id } });
+    for (const body of [{ active: false }, { password: randomBytes(24).toString('base64url') }]) {
+      expect(
+        (await send(`${path}/${technical.id}`, { method: 'PATCH', token: dualToken, body })).status,
+      ).toBe(403);
+    }
+    expect(await db.user.findUnique({ where: { id: technical.id } })).toEqual(before);
+  });
+
+  it('denies access to a stale primary session if its admin membership disappears', async () => {
+    const membership = await db.userRole.findFirstOrThrow({
+      where: { userId: adminId, role: { name: 'admin' } },
+      select: { userId: true, roleId: true },
+    });
+    await db.userRole.delete({ where: { userId_roleId: membership } });
+    try {
+      expect((await send('/v1/technical/accounts', { token: adminToken })).status).toBe(403);
+    } finally {
+      await db.userRole.create({ data: membership });
+    }
+    expect((await send('/v1/technical/accounts', { token: adminToken })).status).toBe(200);
   });
 
   it('guides a verified technical password to its own portal without issuing a general session or OTP', async () => {
@@ -410,7 +441,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       expect((await send(path, { cookie: true })).status).toBe(200);
     }
     expect((await send('/v1/technical/accounts', { token: adminToken })).status).toBe(200);
-    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(403);
     expect((await send('/v1/admin/users', { token: dualToken })).status).toBe(200);
     const assignees = await send<{ items: Array<{ id: string }> }>(
       '/v1/technical/incidents/assignees',
@@ -516,7 +547,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect((await send('/v1/technical/incidents/stats', { cookie: true })).status).toBe(200);
   });
 
-  it('denies a combined-role token after its technical membership is removed, retaining current admin provisioning', async () => {
+  it('denies a combined-role token after technical removal and retains ordinary admin access', async () => {
     const membership = await db.userRole.findFirstOrThrow({
       where: { userId: dualId, role: { name: 'technical' } },
     });
@@ -525,7 +556,8 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     });
     try {
       expect((await send('/v1/technical/incidents/stats', { token: dualToken })).status).toBe(403);
-      expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+      expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(403);
+      expect((await send('/v1/admin/users', { token: dualToken })).status).toBe(200);
     } finally {
       await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
     }
@@ -546,7 +578,8 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     } finally {
       await db.userRole.create({ data: { userId: membership.userId, roleId: membership.roleId } });
     }
-    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(200);
+    expect((await send('/v1/technical/accounts', { token: dualToken })).status).toBe(403);
+    expect((await send('/v1/admin/users', { token: dualToken })).status).toBe(200);
   });
 
   it('records a dependency outage and notifies only active technical responders using their own workspace links', async () => {
@@ -829,15 +862,15 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect((await send('/v1/auth/refresh', { method: 'POST', cookie: true })).status).toBe(401);
   });
 
-  it('allows only one normalized identity when two administrators create it concurrently', async () => {
+  it('allows only one normalized identity across concurrent primary administrator requests', async () => {
     const email = 'technical-race@example.test';
     const attempts = await Promise.all(
-      [adminToken, dualToken].map((token, index) =>
+      [email, ` ${email.toUpperCase()} `].map((candidate) =>
         send('/v1/technical/accounts', {
           method: 'POST',
-          token,
+          token: adminToken,
           body: {
-            email: index === 0 ? email : ` ${email.toUpperCase()} `,
+            email: candidate,
             password,
             firstName: 'Parallel',
             lastName: 'Responder',

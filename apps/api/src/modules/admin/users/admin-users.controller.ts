@@ -1,3 +1,4 @@
+import { PrimaryAdminGuard } from '../../iam/authorization/guards/primary-admin.guard';
 import {
   Body,
   Controller,
@@ -64,7 +65,7 @@ export class AdminUsersController {
     return this.memberships.describe(admin.id, await this.users.detail(userId));
   }
 
-  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard, PrimaryAdminGuard)
   @Permissions(...ROLE_EDITOR_PERMISSIONS)
   @Patch(':userId/roles')
   @HttpCode(HttpStatus.OK)

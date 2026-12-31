@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { UnauthorizedException } from '@nestjs/common';
 import { TechnicalAuthService } from './technical-auth.service';
 
-function fixture(roles = ['technical']) {
+function fixture(roles = ['technical'], primaryAdminId?: string) {
   const user = {
     id: 'technical-user',
     email: 'technical@example.test',
@@ -15,8 +15,13 @@ function fixture(roles = ['technical']) {
   };
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([]),
-    user: { findUnique: jest.fn().mockResolvedValue(user), update: jest.fn() },
+    user: {
+      findUnique: jest.fn().mockResolvedValue(user),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+    },
     userRole: {
+      findFirst: jest.fn().mockResolvedValue({ roleId: 'admin' }),
       findMany: jest
         .fn()
         .mockResolvedValue(roles.map((name) => ({ role: { name, deletedAt: null } }))),
@@ -53,7 +58,7 @@ function fixture(roles = ['technical']) {
     sessions as never,
     audit as never,
     limiter as never,
-    { get: () => 0 } as never,
+    { get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? primaryAdminId : 0) } as never,
     {} as never,
   );
   const context = {
@@ -73,6 +78,29 @@ function fixture(roles = ['technical']) {
     committed: () => committed,
   };
 }
+
+describe('technical account administration', () => {
+  it.each([undefined, 'other-admin', 'admin'])(
+    'denies provisioning and password reset without a live, verified primary (configured ID %s)',
+    async (configured) => {
+      const f = fixture(['technical'], configured);
+      const password = randomBytes(24).toString('base64url');
+      await expect(
+        f.service.createAccount(
+          { email: 'new@example.test', password, firstName: 'New', lastName: 'Staff' },
+          'admin',
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        f.service.updateAccount(f.user.id, { password, active: false }, 'admin'),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(f.tx.user.findUnique).not.toHaveBeenCalled();
+      expect(f.tx.user.update).not.toHaveBeenCalled();
+      expect(f.audit.record).not.toHaveBeenCalled();
+      expect(f.committed()).toBe(false);
+    },
+  );
+});
 
 describe('isolated technical password sign-in', () => {
   it('creates only a technical session after password proof', async () => {

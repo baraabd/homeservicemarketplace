@@ -3,6 +3,8 @@ import type { RoleName } from '../enums/role-name';
 
 export interface MeResponse {
   id: string;
+  /** Admin sessions only. Absent when primary administration is unconfigured. */
+  isPrimaryAdmin?: boolean;
   email: string | null;
   phoneNumber?: string | null;
   phoneVerifiedAt?: string | null;

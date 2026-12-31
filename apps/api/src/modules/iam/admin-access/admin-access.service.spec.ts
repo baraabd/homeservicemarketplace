@@ -15,6 +15,7 @@ import { AdminAccessService } from './admin-access.service';
 // applicant's sessions so the new role is authoritative rather than eventual.
 
 const transaction = {
+  user: { findFirst: jest.fn().mockResolvedValue({ id: 'admin-reviewer' }) },
   outboxEvent: { createMany: jest.fn() },
   $queryRaw: jest.fn().mockResolvedValue([]),
 };
@@ -78,7 +79,7 @@ function build(
   } as unknown as UserRepository;
 
   const roles = {
-    listPermissionKeysForUser: jest.fn().mockResolvedValue(['admin:access:grant']),
+    listPermissionKeysForUser: jest.fn().mockResolvedValue(['admin:access:grant', 'role:write']),
     findByName: jest
       .fn()
       .mockResolvedValue(
@@ -100,11 +101,26 @@ function build(
     sessions,
     audit,
     securityEvents,
-    service: new AdminAccessService(requests, users, roles, sessions, audit, tx, securityEvents),
+    service: new AdminAccessService(requests, users, roles, sessions, audit, tx, securityEvents, {
+      get: (key: string) => (key === 'PRIMARY_ADMIN_USER_ID' ? 'admin-reviewer' : undefined),
+    } as never),
   };
 }
 
 describe('AdminAccessService', () => {
+  it.each(['approve', 'reject'] as const)(
+    'blocks a secondary admin calling %s directly',
+    async (action) => {
+      const { service, requests, users, audit } = build();
+      await expect(service[action]('other-admin', 'req-1', {})).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(requests.decideIfPending).not.toHaveBeenCalled();
+      expect(users.assignRole).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
+    },
+  );
+
   describe('getMine — the three axes, answered separately', () => {
     it('reports hasAdminRole from the ROLE, never from the account status', async () => {
       // The screens that called a user "Admin active" were reading

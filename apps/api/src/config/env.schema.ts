@@ -27,6 +27,8 @@ const baseEnvSchema = z.object({
   GSC_SITE_URL: optionalProviderSetting(z.string()),
   GSC_CLIENT_EMAIL: optionalProviderSetting(z.string()),
   GSC_PRIVATE_KEY: optionalProviderSetting(z.string()),
+  // One immutable User.id. No fallback to a mutable email, role combination or first admin.
+  PRIMARY_ADMIN_USER_ID: optionalProviderSetting(z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u)),
   TRACKING_CONTACT_PEPPER: optionalProviderSetting(z.string().min(32)),
   TRACKING_RECOVERY_KEY: optionalProviderSetting(z.string().min(32)),
   TRACKING_MMP_SECRET: optionalProviderSetting(z.string().min(32)),

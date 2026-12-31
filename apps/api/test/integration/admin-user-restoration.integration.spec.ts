@@ -5,6 +5,7 @@ import {
 } from '@homeservicemarketplace/contracts';
 import type { Prisma } from '@homeservicemarketplace/database';
 import { OtpDeliveryService } from '../../src/infrastructure/auth-channel/otp-delivery.service';
+import { MARKETPLACE_EVENT } from '../../src/modules/notifications/marketplace/events';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // Real AppModule, authentication/permissions/CSRF guards, PostgreSQL, Redis,
@@ -67,6 +68,11 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           select: { id: true },
         });
         const ids = created.map((user) => user.id);
+        // The applicant IDs are allocated by registration, outside the shared
+        // fixture. Their deferred welcome events have no cascading user FK.
+        await db.outboxEvent.deleteMany({
+          where: { eventType: MARKETPLACE_EVENT, aggregateType: 'User', aggregateId: { in: ids } },
+        });
         await db.emailDelivery.deleteMany({ where: { userId: { in: ids } } });
         await db.auditEvent.deleteMany({ where: { userId: { in: ids } } });
         await db.user.deleteMany({ where: { id: { in: ids } } });

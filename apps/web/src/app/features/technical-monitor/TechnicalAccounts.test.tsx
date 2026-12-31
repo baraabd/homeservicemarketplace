@@ -9,6 +9,14 @@ import { technicalKeys } from '../../../lib/technical/technical-api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { TechnicalAccounts } from './TechnicalAccounts';
 
+const viewer = {
+  id: 'operator',
+  status: 'ACTIVE',
+  roles: ['admin'],
+  isPrimaryAdmin: true as boolean | undefined,
+};
+vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: viewer }) }));
+
 const ACCOUNTS = '/v1/technical/accounts';
 const PASSWORD = 'Synthetic-password-2026!';
 const RAW_FAILURE = 'private-server-detail /restricted/storage token=do-not-display';
@@ -25,6 +33,8 @@ let mock: MockAdapter;
 let items: TechnicalAccountSummary[];
 
 beforeEach(() => {
+  viewer.isPrimaryAdmin = true;
+  viewer.roles = ['admin'];
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -39,13 +49,13 @@ afterEach(() => {
   client.clear();
 });
 
-function show(lang: 'en' | 'ar' = 'en') {
+function show(lang: 'en' | 'ar' = 'en', embedded = false) {
   window.localStorage.setItem('hsm.lang', lang);
   return render(
     <QueryClientProvider client={client}>
       <LanguageProvider>
         <MemoryRouter>
-          <TechnicalAccounts />
+          <TechnicalAccounts embedded={embedded} />
         </MemoryRouter>
       </LanguageProvider>
     </QueryClientProvider>,
@@ -81,6 +91,25 @@ async function expectMutationCredentialsReleased() {
 }
 
 describe('administrator technical team accounts', () => {
+  it.each([false, undefined])(
+    'denies the direct link without loading team data when primary is %s',
+    (primary) => {
+      viewer.isPrimaryAdmin = primary;
+      show('ar');
+      expect(screen.getByRole('alert')).toHaveTextContent('للمسؤول الرئيسي فقط');
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(mock.history.get).toHaveLength(0);
+    },
+  );
+
+  it('omits the team editor from a secondary administrator’s technical incident monitor', () => {
+    viewer.roles = ['admin', 'technical'];
+    viewer.isPrimaryAdmin = false;
+    const page = show('en', true);
+    expect(page.container).toBeEmptyDOMElement();
+    expect(mock.history.get).toHaveLength(0);
+  });
+
   it('copies only the dedicated sign-in URL even while entering account credentials', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });

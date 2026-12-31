@@ -13,7 +13,8 @@ const ROLE_LABELS: Record<string, { en: string; ar: string }> = {
   technical: { en: 'Technical', ar: 'تقني' },
 };
 
-export function roleLabel(value: string, isAr: boolean): string {
+export function roleLabel(value: string, isAr: boolean, primary = false): string {
+  if (value === 'admin' && primary) return isAr ? 'المسؤول الرئيسي' : 'Primary administrator';
   return ROLE_LABELS[value.toLowerCase()]?.[isAr ? 'ar' : 'en'] ?? value;
 }
 
@@ -29,8 +30,8 @@ export function changeImpact({ role, action }: AdminRoleChange, isAr: boolean) {
     case 'admin':
       return grant
         ? isAr
-          ? 'تمنح الموافقة صلاحيات الإدارة، بما فيها إدارة حسابات المستخدمين.'
-          : 'Approval grants administrator access, including management of user accounts.'
+          ? 'سيتمكن المستخدم من دخول لوحة الإدارة دون صلاحية تعديل الأدوار أو إدارة الحسابات التقنية.'
+          : 'The user will gain dashboard access without permission to assign or remove roles or manage technical accounts.'
         : isAr
           ? 'سيفقد المستخدم الوصول إلى لوحة الإدارة.'
           : 'The user will lose access to the administrator dashboard.';

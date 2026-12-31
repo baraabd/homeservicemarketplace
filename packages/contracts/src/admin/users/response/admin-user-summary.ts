@@ -16,6 +16,8 @@ import type { AdminUserStatus } from '../request/list-admin-users.query';
 //   adminAccessRequestStatus  where does its request for admin stand?
 export interface AdminUserSummary {
   id: string;
+  /** Protected administrator identity. Never accepted as mutation input. */
+  isPrimaryAdmin?: boolean;
   email: string | null;
   phoneNumber?: string | null;
   phoneVerifiedAt?: string | null;

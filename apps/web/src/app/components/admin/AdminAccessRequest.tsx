@@ -74,8 +74,8 @@ export default function AdminAccessRequest() {
         <>
           <p role="status">
             {ar
-              ? 'طلبك بانتظار مراجعة مسؤول آخر.'
-              : 'Your request is awaiting administrator review.'}
+              ? 'طلبك بانتظار مراجعة المسؤول الرئيسي.'
+              : 'Your request is awaiting review by the primary administrator.'}
           </p>
           <button
             type="button"
@@ -114,8 +114,8 @@ export default function AdminAccessRequest() {
               >
                 <p>
                   {ar
-                    ? 'يراجع مسؤول آخر طلبك قبل منح الصلاحية.'
-                    : 'Another administrator must approve your request before you get access.'}
+                    ? 'يراجع المسؤول الرئيسي طلبك قبل منح الصلاحية.'
+                    : 'The primary administrator must approve your request before you get access.'}
                 </p>
                 <label>
                   {ar ? 'سبب الطلب (اختياري)' : 'Reason for access (optional)'}
