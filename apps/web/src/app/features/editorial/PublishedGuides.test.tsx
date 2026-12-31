@@ -47,6 +47,24 @@ it('keeps quick guides available when publication has not started', async () => 
   expect(screen.getByRole('link')).toHaveAttribute('href', '/guides');
   expect(screen.getByRole('heading')).toHaveTextContent('كيف تختار بين عرضين مختلفين؟');
 });
+it('uses only the article cover on a published card and keeps category art for older guides', async () => {
+  const water = {
+    slug: 'aleppo-water-pressure',
+    title: 'ضغط المياه في حلب',
+    summary: 'تجربة الضخ في الأحياء الشرقية',
+    category: 'maintenance',
+  };
+  mock.onGet(path).reply(200, { items: [water, example], more: false });
+  open();
+  const image = await screen.findByRole('img', { name: /\S/u });
+  expect(image).toHaveAttribute('src', '/bamrak/journal/aleppo-water-pressure-cover.webp');
+  expect(screen.getByRole('link', { name: water.title })).toHaveAttribute(
+    'href',
+    '/guides/aleppo-water-pressure',
+  );
+  expect(screen.getByAltText('')).toHaveAttribute('src', '/bamrak/journal/decor.webp');
+  expect(document.querySelectorAll('article img')).toHaveLength(2);
+});
 it('preserves search on pagination, resets to the first page when filtered and never displays stale results', async () => {
   mock
     .onGet(path)

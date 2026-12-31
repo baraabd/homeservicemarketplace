@@ -538,7 +538,10 @@ describe('ProviderApp — Phase 5 profile actions', () => {
 
   it('opens the reward ledger from the owner profile and returns via the workspace', async () => {
     mock.onGet('/v1/auth/session').reply(200, MOCK_ME);
-    mock.onGet('/v1/me/provider/profile').reply(200, { profile: MOCK_PROFILE });
+    mock
+      .onGet('/v1/me/provider/profile')
+      .reply(200, { profile: { ...MOCK_PROFILE, founder: true } });
+    const ledgerRequests = () => mock.history.get.filter((call) => call.url === '/v1/me/programs');
     mock.onGet('/v1/me/programs').reply(200, {
       founder: true,
       eligible: true,
@@ -548,13 +551,16 @@ describe('ProviderApp — Phase 5 profile actions', () => {
     });
     renderProvider('/provider/profile');
     await waitFor(() => expect(screen.getByText('Founding professional')).toBeVisible());
+    expect(ledgerRequests()).toHaveLength(0);
     fireEvent.click(screen.getByTestId('provider-menu-rewards'));
     await waitFor(() =>
       expect(screen.getByRole('heading', { name: 'Reward history' })).toBeVisible(),
     );
     expect(screen.getByText('Invitations are currently unavailable.')).toBeVisible();
+    expect(ledgerRequests()).toHaveLength(1);
     fireEvent.click(within(screen.getByRole('main')).getByRole('link', { name: 'Profile' }));
     await waitFor(() => expect(screen.getByTestId('provider-menu-rewards')).toBeVisible());
+    expect(ledgerRequests()).toHaveLength(1);
   });
 
   it('shares the tile calculator through a profile shortcut and returns to the profile', async () => {
