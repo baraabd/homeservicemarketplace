@@ -5,6 +5,7 @@ import MockAdapter from 'axios-mock-adapter';
 import { api } from '../../../lib/api';
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import EditorialDesk from './EditorialDesk';
+import { aleppoAcGuide } from './aleppo-ac-guide';
 import { articlePath, editorialEndpoint } from './editorial-api';
 import { importGuide, prepareGuides } from './guide-import';
 
@@ -65,6 +66,7 @@ describe('Syrian guide collection', () => {
     actor.isPrimaryAdmin = false;
     open();
     expect(screen.queryByText('Preview collection')).toBeNull();
+    expect(screen.queryByText('Preview Aleppo AC moving guide')).toBeNull();
     expect(screen.queryByText(guide.title)).toBeNull();
   });
 
@@ -128,6 +130,62 @@ describe('Syrian guide collection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Wait a minute');
     expect(mock.history.get.filter(({ url }) => url === path)).toHaveLength(1);
     expect(mock.history.put).toHaveLength(0);
+  });
+});
+
+describe('Standalone Aleppo guide', () => {
+  const button = 'Preview Aleppo AC moving guide';
+  const address = articlePath(aleppoAcGuide.slug);
+
+  it('only previews a missing article until the editor saves it for review', async () => {
+    mock.onGet(address).reply(404);
+    mock.onPut(address).reply(200, { ...saved, ...aleppoAcGuide });
+    open();
+    click(button);
+    expect(await screen.findByRole('heading', { name: aleppoAcGuide.title })).toBeVisible();
+    expect(screen.getByText('Unsaved')).toBeVisible();
+    expect(mock.history.put).toHaveLength(0);
+    click('Article fields');
+    expect(screen.getByLabelText('Arabic title')).toHaveValue(aleppoAcGuide.title);
+    expect(screen.queryByText(button)).toBeNull();
+    click('Save draft');
+    expect(await screen.findByText('Draft saved.')).toBeVisible();
+    expect(mock.history.put.map((req) => req.url)).toEqual([address]);
+    expect(JSON.parse(mock.history.put[0].data)).toEqual({
+      version: 0,
+      title: aleppoAcGuide.title,
+      summary: aleppoAcGuide.summary,
+      body: aleppoAcGuide.body,
+      category: 'maintenance',
+      sponsor: null,
+    });
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('respects revised copies and never replaces an existing record with a template', async () => {
+    const title = 'نسخة راجعها المحرر';
+    mock.onGet(address).reply(200, { ...saved, slug: aleppoAcGuide.slug, title, version: 4 });
+    open();
+    click(button);
+    expect(await screen.findByRole('heading', { name: title })).toBeVisible();
+    expect(screen.queryByText(aleppoAcGuide.title)).toBeNull();
+    expect(screen.queryByText('Unsaved')).toBeNull();
+    expect(mock.history.put).toHaveLength(0);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it.each([
+    [503, {}],
+    [200, saved],
+    [200, {}],
+  ])('never creates on an ambiguous lookup %i', async (status, data) => {
+    mock.onGet(address).reply(status, data);
+    open();
+    click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not complete');
+    expect(screen.queryByText(aleppoAcGuide.title)).toBeNull();
+    expect(mock.history.put).toHaveLength(0);
+    expect(mock.history.post).toHaveLength(0);
   });
 });
 

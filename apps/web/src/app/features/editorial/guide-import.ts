@@ -1,8 +1,7 @@
 import { isAxiosError } from 'axios';
 import type { ArticleDraft, EditorialDocument } from '@homeservicemarketplace/contracts';
-import { api } from '../../../lib/api';
 import { newDraft, readyToSave } from './article-form';
-import { articlePath, reviewArticle, saveArticle, submitArticle } from './editorial-api';
+import { lookupArticle, reviewArticle, saveArticle, submitArticle } from './editorial-api';
 
 export type Guide = ArticleDraft & { slug: string };
 export type ImportMode = 'draft' | 'publish';
@@ -47,12 +46,9 @@ export async function importGuide(
 ): Promise<ImportResult> {
   if (guide.sponsor != null || guide.sponsored) return 'protected';
   try {
-    const lookup = await api.get<EditorialDocument>(articlePath(guide.slug), {
-      signal,
-      validateStatus: (status) => status === 200 || status === 404,
-    });
-    const missing = lookup.status === 404;
-    let row = missing ? await saveArticle({ ...guide, version: 0 }, signal) : lookup.data;
+    const existing = await lookupArticle(guide.slug, signal);
+    const missing = existing === null;
+    let row = existing ?? (await saveArticle({ ...guide, version: 0 }, signal));
     if (!matches(row, guide)) return 'protected';
     if (!missing && row.live && row.stage === 'published') return 'live';
     if (row.live !== false) return 'protected';

@@ -83,6 +83,13 @@ function recommended(related: PublishedGuide[]) {
   );
 }
 
+function guideAction({ slug, category }: GuideDocument) {
+  if (category === 'maintenance' && slug === 'moving-split-ac-aleppo')
+    return { href: '/cities/aleppo/ac-repair', label: 'اطلب فني تكييف في حلب' };
+  if (category === 'professional') return { href: '/apps/professional', label: 'افتح دليل المهني' };
+  return { href: '/#services', label: 'اختر خدمة منزلية' };
+}
+
 export function guideDocument(guide: GuideDocument) {
   const canonical = url(guide.slug);
   const title = escape(guide.title);
@@ -115,7 +122,7 @@ export function guideDocument(guide: GuideDocument) {
     timeZone: 'Asia/Damascus',
   });
   const minutes = articleReadMinutes(guide.body);
-  const action = category === 'professional' ? '/apps/professional' : '/#services';
+  const action = guideAction(guide);
   return `<!doctype html>
 <html lang="ar" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -137,7 +144,7 @@ ${coverAlt ? `<meta property="og:image:alt" content="${coverAlt}">` : ''}
 <div class="byline"><b>تحرير بأمرك</b><time datetime="${guide.modifiedAt.toISOString()}">آخر تحديث ${updated}</time></div>
 <img class="cover${art ? ' illustrated' : ''}" width="${art ? 500 : 619}" height="${art ? 300 : 410}" alt="${coverAlt}" src="${escape(cover)}" fetchpriority="high">
 <div class="story">${story(guide, art)}</div></article>
-<div class="actions"><a class="action" href="${action}">${category === 'professional' ? 'افتح دليل المهني' : 'اختر خدمة منزلية'}</a>
+<div class="actions"><a class="action" href="${action.href}">${action.label}</a>
 <a href="${escape(share)}" target="_blank" rel="noopener noreferrer nofollow">شارك عبر واتساب ↗</a></div>
 ${recommended(guide.related ?? [])}
 </main><footer><a href="/guides">كل المقالات</a><a href="/legal/contact">للتواصل والإعلان</a></footer>

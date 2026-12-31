@@ -110,6 +110,24 @@ describe('Editorial review state', () => {
   });
 });
 
+describe('Editorial service links', () => {
+  const slug = 'moving-split-ac-aleppo';
+
+  it('links the Aleppo AC moving guide directly to the local request page', () => {
+    const html = guideDocument({ ...published, slug, category: 'maintenance' });
+    expect(html).toContain('href="/cities/aleppo/ac-repair">اطلب فني تكييف في حلب</a>');
+  });
+
+  it('keeps the usual destinations for other guides and categories', () => {
+    const services = 'href="/#services">اختر خدمة منزلية</a>';
+    expect(guideDocument({ ...published, category: 'maintenance' })).toContain(services);
+    expect(guideDocument({ ...published, slug })).toContain(services);
+    expect(guideDocument({ ...published, slug, category: 'professional' })).toContain(
+      'href="/apps/professional">افتح دليل المهني</a>',
+    );
+  });
+});
+
 describe('Editorial illustrations and sources', () => {
   const slug = 'aleppo-water-pressure';
   const cover = '/bamrak/journal/aleppo-water-pressure-cover.webp';
