@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [seeker, provider]
+        surface: [unified]
     uses: ./.github/workflows/reusable-mobile-android.yml
     with:
       surface: ${{ matrix.surface }}
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        surface: [seeker, provider]
+        surface: [unified]
     # Simulator builds can use either CPU. Use Apple silicon first and
     # switch pools on a re-run if hosted capacity is unavailable.
     runs-on: ${{ github.run_attempt == 2 && 'macos-26-intel' || 'macos-26' }}

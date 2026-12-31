@@ -91,7 +91,7 @@ function prepareWeb(env, webDir, symbols) {
       stdio: 'inherit',
     });
   };
-  // Each project gets its own assets. Never reuse dist from another role.
+  // Keep the native payload isolated from prior website and platform builds.
   run(['build', '--outDir', webDir, ...(symbols ? ['--sourcemap', 'hidden'] : [])]);
   run(['typecheck:e2e']);
   if (symbols) collectWebSymbols(webDir, symbols);
@@ -100,8 +100,6 @@ function prepareWeb(env, webDir, symbols) {
 
 function generateShell({ app, platform, target }, env) {
   const manifest = JSON.parse(readFileSync(join(web, 'package.json'), 'utf8'));
-  // Only professional accounts can purchase digital plans.
-  if (app.surface === 'seeker') delete manifest.dependencies['@revenuecat/purchases-capacitor'];
   writeFileSync(join(target, 'package.json'), JSON.stringify(manifest));
   writeFileSync(join(target, 'capacitor.config.json'), JSON.stringify(bridgeConfiguration(app)));
   execFileSync(
@@ -135,7 +133,7 @@ export async function prepareProject(args, env = process.env, report) {
     prepareWeb(publicEnv, webDir, symbols);
     if (report) report.keep(symbols, webSymbols);
     if (options.associations)
-      await verifyAssociations({ webDir, host, env: publicEnv, live: release });
+      await verifyAssociations({ webDir, host, env: publicEnv, live: release, platform });
     generateShell(opts, publicEnv);
     if (platform === 'android') {
       const { configureAndroid, verifyAndroid } = await import('./android-release.mjs');
