@@ -1,3 +1,4 @@
+import { inboxDestination, unifiedInbox } from '../../../lib/marketplace-inbox';
 import { nativeRuntime } from '../../../runtime/environment';
 import type { NotificationSummary } from '@homeservicemarketplace/contracts';
 import { targetFromSummary } from '../../../lib/realtime/notification-target';
@@ -12,6 +13,8 @@ export function notificationDestination(
   row: NotificationSummary,
   experience: 'provider' | 'admin',
 ): string | null {
+  if (unifiedInbox && experience === 'provider' && row.deepLink?.startsWith('/home/'))
+    return inboxDestination(row.deepLink);
   const target = experience === 'provider' ? targetFromSummary(row, 'provider') : null;
   const link = target?.deepLink ?? row.deepLink;
   if (!link?.startsWith('/') || link.startsWith('//') || link.includes('\\')) return null;

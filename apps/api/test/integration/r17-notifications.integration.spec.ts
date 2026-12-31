@@ -538,6 +538,57 @@ d('R17-B notifications (real Postgres)', () => {
       expect(await count('seeker')).toBe(2);
     });
 
+    it('combines both authorized workspaces once without exposing admin or foreign rows', async () => {
+      const customer = await committed(ALICE);
+      const professional = await committed(ALICE, { deepLink: '/provider/bids/r17' });
+      const shared = await committed(ALICE, {
+        deepLink: '/disputes/shared',
+        resourceType: 'DISPUTE',
+      });
+      const admin = await committed(ALICE, {
+        deepLink: '/admin/disputes/shared',
+        resourceType: 'DISPUTE',
+      });
+      const other = await committed(BOB);
+      const feed = async () => {
+        const res = await request(http).get(`${BASE}?experience=marketplace`).expect(200);
+        return new Set(res.body.items.map((row: { id: string }) => row.id));
+      };
+      expect(await feed()).toEqual(new Set([customer.id, shared.id]));
+      const role = await prisma.role.upsert({
+        where: { name: 'provider' },
+        create: { name: 'provider' },
+        update: {},
+      });
+      try {
+        await prisma.userRole.create({ data: { roleId: role.id, userId: ALICE } });
+        await prisma.providerProfile.create({
+          data: { userId: ALICE, displayName: 'Rana', initials: 'RF' },
+        });
+        expect(await feed()).toEqual(new Set([customer.id, professional.id, shared.id]));
+        const count = await request(http)
+          .get(`${BASE}/unread-count?experience=marketplace`)
+          .expect(200);
+        expect(count.body.count).toBe(3);
+        const result = await request(http)
+          .post(`${BASE}/read-all?experience=marketplace`)
+          .send({ ids: [professional.id, customer.id, admin.id, other.id] })
+          .expect(200);
+        expect(result.body.updatedCount).toBe(2);
+        expect(new Set(await unreadIds(ALICE))).toEqual(new Set([shared.id, admin.id]));
+        expect(await unreadIds(BOB)).toEqual([other.id]);
+        await prisma.user.update({
+          where: { id: ALICE },
+          data: { providerRoleRevokedAt: new Date() },
+        });
+        expect(await feed()).toEqual(new Set([customer.id, shared.id]));
+      } finally {
+        await prisma.user.update({ where: { id: ALICE }, data: { providerRoleRevokedAt: null } });
+        await prisma.userRole.deleteMany({ where: { roleId: role.id, userId: ALICE } });
+        await prisma.providerProfile.deleteMany({ where: { userId: ALICE } });
+      }
+    });
+
     it('experience=admin grants nothing: another user sees none of these rows', async () => {
       await committed(ALICE, { deepLink: '/admin/disputes/r17' });
       as(BOB);

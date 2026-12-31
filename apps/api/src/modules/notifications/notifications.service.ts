@@ -137,6 +137,7 @@ function experienceToDeepLinkPrefix(
   if (experience === 'seeker') return '/home/';
   if (experience === 'provider') return '/provider/';
   if (experience === 'admin') return '/admin/';
+  if (experience === 'marketplace') return 'marketplace';
   return undefined;
 }
 

@@ -8,17 +8,10 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { api } from '../api';
+import { inboxExperience } from '../marketplace-inbox';
 import { markShownNotificationsRead } from '../notification-pages';
 
-// Sprint 5.5 — provider-side wrappers around /v1/me/notifications.
-//
-// The endpoints are role-agnostic; the `experience=provider` query
-// parameter (server-side filtered by the deepLink prefix
-// `/provider/...`) is what scopes the feed + read-all to the
-// provider drawer. These helpers default to that scope so callers
-// can't accidentally read or silence the seeker's badge.
-
-const PROVIDER_EXPERIENCE = 'provider' as const;
+const PROVIDER_EXPERIENCE = inboxExperience('provider');
 
 export async function listProviderNotifications(
   query: Omit<ListNotificationsQuery, 'experience'> = {},

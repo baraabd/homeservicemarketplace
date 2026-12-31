@@ -1,3 +1,4 @@
+import { noticeLabel } from '../../../../lib/marketplace-inbox';
 import { PushPreference } from '../../notifications/PushPreference';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
@@ -25,8 +26,7 @@ import { NotificationPagination } from '../../notifications/NotificationPaginati
 import { notificationDestination } from '../../notifications/notification-destination';
 
 // ─── Notifications bell button (Sprint 5.5) ──────────────────────────────────
-// Reads the unread count from /v1/me/notifications/unread-count?
-// experience=provider with a 15 s poll. Renders a 99+ pill when the
+// The installed app shares the unread query across both roles. Show 99+ when the
 // count is large enough that it would overflow the badge.
 export function ProviderNotificationsBellButton({ onOpen }: { onOpen: () => void }) {
   const { lang } = useLang();
@@ -69,9 +69,7 @@ export function ProviderNotificationsBellButton({ onOpen }: { onOpen: () => void
 }
 
 // ─── Notifications drawer (Sprint 5.5) ───────────────────────────────────────
-// Slides in from the right. Lists provider notifications, lets the
-// operator mark one read or mark-all-read. The mark-all-read mutation
-// passes ?experience=provider so the seeker badge stays untouched.
+// The read-all mutation only marks the unread rows actually displayed.
 export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }) {
   const { lang } = useLang();
   const navigate = useNavigate();
@@ -196,6 +194,7 @@ export function ProviderNotificationsDrawer({ onClose }: { onClose: () => void }
                             already escaped on the JSON wire. React
                             renders them as text (never as HTML), so
                             no XSS surface here. */}
+                        {noticeLabel(n.deepLink, lang)}
                         {n.title}
                       </p>
                       <p

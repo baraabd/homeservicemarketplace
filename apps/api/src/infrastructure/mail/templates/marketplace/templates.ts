@@ -34,12 +34,12 @@ const messages: Record<MarketplaceEvent, Partial<Record<MarketplaceAudience, Tra
     },
     provider: {
       ar: {
-        heading: 'أهلًا بك في «بأمرك للمهنيين»',
+        heading: 'أهلًا بك في وضع المهني في «بأمرك»',
         body: 'أضف خدماتك ومناطق عملك. بعد اعتماد ملفك، يمكنك تقديم عروض على الطلبات المناسبة.',
         action: 'أكمل ملفك المهني',
       },
       en: {
-        heading: 'Welcome to BAmrak Pro',
+        heading: 'Welcome to your professional profile on BAmrak',
         body: 'Add your services and work area to your profile. Once your account is approved, you can send offers on matching requests.',
         action: 'Complete your profile',
       },
@@ -181,7 +181,7 @@ function copyFor({ event, audience, registeredAs }: MarketplaceMessageInput): Tr
 // Dark variants of the app accents keep white button text legible.
 const themes = {
   customer: { accent: '#a43e05', ar: 'بأمرك', en: 'BAmrak' },
-  provider: { accent: '#4338ca', ar: 'بأمرك للمهنيين', en: 'BAmrak Pro' },
+  provider: { accent: '#4338ca', ar: 'بأمرك', en: 'BAmrak' },
   admin: { accent: '#334155', ar: 'بأمرك للإدارة', en: 'BAmrak Admin' },
 };
 

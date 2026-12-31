@@ -192,6 +192,29 @@ export class NotificationRepository {
 // The admin scope stays `/admin/` only.
 function notificationScope(prefix?: string): Prisma.NotificationWhereInput {
   if (!prefix) return {};
+  // Query both workspaces in one cursor order. A shared dispute is counted
+  // once. Use live role state for all three operations (page, badge, read-all).
+  if (prefix === 'marketplace') {
+    const customer = { customerRoleRevokedAt: null };
+    const professional = {
+      providerRoleRevokedAt: null,
+      providerProfile: { is: { deletedAt: null } },
+      userRoles: { some: { role: { name: 'provider', deletedAt: null } } },
+    };
+    return {
+      OR: [
+        { deepLink: { startsWith: '/home/' }, user: customer },
+        { deepLink: { startsWith: '/provider/' }, user: professional },
+        {
+          OR: [
+            { deepLink: { startsWith: '/disputes/' } },
+            { deepLink: null, resourceType: 'DISPUTE' },
+          ],
+          user: { OR: [customer, professional] },
+        },
+      ],
+    };
+  }
   return prefix === '/home/' || prefix === '/provider/'
     ? {
         OR: [
