@@ -5,7 +5,7 @@ import { targetFromSummary } from '../../../lib/realtime/notification-target';
 import { resolveAdminRoute } from '../admin/admin-routes';
 
 const PROVIDER_ROUTE =
-  /^\/provider(?:\/(?:jobs|status|activate|profile|wallet|verification|support|my-plan|annual-plans|financial-history|bids(?:\/[A-Za-z0-9_-]{1,100})?|bookings(?:\/[A-Za-z0-9_-]{1,100})?|messages(?:\/[A-Za-z0-9_-]{1,100})?|manual-payments\/[A-Za-z0-9_-]{1,100}|onboarding(?:\/[A-Za-z0-9_-]{1,100})?))?$/;
+  /^\/provider(?:\/(?:jobs|status|activate|profile(?:-corrections|\/work-area)?|requests\/[A-Za-z0-9_-]{1,128}|wallet|verification|support|my-plan|annual-plans|financial-history|bids(?:\/[A-Za-z0-9_-]{1,100})?|bookings(?:\/[A-Za-z0-9_-]{1,100})?|messages(?:\/[A-Za-z0-9_-]{1,100})?|manual-payments\/[A-Za-z0-9_-]{1,100}|onboarding(?:\/[A-Za-z0-9_-]{1,100})?))?$/;
 
 /** Navigation selects an existing route in this experience. It grants no
  * authority: the normal route and API guards still resolve current access. */
@@ -13,7 +13,7 @@ export function notificationDestination(
   row: NotificationSummary,
   experience: 'provider' | 'admin',
 ): string | null {
-  if (unifiedInbox && experience === 'provider' && row.deepLink?.startsWith('/home/'))
+  if (unifiedInbox && experience === 'provider' && row.deepLink)
     return inboxDestination(row.deepLink);
   const target = experience === 'provider' ? targetFromSummary(row, 'provider') : null;
   const link = target?.deepLink ?? row.deepLink;

@@ -13,6 +13,7 @@ describe('external destinations', () => {
     ['/provider/messages/abc', 'provider'],
     ['/home/requests/r1/bids/b1', 'seeker'],
     ['/provider/bids/xyz', 'provider'],
+    ['/provider/requests/nearby', 'provider'],
   ])('uses the same path for a push tap and a signed application link %s', (path, surface) => {
     expect(appLink(origin + path, origin, surface)).toBe(path);
     expect(installedRoute(path, surface)).toBe(path);
@@ -27,6 +28,7 @@ describe('external destinations', () => {
     '/provider?token=forbidden',
     '/homepage',
     '/provider-other',
+    '/provider/requests/abc/confirm',
     '/home/bookings/abc?secret=x',
     '/home/bookings/abc#h',
     '/home/bookings/%2f',
@@ -105,7 +107,7 @@ describe('external destinations', () => {
     runInNewContext(readFileSync('public/push-worker.js', 'utf8'), { self });
     const path = '/home/bookings/abc';
     listeners.get('push')?.({
-      data: { json: () => ({ title: 'Bamrak', body: 'Update', path }) },
+      data: { json: () => ({ title: 'BAmrak', body: 'Update', path }) },
       waitUntil: vi.fn(),
     });
     const notification = showNotification.mock.calls[0][1];

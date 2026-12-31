@@ -1,6 +1,6 @@
 import { ServiceArtwork } from '../../home/ServiceArtwork';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../../lib/write-capacity';
-import { Link } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { isAxiosError } from 'axios';
@@ -25,6 +25,7 @@ import { bidPriceError } from '../../../../lib/money/bid-price';
 import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
 import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 
+import { listAvailableRequests } from '../../../../lib/provider/available-requests-api';
 import { mapAvailableJobToLegacy } from '../../../../lib/provider/available-jobs-adapter';
 import { RequestMediaGallery } from '../../ds/RequestMediaGallery';
 import { DeclineDirectRequest } from '../../../features/certified-directory/DeclineDirectRequest';
@@ -727,6 +728,42 @@ export function LiveJobsScreen() {
     setGroupIds(null);
     seenRequestIdsRef.current = null;
   }, [workAreaKey, availableRequestsQuery.accessLost]);
+  // Check a notification against the current provider's eligible jobs, even
+  // if the row is beyond the first map page. Never derive job data or access
+  // from a link. Cancel a late result on navigation, access or area changes.
+  const { requestId } = useParams();
+  const { key: navigationKey } = useLocation();
+  const handledLink = useRef<string | null>(null);
+  const canCheckLink = Boolean(approvedProfile) && !availableRequestsQuery.accessLost;
+  useEffect(() => {
+    if (
+      !requestId ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(requestId) ||
+      !canCheckLink ||
+      handledLink.current === navigationKey
+    )
+      return;
+    const controller = new AbortController();
+    const unavailable = () => {
+      if (controller.signal.aborted) return;
+      handledLink.current = navigationKey;
+      setDetailReq(null);
+      toast.info(
+        lang === 'ar' ? 'تعذّر فتح هذا الطلب حاليًا.' : 'This request is currently unavailable.',
+      );
+    };
+    void listAvailableRequests({ ids: requestId }, controller.signal)
+      .then(({ items }) => {
+        if (controller.signal.aborted) return;
+        const match = items.find((request) => request.id === requestId);
+        if (!match) return unavailable();
+        handledLink.current = navigationKey;
+        setDetailReq(mapAvailableJobToLegacy(match));
+      })
+      .catch(unavailable);
+    return () => controller.abort();
+  }, [requestId, navigationKey, canCheckLink, workAreaKey, lang]);
+
   const mapAccess = availableRequestsQuery.data?.pages[0]?.mapAccess;
   const latestRequests = availableRequestsQuery.data?.pages[0]?.items;
   useEffect(() => {

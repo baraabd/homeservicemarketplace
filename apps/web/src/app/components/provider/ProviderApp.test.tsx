@@ -1084,6 +1084,31 @@ describe('ProviderApp — Phase 6 Job Detail overlay', () => {
     });
   }
 
+  it('opens a job notification from the eligible feed without starting a bid', async () => {
+    mockBaseFlow();
+    renderProvider('/provider/requests/r1');
+    const overlay = await screen.findByTestId('job-detail-overlay');
+    expect(overlay).toHaveTextContent('Pipe leak under kitchen sink');
+    expect(mock.history.post.filter((req) => req.url === '/v1/provider/bids')).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('job-detail-close'));
+    await waitFor(() => expect(screen.queryByTestId('job-detail-overlay')).toBeNull());
+  });
+
+  it('does not open a different job when the linked job is no longer available', async () => {
+    mockBaseFlow();
+    renderProvider('/provider/requests/unavailable');
+    expect(
+      await screen.findByRole('button', {
+        name: /pull up to see requests|اسحب للأعلى لرؤية الطلبات/i,
+      }),
+    ).toBeVisible();
+    expect(screen.queryByTestId('job-detail-overlay')).toBeNull();
+    await waitFor(() =>
+      expect(mock.history.get.some((req) => req.params?.ids === 'unavailable')).toBe(true),
+    );
+    expect(screen.queryByTestId('job-detail-overlay')).toBeNull();
+  });
+
   it.each(['SYP', 'SAR'])(
     'quotes a Syrian request in its recorded %s currency independently of provider defaults',
     async (currency) => {

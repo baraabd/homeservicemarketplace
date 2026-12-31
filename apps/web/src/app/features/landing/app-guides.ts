@@ -5,9 +5,9 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/customer',
       title: ar
-        ? 'تطبيق بأمرك للعميل | طلب خدمات منزلية في سوريا'
+        ? 'وضع العميل في تطبيق بأمرك | طلب خدمات منزلية في سوريا'
         : 'BAmrak for customers | Home services in Syria',
-      heading: ar ? 'تطبيق بأمرك للعميل' : 'BAmrak for customers',
+      heading: ar ? 'وضع العميل في تطبيق بأمرك' : 'BAmrak for customers',
       description: ar
         ? 'صِف العمل في منزلك، واستقبل عروض المهنيين وقارن بينها قبل تأكيد الحجز. يمكنك البدء من متصفّح الهاتف.'
         : 'Describe the job at home and compare quotes before booking. Start in your mobile browser.',
@@ -49,12 +49,12 @@ export function appGuides(ar: boolean): SearchPage[] {
     {
       path: '/apps/professional',
       title: ar
-        ? 'تطبيق بأمرك للمهني | خدمات وصيانة في سوريا'
+        ? 'وضع المهني في تطبيق بأمرك | خدمات وصيانة في سوريا'
         : 'BAmrak for professionals | Home repair work in Syria',
-      heading: ar ? 'تطبيق بأمرك للمهني' : 'BAmrak for professionals',
+      heading: ar ? 'وضع المهني في تطبيق بأمرك' : 'BAmrak for professionals',
       description: ar
-        ? 'عرّف العملاء بخبرتك في الصيانة والخدمات المنزلية. حدّد تخصصك ومنطقة عملك وساعاتك ثم أرسل ملفّك للمراجعة.'
-        : 'Show customers your skills. Choose your specialty, service area and working hours, then submit your profile for review.',
+        ? 'أضف ملفًا مهنيًا إلى حسابك في بأمرك. حدّد تخصصك ومنطقة عملك وساعاتك ثم أرسل ملفّك للمراجعة. يمكنك التبديل بين الوضعين من ملفك الشخصي.'
+        : 'Add a professional profile to your BAmrak account. Choose your specialty, area and hours, then submit for review. Switch roles from your profile.',
       sections: ar
         ? [
             {

@@ -19,10 +19,12 @@ export function noticeLabel(path: string | null | undefined, lang: 'ar' | 'en') 
 // admin, authentication, payment URLs or arbitrary server-provided queries.
 export function inboxDestination(path: string | null | undefined): string | null {
   if (!unifiedInbox || !path) return null;
+  if (/^\/provider\/my-plan\?subscriptionId=[A-Za-z0-9_-]{1,128}$/u.test(path))
+    return '/provider/annual-plans';
   if (/^\/provider\/(?:my-plan|annual-plans|manual-payments\/[A-Za-z0-9_-]{1,100})$/u.test(path))
     return '/provider/annual-plans';
   if (
-    /^\/(?:provider\/(?:jobs|status|profile|verification|support|financial-history|onboarding(?:\/[A-Za-z0-9_-]{1,100})?)|home\/(?:directory|profile|bookings|messages|support)|disputes\/[A-Za-z0-9_-]{1,100})$/u.test(
+    /^\/(?:provider\/(?:jobs|status|profile(?:-corrections|\/work-area)?|verification|support|financial-history|onboarding(?:\/[A-Za-z0-9_-]{1,100})?)|home\/(?:directory|profile|bookings|messages|support)|disputes\/[A-Za-z0-9_-]{1,100})$/u.test(
       path,
     )
   )

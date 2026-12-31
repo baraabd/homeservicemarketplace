@@ -93,7 +93,7 @@ it('sends an arrival to booking details and never includes chat text or account 
   await new Promise((resolve) => setImmediate(resolve));
   expect(transport.send).toHaveBeenCalledTimes(1);
   expect(transport.send).toHaveBeenCalledWith(token, {
-    title: 'Bamrak',
+    title: 'BAmrak',
     body: 'Your technician has started work',
     path: '/home/bookings/yes',
   });

@@ -42,6 +42,7 @@ test('the verified release covers both roles on one app identity and Play signin
         '/provider/bookings/*',
         '/provider/messages/*',
         '/provider/bids/*',
+        '/provider/requests/*',
         '/r/provider/*',
       ],
     },

@@ -17,13 +17,13 @@ function signingValue(env: Record<string, string | undefined>, key: string, requ
 function checkSurfaceScope() {
   const app = apps[0];
   const allowed =
-    /^\/(?:home\/(?:bookings|messages|requests)|provider\/(?:bookings|messages|bids)|r\/(?:customer|provider))\/\*$/;
+    /^\/(?:home\/(?:bookings|messages|requests)|provider\/(?:bookings|messages|bids|requests)|r\/(?:customer|provider))\/\*$/;
   if (
     apps.length !== 1 ||
     app.surface !== 'unified' ||
     app.id !== 'com.bamrak.client' ||
     app.sha !== 'CLIENT_ANDROID_SHA256' ||
-    app.paths.length !== 10 ||
+    app.paths.length !== 11 ||
     new Set(app.paths).size !== app.paths.length ||
     !app.paths.every((path) => path === '/home' || path === '/provider' || allowed.test(path))
   )

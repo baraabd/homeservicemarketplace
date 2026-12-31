@@ -13,6 +13,7 @@
       "/provider/bookings/*",
       "/provider/messages/*",
       "/provider/bids/*",
+      "/provider/requests/*",
       "/r/provider/*"
     ],
     "sha": "CLIENT_ANDROID_SHA256"

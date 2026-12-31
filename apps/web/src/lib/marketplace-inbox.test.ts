@@ -57,6 +57,9 @@ describe('one native participant inbox', () => {
   it.each([
     '/home/requests/r1/bids/b2',
     '/provider/bids/b2',
+    '/provider/requests/r1',
+    '/provider/profile/work-area',
+    '/provider/profile-corrections',
     '/provider/bookings/b3',
     '/home/messages/m1',
     '/provider/onboarding',
@@ -69,6 +72,7 @@ describe('one native participant inbox', () => {
     expect(noticeLabel('/home/messages/m', 'ar')).toContain('العميل');
     expect(noticeLabel('/provider/bids/b', 'en')).toContain('Professional');
     expect(inboxDestination('/provider/manual-payments/receipt')).toBe('/provider/annual-plans');
+    expect(inboxDestination('/provider/my-plan?subscriptionId=s1')).toBe('/provider/annual-plans');
     for (const path of [
       '/admin',
       '/admin/providers',

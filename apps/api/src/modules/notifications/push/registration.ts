@@ -61,5 +61,5 @@ export function pushPayload(path: string, arabic: boolean, arrival: boolean): Pu
       : arabic
         ? 'لديك تحديث على طلبك'
         : 'Your order has an update';
-  return { title: arabic ? 'بأمرك' : 'Bamrak', body, path };
+  return { title: arabic ? 'بأمرك' : 'BAmrak', body, path };
 }

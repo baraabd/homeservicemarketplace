@@ -8,7 +8,7 @@ import { PushTransport } from './push-transport';
 jest.mock('node:http2', () => ({ connect: jest.fn() }));
 jest.mock('web-push', () => ({ sendNotification: jest.fn() }));
 
-const payload = { title: 'Bamrak', body: 'New message', path: '/provider/messages/m1' };
+const payload = { title: 'BAmrak', body: 'New message', path: '/provider/messages/m1' };
 
 function makeTransport() {
   const values: Record<string, string> = {
