@@ -31,6 +31,7 @@ import request from 'supertest';
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
+import { AdminActivityService } from '../../src/modules/admin/activity/activity.service';
 import { AdminUserRolesService } from '../../src/modules/admin/users/admin-user-roles.service';
 import { AdminUsersService } from '../../src/modules/admin/users/admin-users.service';
 import {
@@ -63,6 +64,7 @@ const adminUsersService = {
   listRoles: jest.fn(),
 };
 
+const activity = { list: jest.fn() };
 const memberships = {
   describe: jest.fn((_id: string, user: unknown) => user),
   change: jest.fn(),
@@ -122,6 +124,7 @@ async function bootApp(): Promise<INestApplication> {
         },
       },
       { provide: AdminUsersService, useValue: adminUsersService },
+      { provide: AdminActivityService, useValue: activity },
       { provide: AdminUserRolesService, useValue: memberships },
       { provide: AppConfigService, useValue: config },
       { provide: APP_FILTER, useFactory: () => new AllExceptionsFilter(config) },
@@ -198,7 +201,7 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       expect(adminUsersService.listRoles).not.toHaveBeenCalled();
     });
 
-    it.each(['/v1/admin/users', '/v1/admin/users/u-1'])(
+    it.each(['/v1/admin/users', '/v1/admin/users?view=activity&query=ada', '/v1/admin/users/u-1'])(
       'GET %s refuses an admin whose read permission was revoked',
       async (path) => {
         fakeAuthedUser = { id: 'admin-1', sessionId: 's1', jti: 'j1', roles: ['admin'] };
@@ -207,6 +210,7 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
         expect(res.status).toBe(403);
         expect(adminUsersService.list).not.toHaveBeenCalled();
         expect(adminUsersService.detail).not.toHaveBeenCalled();
+        expect(activity.list).not.toHaveBeenCalled();
       },
     );
 
@@ -279,6 +283,21 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       adminUsersService.list.mockResolvedValue({ items: [], nextCursor: null });
       await request(app.getHttpServer()).get('/v1/admin/users?q=ada');
       expect(adminUsersService.list).toHaveBeenCalledWith(expect.objectContaining({ q: 'ada' }));
+    });
+
+    it('scopes the activity view to the current admin without changing the cursor directory', async () => {
+      activity.list.mockResolvedValue({ items: [], total: 0, page: 1, limit: 20 });
+      const res = await request(app.getHttpServer())
+        .get('/v1/admin/users')
+        .query({ view: 'activity', query: 'ada', page: '1' });
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toContain('no-store');
+      expect(activity.list).toHaveBeenCalledWith(
+        'admin-1',
+        'users',
+        expect.objectContaining({ q: 'ada', page: 1 }),
+      );
+      expect(adminUsersService.list).not.toHaveBeenCalled();
     });
 
     it('forwards role + status filters', async () => {

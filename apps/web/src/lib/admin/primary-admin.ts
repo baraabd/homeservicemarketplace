@@ -10,7 +10,10 @@ export function isPrimaryAdmin(viewer: MeResponse | null) {
   );
 }
 
-export function roleManagementMode(viewer: MeResponse | null, target: AdminUserSummary) {
+export function roleManagementMode(
+  viewer: MeResponse | null,
+  target: Pick<AdminUserSummary, 'roles' | 'id' | 'isPrimaryAdmin'> & { status: string },
+) {
   if (target.isPrimaryAdmin || (viewer?.id === target.id && isPrimaryAdmin(viewer)))
     return 'protected';
   if (!isPrimaryAdmin(viewer) || viewer?.id === target.id || target.status === 'DELETED')

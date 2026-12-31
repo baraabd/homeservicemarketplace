@@ -339,13 +339,17 @@ function pickHeaders(
   return out;
 }
 
-/** Route context without query capabilities or private storage object keys. */
+/** Keep action names, never private review IDs, queries or storage keys. */
 export function pathOnly(url: unknown): string {
   if (typeof url !== 'string') return '';
   const cut = url.search(/[?#]/u);
   const path = cut === -1 ? url : url.slice(0, cut);
   const boundedPath = path
     .slice(0, 512)
+    .replace(
+      /^(\/v\d+\/admin\/activity\/(?:access\/)?(?:users|requests|bids|drafts|chats|cases))\/[^/]+/iu,
+      `$1/${REDACTED}`,
+    )
     .replace(
       /(\/v\d+\/media\/(?:uploads|files\/portfolio-staging))(?:\/|%2f).*/iu,
       `$1/${REDACTED}`,

@@ -7,7 +7,7 @@ import { useSupportStats, useSupportTicket, useSupportTickets } from './support-
 
 const transport = vi.hoisted(() => ({ get: vi.fn(), ready: false }));
 vi.mock('../api', () => ({ api: { get: transport.get } }));
-vi.mock('../realtime/socket-client', () => ({
+vi.mock('../realtime/socket-session', () => ({
   isRealtimeSocketReady: () => transport.ready,
   subscribeRealtimeSocket: () => () => {},
 }));

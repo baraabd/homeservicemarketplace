@@ -29,6 +29,8 @@ model UserMailPreference {
 }
 
 model User {
+  adminReviewNotes AdminReviewNote[]
+  adminReviewPins AdminReviewPin[]
   programInvitation                 ProgramReferral?
   publicProfileConsents             PublicProfileConsent[]
   id                                String                         @id @default(cuid())
@@ -200,6 +202,7 @@ model RolePermission {
 }
 
 model Session {
+  adminActivityGrants AdminActivityGrant[]
   id         String     @id @default(cuid())
   userId     String
   familyId   String
@@ -620,6 +623,7 @@ model MessagePhoto {
 }
 
 model Message {
+  adminReviewPins AdminReviewPin[]
   photo          MessagePhoto?
   id             String                      @id @default(cuid())
   conversationId String
@@ -1105,6 +1109,8 @@ model ServiceRequest {
 }
 
 model Dispute {
+  adminReviewNotes AdminReviewNote[]
+  adminReviewPins AdminReviewPin[]
   id           String            @id @default(cuid())
   bookingId    String
   openedById   String
@@ -4834,4 +4840,47 @@ model ProgramReward {
   @@index([providerProfileId, status, endsAt])
   @@index([kind, createdAt])
   @@index([status, createdAt])
+}
+
+/// Ephemeral read authorization. No excerpts, credentials or message bodies.
+model AdminActivityGrant {
+  id         String   @id @default(uuid())
+  sessionId  String
+  targetType String
+  targetId   String
+  reason     String
+  reference  String
+  expiresAt  DateTime
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, expiresAt])
+}
+
+/// Admin-only case notes. Never project these through participant timelines.
+model AdminReviewNote {
+  id            String   @id @default(uuid())
+  disputeId     String
+  authorId      String
+  contentCipher String   @db.Text
+  createdAt     DateTime @default(now())
+  dispute       Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  author        User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([disputeId, createdAt, id])
+  @@index([authorId])
+}
+
+/// A bookmark is only a reference. Viewing the message still requires a live grant.
+model AdminReviewPin {
+  disputeId String
+  messageId String
+  authorId  String
+  createdAt DateTime @default(now())
+  dispute   Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@id([disputeId, messageId])
+  @@index([messageId])
+  @@index([authorId])
 }

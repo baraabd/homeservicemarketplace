@@ -200,6 +200,25 @@ describe('request/response allowlists', () => {
   });
 
   it.each([
+    ['/v1/admin/activity/users/private-user', '/v1/admin/activity/users/[REDACTED]'],
+    [
+      '/v1/admin/activity/access/chats/private-id?q=secret',
+      '/v1/admin/activity/access/chats/[REDACTED]',
+    ],
+    [
+      '/v1/admin/activity/access/cases/private-id/notes',
+      '/v1/admin/activity/access/cases/[REDACTED]/notes',
+    ],
+    [
+      '/v1/admin/activity/access/cases/private-id/pins',
+      '/v1/admin/activity/access/cases/[REDACTED]/pins',
+    ],
+    ['/v1/admin/activity/access/audit', '/v1/admin/activity/access/audit'],
+  ])('keeps the review action without its record ID in %s', (url, expected) => {
+    expect(serializeRequest({ id: 'request-1', method: 'GET', url }).url).toBe(expected);
+  });
+
+  it.each([
     [
       '/v1/media/uploads/portfolio-staging/private-ref/image.png?sig=private-signature',
       '/v1/media/uploads/[REDACTED]',

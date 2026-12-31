@@ -106,6 +106,8 @@ export class WorkspacePrivateLifecycle {
         where: { disputeId: w.disputeId, erasedAt: null },
         data: { contentCipher: '', erasedAt: now },
       });
+      await tx.adminReviewNote.deleteMany({ where: { disputeId: w.disputeId } });
+      await tx.adminReviewPin.deleteMany({ where: { disputeId: w.disputeId } });
       await tx.disputeInformationRequest.updateMany({
         where: { disputeId: w.disputeId },
         data: { questionCipher: '' },
