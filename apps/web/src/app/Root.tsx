@@ -169,12 +169,7 @@ function RootInner() {
       handle.standalone === true,
   );
   const showRequestUI = canPost && location.pathname.startsWith('/home');
-  const isSelect =
-    location.pathname === '/' ||
-    location.pathname === '/select' ||
-    /^\/(?:cities|about|press|faq|guides)(?:\/|$)/.test(location.pathname) ||
-    location.pathname === '/tools' ||
-    location.pathname.startsWith('/services/');
+  const isSelect = location.pathname === '/select' || isPublicLanding(location.pathname);
   // K02 — public policy pages read on a full-width, readable column.
   const isLegal = location.pathname.startsWith('/legal/');
   const isProvider =
@@ -433,13 +428,21 @@ function RootInner() {
   );
 }
 
+// First visits to the search documents should retain their pre-rendered Arabic
+// language. LanguageProvider always gives an explicit stored preference priority.
+function isPublicLanding(path: string) {
+  return (
+    path === '/' || /^\/(?:cities|about|press|faq|guides|tools|services|apps)(?:\/|$)/.test(path)
+  );
+}
+
 // ─── Public Root ─────────────────────────────────────────────────────────────
 export function Root() {
   const { user } = useAuth();
   const [entry] = useIdentityState(user?.id ?? 'guest', createRequestEntryChannel());
   const { pathname } = useLocation();
   return (
-    <LanguageProvider fallback={pathname === '/' ? 'ar' : 'en'}>
+    <LanguageProvider fallback={isPublicLanding(pathname) ? 'ar' : 'en'}>
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>
         <VoiceCallProvider enabled={!!user}>
           <RequestEntryContext.Provider value={entry}>
