@@ -95,6 +95,7 @@ interface JobWizardModalProps {
   guest?: GuestWizard;
   target?: DirectRequestTarget;
   initialNotes?: string;
+  resumeId?: string;
   onViewRequest?: (requestId: string) => void;
   onDirectComplete?: () => void;
   service: string;
@@ -117,6 +118,7 @@ export function JobWizardModal({
   guest,
   target,
   initialNotes,
+  resumeId,
   onViewRequest,
   onDirectComplete,
   service,
@@ -170,6 +172,28 @@ export function JobWizardModal({
     onSessionExpired,
     onRecoveryConsumed,
   });
+  // The intent cannot install cached answers. Reopen through the editor's
+  // authenticated resume path, after the current category and owner resolve.
+  const resumed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isOpen) resumed.current = null;
+    if (
+      !isOpen ||
+      !resumeId ||
+      guest ||
+      !ownerId ||
+      resumed.current === resumeId ||
+      !intake.supported ||
+      intake.session ||
+      intake.busy ||
+      !intake.drafts.isSuccess ||
+      intake.drafts.isFetching ||
+      !intake.ownDrafts.some((d) => d.id === resumeId)
+    )
+      return;
+    resumed.current = resumeId;
+    void intake.resume(resumeId);
+  }, [guest, intake, isOpen, ownerId, resumeId]);
   const [intakeReviewMode, setIntakeReviewMode] = useState(false);
   const intakeCanAdvance = intake.resolved && (!intake.supported || intake.canReview);
   useEffect(() => {

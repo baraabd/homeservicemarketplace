@@ -1,0 +1,65 @@
+.bm-personal {
+  --activity-ink: #984104;
+  --activity-tint: #fff3e0;
+  container-type: inline-size;
+}
+.bm-personal[data-app='provider'] {
+  --activity-ink: #4a38ab;
+  --activity-tint: #efedff;
+}
+.bm-personal-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.8rem 1rem;
+  margin-block-start: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  line-height: 1.55;
+  background: white;
+  box-shadow: 0 6px 16px #173a6e0d;
+  overflow-wrap: anywhere;
+}
+.bm-personal-card:hover {
+  border-color: var(--activity-ink);
+}
+.bm-personal-card > svg {
+  background: var(--activity-tint);
+  color: var(--activity-ink);
+  padding: 0.6rem;
+  box-sizing: content-box;
+  border-radius: 0.85rem;
+}
+.bm-personal-card strong {
+  font-size: 0.97rem;
+  font-weight: 800;
+}
+.bm-personal-card small {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--mute);
+}
+.bm-personal-availability,
+.bm-personal-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+  font-weight: 750;
+  color: var(--activity-ink);
+}
+.bm-personal-availability {
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+@container (max-width: 24rem) {
+  .bm-personal-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+  .bm-personal-action {
+    grid-column: 2;
+  }
+}

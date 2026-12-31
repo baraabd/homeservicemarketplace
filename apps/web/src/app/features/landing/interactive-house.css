@@ -1,0 +1,225 @@
+.bm-villa.bm-house {
+  --frame: #e98814;
+  --tint: #fff3da;
+  --sky: #9bd5ff;
+  --horizon: #fff2cc;
+  --foliage: #eff8ff;
+  --glow: 0;
+  /* Four rows of 44px touch targets even on the smallest phones. */
+  min-height: 218px;
+}
+.bm-house[data-pro='true'] {
+  --frame: #6452cf;
+  --tint: #f0edff;
+}
+.bm-house[data-period='morning'] {
+  --sky: #a5deef;
+  --horizon: #ffe4a3;
+}
+.bm-house[data-period='sunset'] {
+  --sky: #c59afa;
+  --horizon: #ffbf78;
+  --glow: 0.45;
+}
+.bm-house[data-period='night'] {
+  --sky: #1c3166;
+  --horizon: #7d93cd;
+  --glow: 0.8;
+}
+.bm-house[data-season='spring'] {
+  --foliage: #83dcb3;
+}
+.bm-house[data-season='summer'] {
+  --foliage: #ffe096;
+}
+.bm-house[data-season='autumn'] {
+  --foliage: #f1a24d;
+}
+.bm-house .bm-orbit {
+  background:
+    radial-gradient(ellipse at 50% 100%, var(--foliage), transparent 62%),
+    linear-gradient(var(--sky), var(--horizon) 58%);
+}
+.bm-house[data-period='night'] .bm-orbit:before {
+  background:
+    radial-gradient(circle at 27% 11%, white 1px, transparent 2px),
+    radial-gradient(circle at 73% 9%, white 1px, transparent 2px),
+    radial-gradient(circle at 11% 22%, white 1px, transparent 2px);
+}
+.bm-house-motif {
+  position: absolute;
+  width: 9%;
+  height: auto;
+  left: 62%;
+  top: 8%;
+  color: #fff;
+  filter: drop-shadow(0 1px 3px #3369a95c);
+}
+.bm-house[data-season='summer'] .bm-house-motif {
+  color: #ffed93;
+}
+.bm-house[data-season='autumn'] .bm-house-motif {
+  color: #ffb13b;
+  fill: #ffcd67;
+}
+.bm-house .bm-house-spot {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: clamp(44px, 12%, 58px);
+  aspect-ratio: 1;
+  background: #fff;
+  border: 1px solid #d5e0f0;
+  border-radius: 32%;
+  box-shadow:
+    0 6px 16px #16396624,
+    0 2px 3px #235c8d0d;
+}
+.bm-house-spot:is([aria-pressed='true'], :focus-visible),
+.bm-house-spot:enabled:hover {
+  background: var(--tint);
+  border-color: var(--frame);
+  box-shadow:
+    0 0 0 2px var(--frame),
+    0 6px 16px #16396624;
+}
+.bm-house-caption {
+  position: absolute;
+  bottom: -0.5rem;
+  max-width: 90%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 0.25rem 0.9rem;
+  font-size: 0.8rem;
+  font-weight: 750;
+  color: var(--ink);
+  background: var(--tint);
+  border: 1px solid var(--frame);
+  border-radius: 2rem;
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .bm-villa.bm-house {
+    margin-block-end: 1.4rem;
+  }
+  .bm-house-caption {
+    bottom: -0.9rem;
+    width: max-content;
+    max-width: min(86vw, 130%);
+  }
+}
+
+/* Place the effects in the same square as the responsive villa image. */
+.bm-house-light,
+.bm-house-effect {
+  position: absolute;
+  width: 96%;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.bm-house-light,
+.bm-house-effect[data-effect='electrical'] {
+  background:
+    radial-gradient(ellipse 10% 12% at 30% 45%, #ffffb4, transparent),
+    radial-gradient(ellipse 10% 12% at 70% 45%, #ffec91, transparent),
+    radial-gradient(ellipse 11% 12% at 30% 64%, #ffef98, transparent),
+    radial-gradient(ellipse 9% 12% at 75% 64%, #fffdbf, transparent);
+  mix-blend-mode: screen;
+}
+.bm-house-light {
+  opacity: var(--glow);
+}
+.bm-house-effect svg {
+  position: absolute;
+  width: 13%;
+  height: auto;
+  top: 43%;
+  left: 43%;
+  color: #f5ffff;
+  filter: drop-shadow(0 2px 3px #1862b7);
+}
+.bm-house-effect[data-effect='plumbing'] svg {
+  left: 71%;
+  top: 53%;
+  fill: #49bbfc;
+}
+.bm-house-effect[data-effect='cleaning'] svg {
+  left: 26%;
+  top: 36%;
+  fill: #fff4ad;
+}
+.bm-house-effect[data-effect='appliance-repair'] svg {
+  left: 50%;
+  top: 34%;
+}
+.bm-house-effect[data-effect='painting'] {
+  background: #4fc4bc;
+  mix-blend-mode: multiply;
+  clip-path: polygon(16% 36%, 20% 35%, 20% 71%, 16% 70%);
+}
+.bm-house-effect[data-effect='carpentry'] {
+  background: linear-gradient(90deg, #642f14, #f7a963);
+  clip-path: polygon(49.5% 59.5%, 56% 59.5%, 56% 74.4%, 49.5% 75%);
+  mix-blend-mode: multiply;
+}
+.bm-house-effect[data-effect='flooring'] {
+  background: repeating-linear-gradient(165deg, #7a9cef 0 2%, #fff 2% 2.5%);
+  mix-blend-mode: multiply;
+  clip-path: polygon(47% 76%, 61% 74%, 67% 81%, 51% 85%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bm-house-spot {
+    transition:
+      scale 180ms ease-out,
+      box-shadow 180ms ease-out;
+  }
+  .bm-house-spot:enabled:is(:hover, :focus-visible) {
+    scale: 1.07;
+  }
+  .bm-house-effect {
+    animation: bm-house-reveal 500ms ease-out;
+  }
+  .bm-house-effect[data-effect='ac-repair'] svg {
+    animation: bm-house-wind 750ms ease-out;
+  }
+  .bm-house-effect[data-effect='plumbing'] svg {
+    animation: bm-house-drip 650ms ease-out;
+  }
+  .bm-house-effect[data-effect='cleaning'] svg {
+    animation: bm-house-polish 550ms ease-out;
+  }
+  .bm-house-effect[data-effect='appliance-repair'] svg {
+    animation: bm-house-turn 650ms ease-out;
+  }
+}
+@keyframes bm-house-reveal {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes bm-house-wind {
+  from {
+    translate: 45% -35%;
+  }
+}
+@keyframes bm-house-drip {
+  from {
+    translate: 0 -65%;
+  }
+}
+@keyframes bm-house-polish {
+  from {
+    scale: 0.3;
+    rotate: -30deg;
+  }
+  70% {
+    scale: 1.2;
+  }
+}
+@keyframes bm-house-turn {
+  from {
+    rotate: -120deg;
+  }
+}

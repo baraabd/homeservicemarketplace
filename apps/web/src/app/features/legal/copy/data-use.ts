@@ -80,7 +80,7 @@ export const dataUse: Record<LegalLang, Guide> = {
       ],
       communication: [
         'Calls and alerts',
-        'The microphone carries audio in voice calls. If you enable alerts, we register a device token or browser subscription. Apple, Google or your browser’s push service delivers order and chat alerts without message text.',
+        'The microphone carries audio in voice calls. If you choose voice search, your browser may send audio to its speech service. BAmrak receives the text you decide to include in a request. If you enable alerts, we register a device token or browser subscription. Apple, Google or your browser’s push service delivers order and chat alerts without message text.',
       ],
       subscriptions: [
         'Paid subscriptions',
@@ -117,7 +117,7 @@ export const dataUse: Record<LegalLang, Guide> = {
       ],
       communication: [
         'المكالمات والتنبيهات',
-        'ينقل الميكروفون صوتك في المكالمات. إذا فعّلت التنبيهات، نسجّل رمز الجهاز أو اشتراك المتصفح. توصل آبل أو جوجل أو خدمة إشعارات المتصفح تنبيهات الطلبات والمحادثات دون نص الرسالة.',
+        'ينقل الميكروفون صوتك في المكالمات. عند اختيار البحث الصوتي قد يرسل متصفّحك الصوت إلى خدمة الإملاء، وتتلقى بأمرك النص الذي تقرّر تضمينه في الطلب. إذا فعّلت التنبيهات، نسجّل رمز الجهاز أو اشتراك المتصفح. توصل آبل أو جوجل أو خدمة إشعارات المتصفح تنبيهات الطلبات والمحادثات دون نص الرسالة.',
       ],
       subscriptions: [
         'الاشتراكات المدفوعة',
