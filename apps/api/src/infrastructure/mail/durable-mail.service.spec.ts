@@ -124,7 +124,10 @@ describe('DurableMailService.process', () => {
       }),
     });
     await h.svc.process(row, WORKER);
-    expect(h.whatsapp.sendCode).toHaveBeenCalledWith('+966500000001', '012345');
+    expect(h.whatsapp.sendCode).toHaveBeenCalledWith('+966500000001', '012345', {
+      template: 'auth.registration_otp',
+      minutes: 5,
+    });
     expect(h.transport.outbox).toHaveLength(0);
     expect(h.repo.markAccepted).toHaveBeenCalledWith(row.id, WORKER, 1, null);
   });

@@ -1,9 +1,7 @@
 import { usePublicPage } from '../use-public-page';
 import { Link, useLocation } from 'react-router';
-import { useAuth } from '../../../../lib/auth-provider';
 import { useLang } from '../../../i18n/LanguageContext';
 import { PublicDocument, PublicLayout } from '../PublicDocument';
-import { PublicProfessionals } from '../PublicProfessionals';
 import { localPages } from './content';
 import { LocalService } from './LocalService';
 
@@ -22,29 +20,19 @@ function MissingGuide() {
 
 export default function LocalPage() {
   const { lang } = useLang();
-  const { user } = useAuth();
   const { pathname } = useLocation();
   const page = localPages(lang === 'ar').find((item) => item.path === pathname.replace(/\/$/, ''));
   return (
     <PublicLayout>
       {page ? (
         <PublicDocument page={page}>
-          {page.catalogCity &&
-            page.city &&
-            (page.category ? (
-              <LocalService
-                city={page.city}
-                catalogCity={page.catalogCity}
-                category={page.category}
-              />
-            ) : (
-              <PublicProfessionals
-                cityLabel={page.city}
-                city={page.catalogCity}
-                lang={lang}
-                signedIn={Boolean(user)}
-              />
-            ))}
+          {page.catalogCity && page.city && (
+            <LocalService
+              city={page.city}
+              catalogCity={page.catalogCity}
+              category={page.category}
+            />
+          )}
         </PublicDocument>
       ) : (
         <MissingGuide />

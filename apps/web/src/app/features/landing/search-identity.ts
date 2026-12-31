@@ -19,17 +19,17 @@ export type SearchPage = {
 export function homeCopy(ar: boolean) {
   return ar
     ? {
-        title: 'بأمرك BAmrak | منصة الخدمات المنزلية والصيانة في سوريا',
+        title: 'بأمرك BAmrak | اطلب خدمات منزلية وصيانة في سوريا',
         description:
-          'بأمرك BAmrak منصة سورية لطلب الخدمات المنزلية والصيانة. ابحث عن كهربائي أو فني تكييف أو نجار أو خدمات تنظيف، وقارن عروض المهنيين واختر الأنسب لك.',
+          'تحتاج إلى كهربائي في دمشق أو فنّي تكييف في حلب؟ صِف العمل على بأمرك، وقارن عروض المهنيين من حيث الأجرة والمواد وموعد الزيارة قبل تأكيد الحجز.',
         intro:
-          'بأمرك (BAmrak) منصة للخدمات المنزلية والصيانة في سوريا. صِف ما تحتاجه وقارن عروض المهنيين واختر السعر والموعد المناسبين لك.',
+          'بأمرك (BAmrak) منصة للخدمات المنزلية والصيانة في سوريا. اختر الخدمة، وصِف ما تحتاجه، ثم قارن العروض واحجز الموعد الذي يناسبك.',
         heading: 'صيانة بيتك، بأمرك وعلى أصولها',
       }
     : {
-        title: 'BAmrak | Home services and repairs in Syria',
+        title: 'BAmrak | Request home services and repairs in Syria',
         description:
-          'Find electricians, air conditioning technicians, carpenters and cleaning services in Syria. Compare quotes and book through BAmrak.',
+          'Need an electrician in Damascus or AC service in Aleppo? Describe the job on BAmrak and compare labour, materials and visit times before booking.',
         intro:
           'BAmrak connects households with professionals in Syria. Describe the job, compare offers and choose a price and time that work for you.',
         heading: 'Home repairs, your way.',
@@ -40,6 +40,8 @@ export type PageIdentity = Pick<SearchPage, 'title' | 'description' | 'path' | '
 export function breadcrumbs(page: PageIdentity, ar: boolean) {
   const links = [{ href: '/', label: ar ? 'بأمرك' : 'BAmrak' }];
   const parts = page.path.split('?')[0].split('/').filter(Boolean);
+  if (parts[0] === 'tools' && parts.length > 1)
+    links.push({ href: '/tools', label: ar ? 'حاسبات المنزل' : 'Home calculators' });
   if (parts[0] === 'cities' && parts.length > 1) {
     links.push({ href: '/cities', label: ar ? 'المدن' : 'Cities' });
     if (parts.length > 2 && page.city)
@@ -75,7 +77,7 @@ export function searchHead(page: PageIdentity, ar: boolean, origin: string) {
   const type =
     page.path === '/about'
       ? 'AboutPage'
-      : page.path.startsWith('/apps/') || page.path === '/press' || page.path === '/tools'
+      : page.path.startsWith('/apps/') || page.path === '/press' || page.path.startsWith('/tools/')
         ? 'WebPage'
         : 'CollectionPage';
   const document = {
@@ -86,6 +88,19 @@ export function searchHead(page: PageIdentity, ar: boolean, origin: string) {
     description: page.description,
     inLanguage: ar ? 'ar-SY' : 'en',
     isPartOf: website,
+    ...(page.path.startsWith('/tools/')
+      ? {
+          mainEntity: {
+            '@type': 'WebApplication',
+            name: page.title.split(' | ')[0],
+            url,
+            applicationCategory: 'UtilitiesApplication',
+            operatingSystem: 'Any',
+            inLanguage: ar ? 'ar-SY' : 'en',
+            isAccessibleForFree: true,
+          },
+        }
+      : {}),
     ...(trail.length > 1
       ? {
           breadcrumb: {

@@ -6,6 +6,7 @@ type Guide = {
   slug: string;
   catalogCity: string;
   category: string;
+  relatedServices?: { slug: string; ar: string; en: string }[];
   ar: Copy;
   en: Copy;
 };
@@ -13,6 +14,10 @@ type Guide = {
 type Copy = {
   city: string;
   service: string;
+  cityTitle?: string;
+  serviceTitle?: string;
+  examples?: SearchPage['sections'];
+  serviceAdvice?: SearchPage['sections'];
   overview: string;
   request: string;
   visit: string;
@@ -71,43 +76,84 @@ const guides: Guide[] = [
     slug: 'aleppo',
     catalogCity: 'Aleppo',
     category: 'ac-repair',
+    relatedServices: [
+      { slug: 'cleaning', ar: 'تنظيف المنازل', en: 'House cleaning' },
+      { slug: 'painting', ar: 'دهان المنازل', en: 'Painting' },
+      { slug: 'electrical', ar: 'أعمال الكهرباء', en: 'Electrical work' },
+    ],
     ar: {
       city: 'حلب',
       service: 'فني تكييف',
+      cityTitle: 'خدمات منزلية في حلب للصيانة والتنظيف والدهان',
+      serviceTitle: 'فني تكييف في حلب لصيانة المكيفات ونقلها',
       overview:
-        'هل يحتاج جهازك إلى صيانة في المنزل أم إلى نقل بين حيّين في حلب؟ راجع ما يشمله العرض من فك ونقل وتركيب.',
+        'هل تحتاج إلى صيانة مكيّف أو تنظيف شقة أو دهان غرف في حلب؟ اختر الخدمة على بأمرك، وحدّد الحي والموعد، وقارن ما يشمله كل عرض قبل الحجز.',
       request:
-        'صِف أداء المكيّف ومكان الوحدة الخارجية، ثم قارن عروض فنيي التكييف في حلب على أساس كلفة الكشف والقطع والتركيب.',
+        'اطلب فني تكييف في حلب لفحص ضعف التبريد أو نقل مكيّف سبليت. حدّد الحي ونوع الجهاز، وقارن أجرة الكشف والعمل والقطع قبل الاتفاق على الزيارة.',
       visit:
-        'لزيارة في الحمدانية، حدّد الحي والجزء الأقرب إليه من المشروع السكني. اذكر الطابق وتوفّر المصعد إذا كان الطلب يتطلب نقل جهاز أو معدات.',
+        'لزيارة في الحمدانية، اذكر المشروع السكني والطابق ووقت الزيارة المناسب. لنقل جهاز إلى حلب الجديدة مثلًا، أضف حيّ الوصول والطابق وتوفّر المصعد في كلا المبنيين. يكفي وصف الحي في نص الطلب، وحدّد موقع العمل في حقل الموقع.',
       compare:
-        'عند نقل جهاز من منزل لآخر في حلب، بيّن حيّ الانطلاق والوصول. افصل أجرة النقل عن الفك والتركيب لتستطيع مقارنة العروض.',
-      question: 'ما المعلومات التي تساعد الفني قبل الزيارة؟',
+        'اطلب تفصيل أجرة الوصول والكشف والعمل والمواد. إذا شمل عرض الدهان تجهيز الجدران وتغطية الأثاث، اسأل صاحب العرض الآخر عن كلفة البندين قبل مقارنة المجموع. تأكّد من الموعد والمدة المتوقعة.',
+      examples: [
+        {
+          heading: 'كيف أطلب تنظيف شقة بعد الدهان في حلب؟',
+          text: 'مثال يمكنك تعديله حسب منزلك. «أحتاج إلى تنظيف شقة فارغة في حلب الجديدة بعد الدهان. فيها غرفتان وصالون وأربع نوافذ. هل يشمل السعر إزالة بقع الطلاء عن الأرض وغسل الزجاج وتأمين مواد التنظيف؟ أفضّل الزيارة صباح الخميس.»',
+        },
+        {
+          heading: 'ماذا أذكر في طلب صيانة أو تركيب؟',
+          text: 'لصيانة المكيّف، صِف ما يحدث عند التشغيل واذكر نوع الجهاز. لتركيب الإنارة، حدّد عدد النقاط والغرف وما إذا كانت وحدات الإنارة لديك. إن اختلف التخصّص، خصّص طلبًا لكل عمل لتسهيل مقارنة العروض.',
+        },
+      ],
+      question: 'المكيّف يعمل من دون تبريد، ماذا أكتب للفني؟',
       details:
-        'اذكر نوع المكيّف واستطاعته إن عرفتها، ومكان الوحدة الخارجية. صِف ضعف التبريد أو الصوت غير المعتاد وحدّد إن كان المطلوب صيانة أم نقلًا.',
+        'اذكر إن كان ضعف التبريد مستمرًا أم يظهر بعد فترة. أضف نوع المكيّف وعدد الأجهزة والاستطاعة إن عرفتها، ومكان الوحدة الخارجية وأي رمز ظاهر على الشاشة. صف ما لاحظته واترك التشخيص للفني.',
       estimate:
-        'للنقل، راجع طول الأنابيب المشمول وسعر المتر الإضافي. للصيانة، اسأل عن أجرة الفحص وتكلفة التنظيف قبل الموافقة على تبديل قطع.',
+        'اطلب أجرة الكشف والوصول إلى حيّك في حلب، واسأل عمّا يُخصم منها إذا وافقت على الإصلاح. اطلب تقديرًا مستقلًا للعمل والقطع وأجرة العودة قبل اعتماد تغيير أي قطعة.',
+      serviceAdvice: [
+        {
+          heading: 'ما الذي يشمله عرض نقل المكيّف بين حيّين؟',
+          text: 'لنقل سبليت من الحمدانية إلى حلب الجديدة مثلًا، حدّد الطابق ومكان الوحدة الخارجية في كل منزل. اطلب تفصيل أجور الفك والنقل والتركيب، وطول الأنابيب المشمول وسعر المتر الإضافي، وهل يتضمّن العرض تجربة الجهاز بعد التركيب.',
+        },
+      ],
       example:
-        'مكيّف سبليت في الحمدانية يبرّد لفترة قصيرة ثم يتوقف. الوحدة الخارجية على الشرفة. أريد معرفة أجرة الكشف أولًا.',
+        'لديّ مكيّف سبليت في الحمدانية بحلب يبرّد لبضع دقائق ثم يتوقف. الوحدة الخارجية على الشرفة في الطابق الثالث. أحتاج إلى معاينة بعد الظهر. ما أجرة الكشف شاملة الوصول؟ أرجو توضيح كلفة الإصلاح والقطع قبل التنفيذ.',
     },
     en: {
       city: 'Aleppo',
       service: 'AC technician',
+      cityTitle: 'Home services in Aleppo – Repairs, cleaning and painting',
+      serviceTitle: 'AC technician in Aleppo – Repairs and relocation',
       overview:
-        'Does your appliance need a home visit or a move across Aleppo? Find out what a quote covers for removal, delivery and fitting.',
+        'Need AC repairs, cleaning or painting in Aleppo? Choose a service on BAmrak, specify the neighbourhood and timing, then compare what each quote covers.',
       request:
-        'Describe how your AC is running and where the outdoor unit sits. Compare Aleppo technicians’ quotes for inspection, parts and installation.',
+        'Request an AC technician in Aleppo to inspect poor cooling or move a split unit. Compare the visit fee, labour and parts before booking.',
       visit:
-        'For a visit in Al-Hamdaniya, specify the nearest part of the housing complex. Include the floor and lift access if equipment needs moving.',
+        'For a visit in Al-Hamdaniya, mention the housing complex, floor and preferred time. Moving an appliance to New Aleppo? Include the destination neighbourhood, both floors and lift access at both buildings. Use the location field for the job site and keep the written description at neighbourhood level.',
       compare:
-        'For a move across Aleppo, name both neighbourhoods. Ask for transport, removal and installation as separate items.',
-      question: 'What should the technician know before visiting?',
+        'Ask for separate travel, inspection, labour and material costs. If one painter includes wall preparation and furniture covers, check the cost of those items in the other quote before comparing totals. Confirm the date and expected duration.',
+      examples: [
+        {
+          heading: 'How do I request cleaning after painting in Aleppo?',
+          text: 'Adapt this example to your home. “I need an empty flat in New Aleppo cleaned after painting. It has two bedrooms, a living room and four windows. Does the quote cover paint spots on the floor, washing the glass and cleaning supplies? Thursday morning works best.”',
+        },
+        {
+          heading: 'What should I include for repairs or installations?',
+          text: 'For AC repairs, mention the unit type and what happens when it starts. For light fittings, list rooms, fixture counts and any fittings you already have. Separate jobs by trade to make the quotes easier to compare.',
+        },
+      ],
+      question: 'The AC runs but does not cool. What should I tell the technician?',
       details:
-        'Describe the AC type, capacity if known, and location of the outdoor unit. Mention weak cooling or unusual noise and whether you need maintenance or relocation.',
+        'Describe whether the issue is constant or starts after a while. Include the unit type, number of units, capacity if known, outdoor unit position and any displayed error code. Leave diagnosis to the technician.',
       estimate:
-        'For relocation, compare included pipe length and the rate per extra metre. For maintenance, check inspection and cleaning fees before agreeing to any replacement parts.',
+        'Ask what the visit to your Aleppo neighbourhood costs and whether the inspection fee counts towards the repair. Request separate estimates for labour, parts and any return visit before agreeing to a replacement.',
+      serviceAdvice: [
+        {
+          heading: 'What should a quote for moving a split AC cover?',
+          text: 'For a move from Al-Hamdaniya to New Aleppo, for example, give the floor and outdoor unit position at each home. Compare removal, transport and fitting costs, included pipe length, the rate per extra metre and whether a test run is included.',
+        },
+      ],
       example:
-        'My split AC in Al-Hamdaniya cools briefly and then stops. The outdoor unit is on the balcony. I would like an inspection fee first.',
+        'My split AC in Al-Hamdaniya, Aleppo, cools for a few minutes then stops. The outdoor unit is on the third-floor balcony. I would like an afternoon inspection. What is the visit fee including travel? Please quote for parts and labour before going ahead.',
     },
   },
   {
@@ -324,11 +370,12 @@ export function localPages(ar: boolean): LocalDocument[] {
       {
         ...local,
         path,
-        title: title(cityHeading),
+        title: title(copy.cityTitle ?? cityHeading),
         heading: cityHeading,
         description: copy.overview,
         sections: [
           { heading: ar ? 'كيف أرتّب الزيارة؟' : 'Planning the visit', text: copy.visit },
+          ...(copy.examples ?? []),
           { heading: ar ? 'ماذا أقارن بين العروض؟' : 'Comparing offers', text: copy.compare },
           {
             heading: ar ? 'هل يتوفر مهني في حيّي؟' : 'Is my area covered?',
@@ -339,6 +386,11 @@ export function localPages(ar: boolean): LocalDocument[] {
         ],
         links: [
           { href: servicePath, label: serviceHeading },
+          ...(guide.relatedServices ?? []).map((item) => ({
+            href: '/services/' + item.slug,
+            label: ar ? item.ar : item.en,
+          })),
+          { href: '/apps/customer', label: ar ? 'كيف أطلب خدمة؟' : 'How to request a service' },
           { href: '/#services', label: ar ? 'كل الخدمات' : 'All services' },
           { href: '/cities', label: index },
         ],
@@ -348,12 +400,13 @@ export function localPages(ar: boolean): LocalDocument[] {
         path: servicePath,
         category: guide.category,
         service,
-        title: title(serviceHeading),
+        title: title(copy.serviceTitle ?? serviceHeading),
         heading: serviceHeading,
         description: copy.request,
         sections: [
           { heading: copy.question, text: copy.details },
           { heading: ar ? 'كيف أراجع السعر؟' : 'How do I check the price?', text: copy.estimate },
+          ...(copy.serviceAdvice ?? []),
           {
             heading: ar ? 'مثال لطلب يمكنك تعديله' : 'Example request to adapt',
             text: copy.example,
@@ -361,6 +414,7 @@ export function localPages(ar: boolean): LocalDocument[] {
         ],
         links: [
           { href: path, label: cityHeading },
+          { href: '/guides', label: ar ? 'دليل مقارنة العروض' : 'Guide to comparing quotes' },
           { href: '/services/' + guide.category, label: ar ? 'تفاصيل الخدمة' : 'Service details' },
           { href: '/cities', label: index },
         ],

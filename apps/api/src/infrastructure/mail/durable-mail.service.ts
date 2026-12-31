@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { EmailDelivery, PrismaTx } from '@homeservicemarketplace/database';
 
+import { isWhatsAppOtpTemplate } from '../auth-channel/whatsapp-otp';
 import { WhatsAppAuthAdapter, WhatsAppDeliveryError } from '../auth-channel/whatsapp-auth.adapter';
 import {
   whatsAppFailureLogFields,
@@ -104,7 +105,7 @@ export class DurableMailService extends MailPort {
     if (
       intent.channel === 'whatsapp' &&
       intent.template !== 'marketplace.activity' &&
-      !isOtpTemplate(intent.template)
+      !isWhatsAppOtpTemplate(intent.template)
     )
       throw new WhatsAppDeliveryError('EENVELOPE');
     const category = templateCategory(intent.template);
@@ -250,10 +251,12 @@ export class DurableMailService extends MailPort {
         if (row.template === 'marketplace.activity' && rendered.notice) {
           whatsappAcceptance = await this.whatsapp.sendNotice(envelope.to, rendered.notice);
         } else {
-          if (!isOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
+          if (!isWhatsAppOtpTemplate(row.template)) throw new WhatsAppDeliveryError('EENVELOPE');
           const vars = validateTemplateVars(row.template, envelope.vars);
-          if (!('code' in vars)) throw new WhatsAppDeliveryError('EENVELOPE');
-          whatsappAcceptance = await this.whatsapp.sendCode(envelope.to, vars.code);
+          whatsappAcceptance = await this.whatsapp.sendCode(envelope.to, vars.code, {
+            template: row.template,
+            minutes: vars.minutes,
+          });
         }
       } else {
         const { subject, text, html } = rendered;
@@ -338,13 +341,4 @@ export function senderDomain(from: string): string {
 export function deliveryIdFromMessageId(messageId: string): string | null {
   const match = /^<?([a-z0-9]{20,40})@[A-Za-z0-9.-]+>?$/.exec(messageId.trim());
   return match?.[1] ?? null;
-}
-
-function isOtpTemplate(template: string): boolean {
-  return [
-    'auth.registration_otp',
-    'auth.login_otp',
-    'auth.password_reset_otp',
-    'auth.phone_verification_otp',
-  ].includes(template);
 }

@@ -110,6 +110,63 @@ describe('Editorial review state', () => {
   });
 });
 
+describe('Editorial illustrations and sources', () => {
+  const slug = 'aleppo-water-pressure';
+  const cover = '/bamrak/journal/aleppo-water-pressure-cover.webp';
+  const inside = '/bamrak/journal/aleppo-water-pressure-inside.webp';
+  const source = 'https://sana.sy/governorates/aleppo/2671402/';
+
+  it('uses the illustrated cover in the document, sharing metadata and article schema', () => {
+    const body = ['مقدمة', '## العنوان', 'الضغط', 'التمديدات', 'الخاتمة', source].join('\n\n');
+    const html = guideDocument({ ...published, slug, body, sponsor });
+    expect(html).toContain(`src="${cover}" fetchpriority="high"`);
+    expect(html).toMatch(/<img class="cover illustrated" [^>]*alt="[^"]+"/u);
+    expect(html).toContain(`property="og:image" content="https://bamrak.com${cover}"`);
+    expect(html).toMatch(/property="og:image:alt" content="[^"]+"/u);
+    const json = html.match(/<script type="application\/ld\+json">(.+?)<\/script>/u)![1];
+    expect(JSON.parse(json)).toMatchObject({ image: 'https://bamrak.com' + cover });
+    expect(html.match(/<figure>/gu)).toHaveLength(1);
+    expect(html).toContain(`src="${inside}"`);
+    expect(html).toMatch(/<figure><img [^>]*alt="[^"]+" loading="lazy"/u);
+    expect(html).toMatch(/<figcaption>[^<]+<\/figcaption>/u);
+    expect(html.indexOf('<figure>')).toBeGreaterThan(html.indexOf('<p>مقدمة</p>'));
+    expect(html.indexOf('</figure>')).toBeLessThan(html.indexOf('<p>الخاتمة</p>'));
+    expect(html.match(/<aside/gu)).toHaveLength(1);
+    expect(html.indexOf('<aside')).toBeGreaterThan(html.indexOf('<p>الضغط</p>'));
+    expect(html.indexOf('</aside>')).toBeLessThan(html.indexOf('<p>التمديدات</p>'));
+  });
+
+  it('retains the category cover without a matching illustration', () => {
+    const html = guideDocument(published);
+    expect(html).toContain('alt="" src="/bamrak/journal/planning.webp"');
+    expect(html).toContain(
+      'property="og:image" content="https://bamrak.com/bamrak/journal/planning.webp"',
+    );
+    expect(html).not.toContain('<figure>');
+  });
+
+  it('links only a standalone trusted source and keeps all other copy as text', () => {
+    const body = [
+      source,
+      '## ' + source,
+      'تفاصيل ' + source,
+      'https://sana.sy.example.com/',
+      'javascript:alert(1)',
+      '<a href="https://sana.sy/">رابط</a>',
+    ].join('\n\n');
+    const html = guideDocument({ ...published, body });
+    const story = html.split('<div class="story">')[1].split('</article>')[0];
+    expect(story.match(/<a /gu)).toHaveLength(1);
+    expect(story).toContain(`href="${source}" target="_blank" rel="noopener noreferrer"`);
+    expect(story).toContain('<bdi dir="ltr">sana.sy</bdi>');
+    expect(story).toContain(`<h2>${source}</h2>`);
+    expect(story).toContain(`<p>تفاصيل ${source}</p>`);
+    expect(story).toContain('<p>https://sana.sy.example.com/</p>');
+    expect(story).toContain('<p>javascript:alert(1)</p>');
+    expect(story).toContain('&lt;a href=');
+  });
+});
+
 describe('Reviewed sponsorships and bounded listings', () => {
   it('pins ad and category to a reviewed revision and clears the ad on withdrawal', () => {
     const frozen = { ...draft, submittedAt: now, version: 2, sponsor, category: 'decor' };

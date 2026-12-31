@@ -17,9 +17,16 @@ import { hasEdits, newDraft, readyToSave, type DraftPatch } from './article-form
 import ArticleLibrary, { type LibraryFilters } from './ArticleLibrary';
 import ArticlePreview from './ArticlePreview';
 import DraftFields from './DraftFields';
+import GuideImport from './GuideImport';
+import {
+  articlePath,
+  editorialEndpoint,
+  reviewArticle,
+  saveArticle,
+  submitArticle,
+} from './editorial-api';
 import './editorial.css';
 
-const endpoint = '/v1/admin/editorial/articles';
 type Action = 'save' | 'submit' | ArticleDecision;
 interface Props {
   actorId: string;
@@ -62,6 +69,7 @@ function Editor({ actorId, publisher }: Props) {
   const [preview, setPreview] = useState(false);
   const [confirm, setConfirm] = useState<'publish' | 'withdraw' | null>(null);
   const [adReviewed, setAdReviewed] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<Action | null>(null);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const dirty = hasEdits(draft, saved);
@@ -82,7 +90,8 @@ function Editor({ actorId, publisher }: Props) {
   const list = useQuery({
     queryKey: [...queryKey, filters],
     queryFn: async ({ signal }) =>
-      (await api.get<ArticlePage<EditorialItem>>(endpoint, { signal, params: filters })).data,
+      (await api.get<ArticlePage<EditorialItem>>(editorialEndpoint, { signal, params: filters }))
+        .data,
     gcTime: 0,
     retry: false,
     staleTime: 0,
@@ -102,30 +111,10 @@ function Editor({ actorId, publisher }: Props) {
     gcTime: 0,
     mutationFn: async (request: Action | { open: string }) => {
       if (typeof request === 'object')
-        return (await api.get<EditorialDocument>(endpoint + '/' + encodeURIComponent(request.open)))
-          .data;
-      const { slug, title, summary, body, version, category = 'planning', sponsor = null } = draft;
-      const path = endpoint + '/' + encodeURIComponent(slug);
-      if (request === 'save')
-        return (
-          await api.put<EditorialDocument>(path, {
-            title,
-            summary,
-            body,
-            version,
-            category,
-            sponsor,
-          })
-        ).data;
-      if (request === 'submit')
-        return (await api.post<EditorialDocument>(path + '/submit', { version })).data;
-      return (
-        await api.post<EditorialDocument>(path + '/review', {
-          decision: request,
-          version,
-          ...(request === 'publish' && sponsor && adReviewed ? { sponsorReviewed: true } : {}),
-        })
-      ).data;
+        return (await api.get<EditorialDocument>(articlePath(request.open))).data;
+      if (request === 'save') return saveArticle(draft);
+      if (request === 'submit') return submitArticle(draft);
+      return reviewArticle(draft, request, adReviewed);
     },
     onMutate: () => {
       setNotice(null);
@@ -144,7 +133,7 @@ function Editor({ actorId, publisher }: Props) {
     isAxiosError(error) && [401, 403].includes(error.response?.status ?? 0);
   if (denied(list.error) || denied(action.error))
     return <p role="alert">{t('Editorial access denied.', 'لا تملك صلاحية إدارة المقالات.')}</p>;
-  const pending = action.isPending;
+  const pending = action.isPending || importing;
   const conflict = isAxiosError(action.error) && action.error.response?.status === 409;
   const canSave =
     !pending && !locked && dirty && readyToSave(draft) && !(conflict && saved.version > 0);
@@ -186,6 +175,17 @@ function Editor({ actorId, publisher }: Props) {
           {t('New article', 'مقال جديد')}
         </button>
       </header>
+      {publisher && (
+        <GuideImport
+          openSlug={draft.slug}
+          disabled={action.isPending}
+          onBusyChange={setImporting}
+          onRefresh={() => {
+            void client.invalidateQueries({ queryKey });
+            void client.invalidateQueries({ queryKey: ['published-guides'] });
+          }}
+        />
+      )}
       <div className="bm-editor-grid">
         <ArticleLibrary
           data={list.data}
