@@ -4,12 +4,14 @@ import type { PrismaTx } from '@homeservicemarketplace/database';
 
 import { OTP_TTL_MINUTES } from '../../shared/identity/otp-policy';
 import { AppError } from '../../shared/errors/app-error';
+import type { MailLocale } from '../mail/mail-locale';
 import type { MailTemplateId } from '../mail/templates/mail-template.types';
 import { MAIL_PORT, MailPort, type MailTicket } from '../mail/mail.port';
 import { AuthChannelService } from './auth-channel.service';
 
 export interface OtpDeliveryInput {
   channel: AuthOtpChannel;
+  locale?: MailLocale;
   destination: string;
   userId: string;
   rawCode: string;
@@ -49,6 +51,7 @@ export class OtpDeliveryService {
     return this.messages.enqueue(
       {
         channel: input.channel,
+        ...(input.channel === 'email' && input.locale ? { locale: input.locale } : {}),
         to: input.destination,
         userId: input.userId,
         template,

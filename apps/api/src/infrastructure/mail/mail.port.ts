@@ -17,6 +17,7 @@
 // retries it independently of the request.
 import type { PrismaTx } from '@homeservicemarketplace/database';
 
+import type { MailLocale } from './mail-locale';
 import { renderMail, type MailRenderContext } from './templates/mail-templates';
 import type { MailTemplateId, MailTemplateVars } from './templates/mail-template.types';
 
@@ -39,6 +40,8 @@ export interface MailSendResult {
 
 export interface MailIntent<T extends MailTemplateId = MailTemplateId> {
   template: T;
+  /** A snapshot from the challenge or the recipient, never the event actor. */
+  locale?: MailLocale;
   /** Persisted in the authenticated envelope; missing means legacy email. */
   channel?: 'email' | 'whatsapp';
   to: string;
@@ -74,7 +77,10 @@ export abstract class MailPort {
     if (!ticket.intent) return;
     if (ticket.intent.channel === 'whatsapp')
       throw new Error('WhatsApp requires a configured durable delivery transport');
-    const rendered = renderMail(ticket.intent.template, ticket.intent.vars, this.renderContext());
+    const rendered = renderMail(ticket.intent.template, ticket.intent.vars, {
+      ...this.renderContext(),
+      locale: ticket.intent.locale,
+    });
     await this.send({ to: ticket.intent.to, ...rendered });
   }
 }

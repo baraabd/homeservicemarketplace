@@ -21,10 +21,13 @@ describe('marketplace messages', () => {
       audience,
       url,
     });
-    expect(subject).toMatch(/^[\p{Script=Arabic}].* · [A-Z]/u);
+    expect(subject).toMatch(/^\p{Script=Arabic}/u);
+    expect(subject).not.toMatch(/[a-z]/i);
     expect(subject).not.toContain(url);
-    expect(html).toContain('<div lang="ar" dir="rtl"');
-    expect(html).toContain('<div lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="ar" dir="rtl"');
+    expect(html).not.toContain('lang="en"');
+    expect(html.split(url)).toHaveLength(2);
+    expect(text.split(url)).toHaveLength(2);
     expect(html).toContain(`href="${url}"`);
     expect(html).toContain(`>${action}</a>`);
     expect(html).not.toMatch(/<(?:img|script|form)\b/i);
@@ -51,11 +54,11 @@ describe('marketplace messages', () => {
     expect(message.text).not.toContain('Welcome');
   });
 
-  it('uses the preferred language first in email and alone on WhatsApp', () => {
+  it('uses only the preferred language in both email and WhatsApp', () => {
     const message = renderMarketplaceMessage({ ...offer, locale: 'en' });
     expect(message.html).toContain('<html lang="en" dir="ltr">');
     expect(message.text.indexOf('You have a new offer')).toBe(0);
-    expect(message.text).toContain('وصلك عرض جديد');
+    expect(message.subject + message.text + message.html).not.toMatch(/\p{Script=Arabic}/u);
     expect(message.whatsapp).toContain('View offer');
     expect(message.whatsapp).not.toMatch(/\p{Script=Arabic}/u);
   });
@@ -71,7 +74,10 @@ describe('marketplace messages', () => {
     (url) => {
       const message = renderMarketplaceMessage({ ...offer, url });
       expect(message.html).not.toContain('href=');
-      expect(message.text).toContain('Sign in to BAmrak');
+      expect(message.text).toContain('سجّل الدخول');
+      expect(renderMarketplaceMessage({ ...offer, url, locale: 'en' }).text).toContain(
+        'Sign in to BAmrak',
+      );
       expect(message.whatsapp).toContain('سجّل الدخول');
       expect(message.whatsapp).not.toMatch(/https?:|javascript:|spoof/);
     },

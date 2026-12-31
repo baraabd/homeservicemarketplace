@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { OutboxEvent, PrismaTx, User } from '@homeservicemarketplace/database';
+import type { OutboxEvent, PrismaTx, Prisma } from '@homeservicemarketplace/database';
 import { z } from 'zod';
 
+import { mailLocale } from '../../../infrastructure/mail/mail-locale';
 import { MAIL_PORT, MailPort } from '../../../infrastructure/mail/mail.port';
 import {
   marketplaceRecipient,
@@ -25,10 +26,11 @@ const contacts = {
   id: true,
   email: true,
   emailVerifiedAt: true,
+  mailPreference: { select: { locale: true } },
   phoneNumber: true,
   phoneVerifiedAt: true,
 } as const;
-type Recipient = Pick<User, keyof typeof contacts>;
+type Recipient = Prisma.UserGetPayload<{ select: typeof contacts }>;
 type Participant = { userId: string; vars: MarketplaceVars };
 type Audience = { participants: Participant[]; admin: MarketplaceVars };
 const page = z
@@ -165,6 +167,7 @@ export class MarketplaceNotificationHandler implements OutboxHandler {
           {
             userId: user.id,
             template: 'marketplace.activity',
+            locale: channel === 'email' ? mailLocale(user.mailPreference?.locale) : undefined,
             vars,
             channel,
             to,

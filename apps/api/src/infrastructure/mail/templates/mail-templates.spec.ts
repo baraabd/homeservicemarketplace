@@ -7,19 +7,17 @@ import {
 } from './mail-templates';
 import type { MailTemplateId } from './mail-template.types';
 
-// R21 — bilingual, escaped templates.
-
 const ctx = { frontendUrl: 'https://app.example.test' };
 const TOKEN = 'AbC_-123'.padEnd(43, 'z');
 
 describe('mail templates', () => {
-  it('OTP mail keeps the acceptance-suite contract: English first, "code is NNNNNN", first 6-digit number is the code', () => {
+  it('OTP mail with no locale keeps the acceptance-suite contract, "code is NNNNNN", first 6-digit number is the code', () => {
     for (const id of ['auth.registration_otp', 'auth.login_otp'] as const) {
       const m = renderMail(id, { code: '482913', minutes: 5 }, ctx);
       expect(m.text).toMatch(/code is 482913/);
       expect(/\b(\d{6})\b/.exec(m.text)?.[1]).toBe('482913');
       expect(/\b(\d{6})\b/.exec(`${m.text} ${m.html}`)?.[1]).toBe('482913');
-      expect(m.text.indexOf('code is')).toBeLessThan(m.text.indexOf('رمز'));
+      expect(m.text).not.toContain('رمز');
     }
   });
 
@@ -45,27 +43,74 @@ describe('mail templates', () => {
     expect(renderMail('auth.password_reset', { token: TOKEN }, ctx).subject).not.toContain(TOKEN);
   });
 
-  it('every template renders both languages with lang/dir marked in HTML', () => {
-    const samples: { [K in MailTemplateId]: unknown } = {
-      'auth.registration_otp': { code: '123456', minutes: 5 },
-      'auth.login_otp': { code: '123456', minutes: 5 },
-      'auth.password_reset_otp': { code: '123456', minutes: 5 },
-      'auth.phone_verification_otp': { code: '123456', minutes: 5 },
-      'auth.email_contact_otp': { code: '123456', minutes: 5 },
-      'auth.email_verification': { token: TOKEN },
-      'auth.password_reset': { token: TOKEN },
-      'provider.verification_action_required': {},
-      'provider.verification_outcome': { outcome: 'rejected' },
-      'marketplace.activity': { event: 'published', audience: 'customer', requestId: 'req123' },
-      'account.payment_status': { status: 'failed' },
-    };
-    for (const [id, vars] of Object.entries(samples)) {
-      const m = renderMail(id as MailTemplateId, vars as never, ctx);
-      expect(m.html).toContain('<div lang="en" dir="ltr"');
-      expect(m.html).toContain('<div lang="ar" dir="rtl"');
-      expect(m.text).toMatch(/[؀-ۿ]/);
-      expect(m.subject).toMatch(/[؀-ۿ]/);
-    }
+  it.each(['en', 'ar'] as const)(
+    'renders every template only in %s with matching text and HTML',
+    (locale) => {
+      const samples: { [K in MailTemplateId]: unknown } = {
+        'auth.registration_otp': { code: '123456', minutes: 5 },
+        'auth.login_otp': { code: '123456', minutes: 5 },
+        'auth.password_reset_otp': { code: '123456', minutes: 5 },
+        'auth.phone_verification_otp': { code: '123456', minutes: 5 },
+        'auth.email_contact_otp': { code: '123456', minutes: 5 },
+        'auth.email_verification': { token: TOKEN },
+        'auth.password_reset': { token: TOKEN },
+        'provider.verification_action_required': {},
+        'provider.verification_outcome': { outcome: 'rejected' },
+        'marketplace.activity': { event: 'published', audience: 'customer', requestId: 'req123' },
+        'account.payment_status': { status: 'failed' },
+      };
+      for (const [id, vars] of Object.entries(samples)) {
+        const m = renderMail(id as MailTemplateId, vars as never, { ...ctx, locale });
+        expect(m.html).toContain(
+          `<html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">`,
+        );
+        expect(m.html).toContain('name="viewport"');
+        expect(m.html).not.toMatch(/<(?:img|svg|style|script|form|iframe)\b/i);
+        expect(Buffer.byteLength(m.html)).toBeLessThan(8_192);
+        expect(m.text).toContain(m.subject);
+        if (locale === 'ar') {
+          expect(m.subject).toMatch(/\p{Script=Arabic}/u);
+          expect(m.text.replace(/https?:\/\/\S+/g, '')).not.toMatch(/[a-z]/i);
+        } else {
+          expect(m.subject + m.text + m.html).not.toMatch(/\p{Script=Arabic}/u);
+        }
+        if (id.endsWith('_otp')) {
+          expect(m.html).toContain('dir="ltr"');
+          expect(m.html.match(/123456/g)).toHaveLength(1);
+          expect(m.text.match(/123456/g)).toHaveLength(1);
+          expect(m.html).not.toContain('href=');
+          expect(m.text).not.toContain('https://');
+          expect(m.subject).not.toContain('123456');
+        } else {
+          expect(m.html.match(/href="/g)).toHaveLength(1);
+          expect(m.text.match(/https:/g)).toHaveLength(1);
+        }
+      }
+    },
+  );
+
+  it.each(['auth.email_verification', 'auth.password_reset'] as const)(
+    'shows a single %s link in each alternative without repeating its token',
+    (id) => {
+      const m = renderMail(id, { token: TOKEN }, { ...ctx, locale: 'ar' });
+      expect(m.text.split(TOKEN)).toHaveLength(2);
+      expect(m.html.split(TOKEN)).toHaveLength(2);
+      expect(m.html.replace(/href="[^"]+"/, '')).not.toContain(TOKEN);
+      expect(m.subject).not.toContain(TOKEN);
+    },
+  );
+
+  it('keeps leading zeros contiguous, selectable and left-to-right in an Arabic OTP', () => {
+    const m = renderMail(
+      'auth.login_otp',
+      { code: '001234', minutes: 5 },
+      { ...ctx, locale: 'ar' },
+    );
+    expect(m.html).toMatch(/<p dir="ltr"[^>]*>001234<\/p>/);
+    expect(m.text).toContain('رمزك هو 001234');
+    expect(m.text).toContain('5 دقائق');
+    expect(m.text).toContain('لا تشارك');
+    expect(m.subject).toContain('تسجيل الدخول');
   });
 
   it('notification templates link only to the authenticated view and carry no case detail', () => {
