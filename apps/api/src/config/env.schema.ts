@@ -1,3 +1,4 @@
+import { isResendRelay, mailIdentityFields } from './mail.config';
 import { pushFields } from './push.config';
 import { voiceFields } from './voice.config';
 import { b2Fields, validateB2 } from './backblaze.config';
@@ -477,7 +478,7 @@ const baseEnvSchema = z.object({
   SMTP_SECURE: trueish.default(false),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  SMTP_FROM: z.string().default('noreply@homeservicemarketplace.local'),
+  ...mailIdentityFields,
   // R21 — bounded SMTP waits. A hung relay must not hold a dispatcher lease or
   // a request's post-commit delivery attempt for Nodemailer's multi-minute
   // defaults. Their sum stays below MAIL_DISPATCH_LEASE_MS.
@@ -595,6 +596,13 @@ const baseEnvSchema = z.object({
 // and buries a four-line behaviour change in a whole-file diff.
 export const envSchema = baseEnvSchema.superRefine((env, ctx) => {
   validateB2(env, ctx);
+  if (env.RESEND_WEBHOOK_SECRET && (!isResendRelay(env.SMTP_HOST) || !env.SMTP_PASS?.trim())) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RESEND_WEBHOOK_SECRET'],
+      message: 'Resend feedback requires smtp.resend.com and its sending key.',
+    });
+  }
   const relay = [env.VOICE_TURN_URLS.length, env.VOICE_TURN_CREDENTIALS_URL, env.VOICE_TURN_TOKEN];
   if (relay.some(Boolean) && !relay.every(Boolean)) {
     ctx.addIssue({

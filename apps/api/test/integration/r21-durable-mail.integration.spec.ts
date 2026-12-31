@@ -298,7 +298,8 @@ suite('R21 durable mail (real Postgres)', () => {
       const code = /code is (\d{6})/.exec(msg!.Text)?.[1];
       expect(code).toMatch(/^\d{6}$/);
       expect(msg!.Subject).not.toContain(code!);
-      expect(msg!.HTML).toContain('<div lang="ar" dir="rtl"');
+      expect(msg!.HTML).toContain('<html lang="en" dir="ltr">');
+      expect(msg!.HTML).not.toContain('lang="ar"');
       const [row] = await deliveriesFor(f.address);
       expect(row).toMatchObject({
         status: 'ACCEPTED',
@@ -309,7 +310,16 @@ suite('R21 durable mail (real Postgres)', () => {
       });
       expect(msg!.MessageID).toBe(`${row.id}@mail.r21.test`);
       expect(row.lastSmtpCode).toBe(250);
-      const login = await s.auth.verifyOtp(f.challenge.challengeId, code!, ctx);
+      expect(
+        await prisma.userMailPreference.findUnique({ where: { userId: f.user.id } }),
+      ).toBeNull();
+      const login = await s.auth.verifyOtp(f.challenge.challengeId, code!, {
+        ...ctx,
+        locale: 'ar',
+      });
+      expect(
+        await prisma.userMailPreference.findUnique({ where: { userId: f.user.id } }),
+      ).toMatchObject({ locale: 'ar' });
       expect(login).toBeDefined();
     },
   );

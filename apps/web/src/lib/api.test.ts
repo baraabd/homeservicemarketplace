@@ -24,6 +24,22 @@ afterEach(() => {
   document.cookie = 'hsm_csrf=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
 });
 
+describe('transactional language', () => {
+  it('uses the app language for authentication, preserving explicit overrides', async () => {
+    const before = document.documentElement.lang;
+    try {
+      document.documentElement.lang = 'ar';
+      mock.onPost('/v1/auth/login').reply(202, {});
+      await api.post('/v1/auth/login', {});
+      await api.post('/v1/auth/login', {}, { headers: { 'Accept-Language': 'en' } });
+      expect(mock.history.post[0]!.headers!['Accept-Language']).toBe('ar');
+      expect(mock.history.post[1]!.headers!['Accept-Language']).toBe('en');
+    } finally {
+      document.documentElement.lang = before;
+    }
+  });
+});
+
 describe('CSRF request interceptor', () => {
   it('sends X-CSRF-Token from hsm_csrf cookie on POST requests', async () => {
     setCsrfCookie('test-csrf-value');

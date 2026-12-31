@@ -37,6 +37,7 @@ export const DEPENDENCIES = [
   'redis',
   'mongo',
   'smtp',
+  'resend',
   'storage',
   'scanner',
   'payment',

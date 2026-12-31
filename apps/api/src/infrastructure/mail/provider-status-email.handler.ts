@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import type { OutboxHandler, OutboxHandlerResult } from '../outbox/outbox.handler';
 import { OutboxEventType } from '../outbox/outbox.tokens';
+import { mailLocale } from './mail-locale';
 import { MAIL_PORT, MailPort, type MailIntent } from './mail.port';
 
 const payload = z
@@ -50,7 +51,15 @@ export class ProviderStatusEmailHandler implements OutboxHandler {
       where: { id: parsed.data.providerProfileId },
       select: {
         deletedAt: true,
-        user: { select: { id: true, email: true, isActive: true, deletedAt: true } },
+        user: {
+          select: {
+            id: true,
+            email: true,
+            isActive: true,
+            deletedAt: true,
+            mailPreference: { select: { locale: true } },
+          },
+        },
       },
     });
     const user = profile?.user;
@@ -61,7 +70,10 @@ export class ProviderStatusEmailHandler implements OutboxHandler {
     if (!user.email) return;
 
     const intent = intentFor(event, user.email, user.id);
-    const ticket = await this.mail.enqueue(intent, tx);
+    const ticket = await this.mail.enqueue(
+      { ...intent, locale: mailLocale(user.mailPreference?.locale) },
+      tx,
+    );
     return {
       afterCommit: () => this.mail.dispatch(ticket),
       stats: { emails: ticket.deliveryId ? 1 : 0 },

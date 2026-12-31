@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { TRANSLATIONS, type Lang } from './translations';
 
@@ -62,6 +62,15 @@ export function LanguageProvider({
   const [darkMode, setDarkMode] = useState(false);
 
   const dir: 'ltr' | 'rtl' = lang === 'ar' ? 'rtl' : 'ltr';
+
+  // Only an actual change may replace the account preference. Mounting a
+  // second language provider (e.g. admin) must not issue another write.
+  const previousLang = useRef(lang);
+  useEffect(() => {
+    if (previousLang.current === lang) return;
+    previousLang.current = lang;
+    window.dispatchEvent(new CustomEvent('bamrak:language-changed', { detail: lang }));
+  }, [lang]);
 
   // Mirror the language onto the DOCUMENT ELEMENT.
   //
