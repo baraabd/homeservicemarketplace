@@ -1,11 +1,9 @@
 import type { MyPrograms, ProgramOffer, RewardPlan } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { nativeRuntime } from '../../../runtime/environment';
+import { invitationCode, invitationPath } from '../../../lib/provider-invitation';
 
-export function invitationCode(search: string) {
-  const values = new URLSearchParams(search).getAll('ref');
-  return values.length === 1 && /^[0-9a-f]{12}$/iu.test(values[0]) ? values[0].toUpperCase() : null;
-}
+export { invitationCode };
 
 // Keep the invite in the existing auth return target. A reload or OTP handoff
 // retains it without leaving a pending claim for the next person on the device.
@@ -18,7 +16,7 @@ export function inviteUrl(code: string) {
   const origin =
     import.meta.env.VITE_CANONICAL_WEB_ORIGIN ||
     (nativeRuntime ? 'https://bamrak.com' : window.location.origin);
-  const url = new URL('/explore/pro', origin);
+  const url = new URL(invitationPath, origin);
   url.searchParams.set('ref', code);
   return url.href;
 }
