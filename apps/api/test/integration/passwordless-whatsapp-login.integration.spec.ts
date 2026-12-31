@@ -190,7 +190,7 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         return Response.json({ stateInstance: 'authorized' });
       if (url.pathname === `/waInstance1234567890/sendMessage/${providerToken}`) {
         const body = JSON.parse(String(init?.body)) as { chatId: string; message: string };
-        const code = /Verification code: ([0-9]{6})/.exec(body.message)?.[1];
+        const code = /^([0-9]{6})$/m.exec(body.message)?.[1];
         if (!code || !/^[1-9][0-9]{6,14}@c\.us$/.test(body.chatId))
           throw new Error('Unexpected synthetic WhatsApp payload.');
         sent.push({ phone: `+${body.chatId.slice(0, -5)}`, code });

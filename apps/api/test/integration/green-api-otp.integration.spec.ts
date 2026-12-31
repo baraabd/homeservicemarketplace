@@ -170,7 +170,9 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
 
     await delivery.dispatch(ticket);
     expect(sent).toHaveLength(1);
-    const deliveredCode = /Verification code: ([0-9]{6})/.exec(sent[0]!.message)?.[1];
+    expect(sent[0]!.message).toContain('*بأمرك · رمز تسجيل الدخول*');
+    expect(sent[0]!.message.match(/[0-9]{6}/g)).toEqual([challenge.rawCode]);
+    const deliveredCode = /^([0-9]{6})$/m.exec(sent[0]!.message)?.[1];
     expect(deliveredCode).toBe(challenge.rawCode);
     expect(email.outbox).toHaveLength(0);
     await expect(

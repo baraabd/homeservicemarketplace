@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthOtpChannel } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 
+import { OTP_TTL_MINUTES } from '../../shared/identity/otp-policy';
 import { AppError } from '../../shared/errors/app-error';
 import type { MailTemplateId } from '../mail/templates/mail-template.types';
 import { MAIL_PORT, MailPort, type MailTicket } from '../mail/mail.port';
@@ -51,7 +52,7 @@ export class OtpDeliveryService {
         to: input.destination,
         userId: input.userId,
         template,
-        vars: { code: input.rawCode, minutes: 5 },
+        vars: { code: input.rawCode, minutes: OTP_TTL_MINUTES },
         expiresAt: input.expiresAt,
       },
       tx,

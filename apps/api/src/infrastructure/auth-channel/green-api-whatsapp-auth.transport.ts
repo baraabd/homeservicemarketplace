@@ -1,4 +1,5 @@
 import type { AppConfigService } from '../../config/app-config.service';
+import { renderWhatsAppOtp, type WhatsAppOtpContext } from './whatsapp-otp';
 import { isGreenApiOrigin } from '../../config/green-api.config';
 import {
   isJsonObject,
@@ -65,6 +66,7 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
     destination: string,
     code: string,
     signal: AbortSignal,
+    context?: WhatsAppOtpContext,
   ): Promise<WhatsAppProviderAcceptance> {
     const templateId = this.config.get('GREEN_API_AUTH_TEMPLATE_ID');
     return this.send(
@@ -73,11 +75,7 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
       templateId
         ? { templateId, params: [code] }
         : {
-            message: [
-              'الخدمات المنزلية | Home Services',
-              `رمز التحقق / Verification code: ${code}`,
-              'لا تشارك هذا الرمز. Do not share this code.',
-            ].join('\n'),
+            message: renderWhatsAppOtp(code, context),
             linkPreview: false,
           },
     );
