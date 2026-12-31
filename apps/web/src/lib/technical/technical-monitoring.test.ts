@@ -76,6 +76,7 @@ describe('technical diagnostic metadata boundaries', () => {
     expect(technicalRoute('/v1/technical/incidents/startup')).toBeNull();
     expect(technicalRoute('/v1/auth/mobile/logout')).toBeNull();
     expect(technicalRoute('/v1/me/push?device=private')).toBe('/v1/me/push');
+    expect(technicalRoute('/v1/me/push/unified?device=private')).toBe('/v1/me/push/unified');
     expect(technicalRoute('/v1/me/account')).toBe('/v1/me/account');
     expect(technicalRoute('/v1/provider/bookings/private-trip/location/stop')).toBe(
       '/v1/provider/bookings/:id/location/stop',

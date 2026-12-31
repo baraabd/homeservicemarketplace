@@ -117,6 +117,7 @@ it.each(['seeker', 'admin', undefined])(
     vi.stubEnv('VITE_APP_SURFACE', surface);
     const store = await import('./store-billing');
     expect(store.storePlatform).toBeNull();
+    expect(store.catalogPlatform).toBe(surface === undefined ? 'mobile-ios' : null);
     await expect(store.connectStore(config, 'SA')).rejects.toThrow('Unsupported store');
     expect(sdk.configure).not.toHaveBeenCalled();
   },

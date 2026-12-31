@@ -7,13 +7,18 @@ export type Offer = StoreProduct & { price: string; purchase: () => Promise<void
 export type StoreSession = { offers: Offer[]; restore: () => Promise<void> };
 
 const surface = import.meta.env.VITE_APP_SURFACE;
-// This only selects the SDK. The store screen and the API independently
-// require the current provider identity, including in the shared build.
-export const storePlatform =
-  (surface === 'unified' || surface === 'provider') &&
-  (runtimeEnvironment === 'mobile-ios' || runtimeEnvironment === 'mobile-android')
+const nativePlatform =
+  runtimeEnvironment === 'mobile-ios' || runtimeEnvironment === 'mobile-android'
     ? runtimeEnvironment
     : null;
+
+// Unlabelled native shells may display the signed-in professional's current
+// plan on legacy links. Only a declared professional-capable build can start
+// a purchase or restore session. Browser and customer-only builds get neither.
+export const storePlatform =
+  surface === 'unified' || surface === 'provider' ? nativePlatform : null;
+export const catalogPlatform =
+  surface === undefined || surface === '' ? nativePlatform : storePlatform;
 
 // Serialize changes of signed-in account across route remounts, restore sheets
 // and purchases. Never use an anonymous billing identity.
