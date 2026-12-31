@@ -152,9 +152,9 @@ describe('Voluntary public directory publication', () => {
     expect(html.text).toContain('حلب');
     expect(html.text).toContain('نجارة');
     expect(html.text).toContain('&lt;script&gt;');
-    expect(html.text).not.toMatch(
-      /<script\b|private-owner|private-id|متوسط التقييم|example\.test/iu,
-    );
+    // The structured-data block is the only permitted script element.
+    expect(html.text.match(/<script\b[^>]*>/giu)).toEqual(['<script type="application/ld+json">']);
+    expect(html.text).not.toMatch(/private-owner|private-id|متوسط التقييم|example\.test/iu);
     const xml = await http()
       .get(sitemap)
       .expect(200)
