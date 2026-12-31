@@ -4,10 +4,12 @@
     "name": "بأمرك BAmrak",
     "id": "com.bamrak.client",
     "paths": [
+      "/home",
       "/home/bookings/*",
       "/home/messages/*",
       "/home/requests/*",
       "/r/customer/*",
+      "/provider",
       "/provider/bookings/*",
       "/provider/messages/*",
       "/provider/bids/*",

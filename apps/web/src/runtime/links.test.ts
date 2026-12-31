@@ -24,6 +24,9 @@ describe('external destinations', () => {
   it.each([
     '//untrusted.example',
     '/admin/reports',
+    '/provider?token=forbidden',
+    '/homepage',
+    '/provider-other',
     '/home/bookings/abc?secret=x',
     '/home/bookings/abc#h',
     '/home/bookings/%2f',
@@ -64,7 +67,8 @@ describe('external destinations', () => {
     for (const pattern of paths) {
       const path = pattern.replaceAll('*', 'sample-1');
       expect(appLink(origin + path, origin, surface)).toBe(path);
-      const provider = path.startsWith('/provider/') || path.startsWith('/r/provider/');
+      const provider =
+        path === '/provider' || path.startsWith('/provider/') || path.startsWith('/r/provider/');
       expect(appLink(origin + path, origin, provider ? 'seeker' : 'provider')).toBeNull();
     }
   });

@@ -137,6 +137,8 @@ test('validates Android XML by namespace, including links, permission scope and 
     ['os:allowBackup="false"', 'os:allowBackup="false" os:debuggable="true"', /Debug/],
     ['os:usesCleartextTraffic="false"', 'os:usesCleartextTraffic="true"', /network/],
     ['app.example.test', '*.example.test', /App Links/],
+    ['os:path="/home"', 'os:pathPrefix="/home"', /App Links/],
+    ['os:path="/provider"', 'os:pathPrefix="/provider"', /App Links/],
     ['/home/bookings/', '/home/unrelated/', /App Links/],
     ['/provider/bookings/', '/provider/unrelated/', /App Links/],
     ['android.permission.CAMERA', 'android.permission.ACCESS_BACKGROUND_LOCATION', /permission/],

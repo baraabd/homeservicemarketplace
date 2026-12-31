@@ -23,9 +23,9 @@ function checkSurfaceScope() {
     app.surface !== 'unified' ||
     app.id !== 'com.bamrak.client' ||
     app.sha !== 'CLIENT_ANDROID_SHA256' ||
-    app.paths.length !== 8 ||
+    app.paths.length !== 10 ||
     new Set(app.paths).size !== app.paths.length ||
-    !app.paths.every((path) => allowed.test(path))
+    !app.paths.every((path) => path === '/home' || path === '/provider' || allowed.test(path))
   )
     throw new Error('Invalid BAmrak application identity or app-link scope');
 }

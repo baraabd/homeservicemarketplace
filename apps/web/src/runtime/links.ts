@@ -18,6 +18,10 @@ export function appLink(raw: string, origin: string, surface: unknown): string |
   if (!origin || !origin.startsWith('https://') || !raw.startsWith(origin + '/')) return null;
   // Match before URL normalization to reject encoded and relative segments.
   const path = raw.slice(origin.length);
+  // Welcome messages link to a workspace root. Leave all authorization
+  // and onboarding state decisions to the normal guarded route.
+  if (path === '/home' || path === '/provider')
+    return accepts(surface, path === '/home' ? 'seeker' : 'provider') ? path : null;
   const smart = /^\/r\/(customer|provider)\/[a-z0-9][a-z0-9-]{1,62}(?=\?|$)/u.exec(path);
   if (smart) {
     const expected = smart[1] === 'provider' ? 'provider' : 'seeker';

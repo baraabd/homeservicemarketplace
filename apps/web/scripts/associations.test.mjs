@@ -33,10 +33,12 @@ test('the verified release covers both roles on one app identity and Play signin
     {
       appID: 'A123456789.com.bamrak.client',
       paths: [
+        '/home',
         '/home/bookings/*',
         '/home/messages/*',
         '/home/requests/*',
         '/r/customer/*',
+        '/provider',
         '/provider/bookings/*',
         '/provider/messages/*',
         '/provider/bids/*',

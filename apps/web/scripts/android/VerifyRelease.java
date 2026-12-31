@@ -70,8 +70,15 @@ record VerifyRelease(Path dir, String id, String versionCode, String versionName
                         values.computeIfAbsent(item.getLocalName(), k -> new HashSet<>()).add(item.getNodeValue());
                 }
             }
-            require(values.equals(Map.of("scheme", Set.of("https"), "host", Set.of(host),
-                    "pathPrefix", paths)), "Unexpected App Links scope");
+            var expected = new HashMap<String, Set<String>>();
+            expected.put("scheme", Set.of("https"));
+            expected.put("host", Set.of(host));
+            for (var path : paths) {
+                boolean prefix = path.endsWith("/*");
+                expected.computeIfAbsent(prefix ? "pathPrefix" : "path", k -> new HashSet<>())
+                        .add(prefix ? path.substring(0, path.length() - 1) : path);
+            }
+            require(values.equals(expected), "Unexpected App Links scope");
             verified++;
         }
         require(verified == 1, "Expected a single verified App Links handler");

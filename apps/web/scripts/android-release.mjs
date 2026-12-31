@@ -204,7 +204,7 @@ function inspect(
     versionName,
     String(sdkLevel(dir)),
     host.hostname,
-    app.paths.map((p) => p.slice(0, -1)).join(','),
+    app.paths.join(','),
     Object.values(plugins).join(','),
   ];
   if (bundle) args.push(bundle, env.ANDROID_UPLOAD_SHA256.replaceAll(':', ''));

@@ -45,6 +45,12 @@ export function configureAndroidManifest({ androidDir, host, app, firebase }) {
       '\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n' +
       '    <uses-feature android:name="android.hardware.microphone" android:required="false" />\n</manifest>',
   );
+  // A launch link such as /provider must not claim every provider route.
+  const linkData = app.paths.map((path) =>
+    path.endsWith('/*')
+      ? `<data android:pathPrefix="${path.slice(0, -1)}" />`
+      : `<data android:path="${path}" />`,
+  );
   insert(
     manifest,
     /<\/activity>/g,
@@ -53,7 +59,7 @@ export function configureAndroidManifest({ androidDir, host, app, firebase }) {
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${host.hostname}" />
-                ${app.paths.map((path) => `<data android:pathPrefix="${path.slice(0, -1)}" />`).join('\n                ')}
+                ${linkData.join('\n                ')}
             </intent-filter>
         </activity>`,
   );
