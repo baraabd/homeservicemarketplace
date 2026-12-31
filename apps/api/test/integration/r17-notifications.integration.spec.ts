@@ -363,18 +363,19 @@ d('R17-B notifications (real Postgres)', () => {
   });
 
   // ── B-2: read-all marks what the reader was shown ─────────────────────────
+  const unreadIds = async (userId: string) =>
+    (
+      await prisma.notification.findMany({
+        where: { userId, readAt: null, deletedAt: null },
+        orderBy: { id: 'asc' },
+      })
+    ).map((r: any) => r.id);
+
   describe('B-2 read-all selection', () => {
     const readAll = (body: unknown, experience = 'seeker') =>
       request(http)
         .post(`${BASE}/read-all?experience=${experience}`)
         .send(body as object);
-    const unreadIds = async (userId: string) =>
-      (
-        await prisma.notification.findMany({
-          where: { userId, readAt: null, deletedAt: null },
-          orderBy: { id: 'asc' },
-        })
-      ).map((r: any) => r.id);
 
     it('marks only the notifications the reader was shown; one that arrived meanwhile stays unread', async () => {
       for (let i = 0; i < 3; i += 1) await committed(ALICE, { title: `shown ${i}` });

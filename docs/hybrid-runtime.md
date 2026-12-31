@@ -1,6 +1,6 @@
 # Hybrid application runtime
 
-The existing browser application supplies the same marketplace routes to the browser and two installed applications. The web entry point still selects the product. A dedicated customer build starts at /explore and a professional build at /explore/pro. Navigation is never an authorization decision. All three use the same request, price, quote, booking and conversation services.
+The installed BAmrak app opens the shared role selector. A customer can start a professional application on the same account, then return to the customer workspace. A promotion refreshes the session to pick up server-issued roles. Switching workspaces uses internal routes and keeps that session. Profile approval is still required for professional work. Administrative tools stay on the web.
 
 ## Runtime boundaries
 
@@ -30,10 +30,8 @@ Use the repository-pinned Node and pnpm. Run the existing frozen install and Pri
 Set HSM_WEB_ORIGIN and VITE_API_URL to the exact public HTTPS web and API origins in the build environment. Set the link and delivery settings in the [push guide](hybrid-push.md). Each command runs the isolation gate, static checks and a production web build before generating a fresh unsigned project under the ignored apps/web/.native directory. Install JDK 21 for Android verification. Each project receives a separate web bundle. Run builds sequentially per checkout because compiler and plugin intermediates are shared. Failed preparation removes the temporary project.
 
 ```sh
-pnpm --filter @homeservicemarketplace/web mobile:prepare seeker android
-pnpm --filter @homeservicemarketplace/web mobile:prepare seeker ios
-pnpm --filter @homeservicemarketplace/web mobile:prepare provider android
-pnpm --filter @homeservicemarketplace/web mobile:prepare provider ios
+pnpm --filter @homeservicemarketplace/web mobile:prepare unified android
+pnpm --filter @homeservicemarketplace/web mobile:prepare unified ios
 ```
 
-Open the printed directory with Android Studio or Xcode. For verified AAB and IPA exports follow the [mobile release guide](mobile-release.md). Generation and plugin sync do not prove OS permissions, hardware operation, remote push delivery, domain verification or release signing. Before distribution verify both accounts on physical phones, including cold launch, interrupted refresh, denied permissions, OS back navigation, safe insets while typing, camera attachments and signing out after access expiry. Rebuild the ordinary web artifact without VITE_APP_SURFACE before deploying the website.
+Open the printed directory with Android Studio or Xcode. For verified AAB and IPA exports follow the [mobile release guide](mobile-release.md). Generation and plugin sync do not prove OS permissions, hardware operation, remote push delivery, domain verification or release signing. Before distribution verify both roles of a single account on physical phones, including cold launch, interrupted refresh, denied permissions, OS back navigation, safe insets while typing, camera attachments and signing out after access expiry. Rebuild the ordinary web artifact without VITE_APP_SURFACE before deploying the website.
