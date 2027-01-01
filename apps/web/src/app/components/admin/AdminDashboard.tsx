@@ -1,3 +1,4 @@
+import { useAdminSignOut } from './useAdminSignOut';
 import { BrandMark } from '../BrandMark';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -53,7 +54,7 @@ const NAV_ITEMS = [
 export function AdminDashboard() {
   const { lang, dir, darkMode, toggleDarkMode } = useLang();
   const { shellRef, headerRef } = useAdminHeaderOffset();
-  const { logout, user } = useAuth();
+  const { user } = useAuth();
   const adminAccess = Boolean(user?.roles?.includes('admin'));
   const pendingPayments = usePendingPaymentsCount(adminAccess ? user?.id : undefined);
   const technicalAccess = Boolean(user?.roles?.includes('technical'));
@@ -61,8 +62,7 @@ export function AdminDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState(false);
+  const { signOut, signingOut, signOutError } = useAdminSignOut();
   const mainRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusToContent = useRef(false);
@@ -118,19 +118,6 @@ export function AdminDashboard() {
       previousPath.current = location.pathname;
     }
   }, [location.pathname, location.hash]);
-
-  async function signOut() {
-    setSigningOut(true);
-    setSignOutError(false);
-    try {
-      await logout();
-      navigate('/login?app=admin', { replace: true });
-    } catch {
-      setSignOutError(true);
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   const navigation = (mobile = false) => (
     <nav

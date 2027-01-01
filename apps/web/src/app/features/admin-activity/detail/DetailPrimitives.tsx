@@ -188,8 +188,8 @@ export function Failed({ retry, forbidden = false }: { retry?: () => void; forbi
     <div className="banner wrap" role="alert">
       {forbidden
         ? ar
-          ? 'ليس لديك صلاحية الاطلاع على هذا السجل.'
-          : 'You do not have access to this record.'
+          ? 'ليس لديك صلاحية عرض هذه البيانات.'
+          : 'You do not have permission to view this information.'
         : ar
           ? 'تعذّر تحميل السجل. تأكد من الاتصال وحاول مجددًا.'
           : 'Unable to load this record. Check your connection and try again.'}

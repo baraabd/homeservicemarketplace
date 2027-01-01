@@ -396,11 +396,23 @@ html:has(.review-desk):has(dialog[open]) {
   margin-top: auto;
   padding: 16px 14px 0;
 }
-.review-desk .operator {
+.review-desk .operator-row {
+  display: flex;
+  align-items: center;
   border-top: 1px solid #ffffff1a;
-  width: 100%;
-  padding: 19px 6px;
   margin-top: 10px;
+}
+.review-desk #rail .sign-out {
+  flex: none;
+  color: #d4deed;
+}
+.review-desk #rail .sign-out:hover {
+  background: #ffffff19;
+}
+.review-desk .operator {
+  flex: 1;
+  min-width: 0;
+  padding: 19px 6px;
   color: white;
 }
 .review-desk .opicon {
@@ -1410,7 +1422,10 @@ html:has(.review-desk):has(dialog[open]) {
   transform: translate(-50%, 0);
 }
 /* Responsive composition */
-@media (min-width: 1001px) {
+@media (min-width: 1024px) {
+  .review-desk.compact .operator-row {
+    flex-direction: column;
+  }
   .review-desk.compact {
     --rail: 78px;
   }
@@ -1544,7 +1559,7 @@ html:has(.review-desk):has(dialog[open]) {
     padding-inline-start: 10px;
   }
 }
-@media (max-width: 1000px) {
+@media (max-width: 1023px) {
   .review-desk .frame {
     margin-right: 0;
   }

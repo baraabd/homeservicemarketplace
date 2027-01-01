@@ -363,3 +363,22 @@ test('a pinned message is a reference and cannot bypass a fresh dispute check', 
   await expect(page.getByText('الرسائل محمية')).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
 });
+
+test('dashboard and session controls are keyboard reachable in the live directory layout', async ({
+  page,
+}) => {
+  await seedLanguage(page, 'en');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: { '/activity/summary': summary, '/admin/users?': pageOf(customer) },
+  });
+  await page.goto('/admin/users');
+  await expect(page.getByTestId('badge-account-status').first()).toBeVisible();
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    await page.getByRole('button', { name: 'Open navigation', exact: true }).press('Enter');
+  }
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId('admin-approval-center')).toBeVisible();
+});

@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useNavigationType } from 'react-router'
 import {
   ChartNoAxesCombined,
   ChevronLeft,
-  ChevronsUpDown,
+  LogOut,
   CircleHelp,
   ClipboardList,
   Database,
@@ -20,6 +20,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { useAdminSignOut } from '../../components/admin/useAdminSignOut';
 import { useAuth } from '@/lib/auth-provider';
 import { isPrimaryAdmin } from '@/lib/admin/primary-admin';
 import { useLang } from '../../i18n/LanguageContext';
@@ -43,6 +44,8 @@ const reports: [ActivityArea, LucideIcon][] = [
 export function ReviewShell({ children }: { children: ReactNode }) {
   const { ar, lang, summary } = useDetail();
   const { user } = useAuth();
+  const { signOut, signingOut, signOutError } = useAdminSignOut();
+  const signOutLabel = ar ? 'تسجيل الخروج' : 'Sign out';
   const { toggleLang } = useLang();
   const { area, userId, detail } = useActivityNavigation();
   const location = useLocation();
@@ -170,9 +173,13 @@ export function ReviewShell({ children }: { children: ReactNode }) {
       />
       <aside id="rail">
         <div className="brand">
-          <Link to="/admin" aria-label={dashboard}>
+          <button
+            type="button"
+            onClick={() => navigate('/admin')}
+            aria-label={ar ? 'لوحة التحكم' : 'Dashboard'}
+          >
             <img src={mark} width={44} height={44} alt="" />
-          </Link>
+          </button>
           <div>
             <strong>{ar ? 'بأمرك' : 'BAmrak'}</strong>
             <small>{dashboard}</small>
@@ -212,30 +219,47 @@ export function ReviewShell({ children }: { children: ReactNode }) {
             <CircleHelp size={20} />
             <span>{guide}</span>
           </button>
-          <button
-            type="button"
-            className="operator"
-            title={permissions}
-            aria-label={permissions}
-            onClick={() => show('access')}
-          >
-            <span className="opicon">
-              <ShieldCheck size={22} />
-            </span>
-            <span className="stack">
-              <b>
-                {isPrimaryAdmin(user)
-                  ? ar
-                    ? 'المسؤول الرئيسي'
-                    : 'Primary admin'
-                  : ar
-                    ? 'مراجع المنصة'
-                    : 'Reviewer'}
-              </b>
-              <small>{permissions}</small>
-            </span>
-            <ChevronsUpDown size={17} />
-          </button>
+          <div className="operator-row">
+            <button
+              type="button"
+              className="operator"
+              title={permissions}
+              aria-label={permissions}
+              onClick={() => show('access')}
+            >
+              <span className="opicon">
+                <ShieldCheck size={22} />
+              </span>
+              <span className="stack">
+                <b>
+                  {isPrimaryAdmin(user)
+                    ? ar
+                      ? 'المسؤول الرئيسي'
+                      : 'Primary admin'
+                    : ar
+                      ? 'مراجع المنصة'
+                      : 'Reviewer'}
+                </b>
+                <small>{permissions}</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="btn only plain sign-out"
+              aria-label={signOutLabel}
+              title={signOutLabel}
+              disabled={signingOut}
+              aria-busy={signingOut}
+              onClick={() => void signOut()}
+            >
+              <LogOut size={18} />
+            </button>
+          </div>
+          {signOutError && (
+            <p role="alert">
+              {ar ? 'تعذر تسجيل الخروج. حاول مجدداً.' : 'Could not sign out. Please try again.'}
+            </p>
+          )}
         </div>
       </aside>
       <div
@@ -251,9 +275,9 @@ export function ReviewShell({ children }: { children: ReactNode }) {
               ref={menu}
               className="btn only plain"
               aria-controls="rail"
-              aria-label={ar ? 'القائمة الرئيسية' : 'Menu'}
+              aria-label={ar ? 'فتح القائمة' : 'Open navigation'}
               onClick={() => {
-                if (window.matchMedia('(max-width: 1000px)').matches) setMobile(true);
+                if (window.matchMedia('(max-width: 1023px)').matches) setMobile(true);
                 else setCompact(!compact);
               }}
             >

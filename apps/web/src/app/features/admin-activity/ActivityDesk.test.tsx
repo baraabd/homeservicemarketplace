@@ -9,10 +9,12 @@ import { UsersSection } from '../admin-directory/components/UsersSection';
 import { readActivityLocation } from './navigation';
 import './ActivityDesk';
 
+const logout = vi.hoisted(() => vi.fn<() => Promise<void>>());
 vi.mock('../../../lib/auth-provider', () => ({
   useAuth: () => ({
     user: { id: 'reviewer', roles: ['admin'], status: 'ACTIVE' },
     isDegraded: false,
+    logout,
     logoutState: 'idle',
   }),
 }));
@@ -375,4 +377,28 @@ it('matches advanced bid criteria and removes a single filter without losing the
   await waitFor(() =>
     expect(last('bids')).toEqual({ page: 1, limit: 8, min: 9.25, max: 12.5, pro: 'p1' }),
   );
+});
+
+it('offers keyboard navigation and retries a failed sign out without issuing duplicate calls', async () => {
+  let finish!: () => void;
+  logout.mockRejectedValueOnce(new Error('private')).mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  mount();
+  expect(await screen.findByRole('button', { name: 'Open navigation' })).toBeEnabled();
+  expect(button('Dashboard')).toBeEnabled();
+  const exit = button('Sign out');
+  fireEvent.click(exit);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not sign out. Please try again.',
+  );
+  expect(screen.queryByText('private')).toBeNull();
+  fireEvent.click(exit);
+  expect(exit).toBeDisabled();
+  fireEvent.click(exit);
+  expect(logout).toHaveBeenCalledTimes(2);
+  finish();
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?app=admin'));
 });
