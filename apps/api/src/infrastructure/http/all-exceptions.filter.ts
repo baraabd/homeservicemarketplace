@@ -25,6 +25,8 @@ import { AuthErrorCode } from '@homeservicemarketplace/contracts';
 const PUBLIC_HTTP_CODES = new Set<string>([
   ...Object.values(AuthErrorCode),
   'VALIDATION_ERROR',
+  'UNSUPPORTED_MEDIA_TYPE',
+  'PAYLOAD_TOO_LARGE',
   'UNAUTHORIZED',
   'FORBIDDEN',
   'NOT_FOUND',

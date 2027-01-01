@@ -477,7 +477,10 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         : 'New categories need admin approval. You can remove your own at any time.',
     saveBtn: lang === 'ar' ? 'حفظ التغييرات' : 'Save Changes',
     saved: lang === 'ar' ? 'تم الحفظ بنجاح ✓' : 'Saved successfully ✓',
-    emailNote: lang === 'ar' ? 'لن يتغيّر بريدك إلا بعد تأكيد العنوان الجديد برمز تحقق.' : 'Your email changes only after you verify the new address with a code.',
+    emailNote:
+      lang === 'ar'
+        ? 'لن يتغيّر بريدك إلا بعد تأكيد العنوان الجديد برمز تحقق.'
+        : 'Your email changes only after you verify the new address with a code.',
   };
 
   const profileUnavailable = !profile || (isProviderContext && !providerProfile);
@@ -582,8 +585,12 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
                 {L.emailNote}
               </p>
               {sessionUser && profile && sameAccount(sessionAccount, profile) && (
-                <EmailChange key={sessionUser.id} accountId={sessionUser.id} hasEmail={!!email}
-                  canRequest={!isLoading && !isDegraded && !updateMut.isPending} />
+                <EmailChange
+                  key={sessionUser.id}
+                  accountId={sessionUser.id}
+                  hasEmail={!!email}
+                  canRequest={!isLoading && !isDegraded && !updateMut.isPending}
+                />
               )}
             </div>
           </div>

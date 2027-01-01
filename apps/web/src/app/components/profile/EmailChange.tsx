@@ -27,10 +27,16 @@ export function EmailChange({ accountId, canRequest, hasEmail = true }: EmailCha
         onClick={() => setEditing(!editing)}
       >
         {editing
-          ? ar ? 'إلغاء التعديل' : 'Cancel change'
+          ? ar
+            ? 'إلغاء التعديل'
+            : 'Cancel change'
           : hasEmail
-            ? ar ? 'تغيير البريد الإلكتروني' : 'Change email'
-            : ar ? 'إضافة بريد إلكتروني' : 'Add email'}
+            ? ar
+              ? 'تغيير البريد الإلكتروني'
+              : 'Change email'
+            : ar
+              ? 'إضافة بريد إلكتروني'
+              : 'Add email'}
       </button>
       {editing && (
         <AccountContactEnrollment

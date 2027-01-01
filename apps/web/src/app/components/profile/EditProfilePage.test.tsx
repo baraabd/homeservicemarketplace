@@ -237,9 +237,18 @@ describe('EditProfilePage — Save Changes persists', () => {
     const next = 'pending@example.test';
     const current = { ...MOCK_ME_ADA };
     mock.onGet('/v1/auth/session').reply(() => [200, current]);
-    mock.onGet('/v1/me/profile').reply(() => [200, { profile: { ...MOCK_PROFILE, userId: current.id, email: current.email } }]);
+    mock
+      .onGet('/v1/me/profile')
+      .reply(() => [
+        200,
+        { profile: { ...MOCK_PROFILE, userId: current.id, email: current.email } },
+      ]);
     mock.onPost('/v1/auth/email/challenge').reply(202, {
-      otpRequired: true, challengeId: 'private-id', codeLength: 6, channel: 'email', expiresInSeconds: 300,
+      otpRequired: true,
+      challengeId: 'private-id',
+      codeLength: 6,
+      channel: 'email',
+      expiresInSeconds: 300,
     });
     mock.onPost('/v1/auth/email/verify').reply(() => {
       current.email = next;

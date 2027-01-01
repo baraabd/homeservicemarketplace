@@ -433,7 +433,7 @@ test('M01 100.25 SAR typed in the bid form → 10025 halalas → SAR 100.25 for 
   const actx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const apage = await actx.newPage();
   await apage.goto('/admin');
-  await browserLogin(apage, 'admin@admin.com', 'DevAdmin123!');
+  await browserLogin(apage, 'admin@admin.com');
   await expect(apage).toHaveURL(/\/admin/, { timeout: 30_000 });
   await apage.getByRole('button', { name: /^Financials/ }).click();
   await expect(apage.getByText(/SAR\s100\.25/).first()).toBeVisible({ timeout: 30_000 });

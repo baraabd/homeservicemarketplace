@@ -4633,7 +4633,7 @@ model TrackingEvent {
 }
 
 model RegistrationLead {
-  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9) @map("public_code")
+  publicCode        String @unique @default(dbgenerated()) @map("public_code") @db.VarChar(9)
   id                String          @id @default(uuid())
   sessionId         String          @map("session_id")
   session           TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)

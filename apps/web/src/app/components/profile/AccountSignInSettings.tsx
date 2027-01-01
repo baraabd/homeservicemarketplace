@@ -106,7 +106,9 @@ export function AccountSignInSettings() {
               <bdi dir="ltr" className="mt-1 block break-all">
                 {whatsapp ? user.phoneNumber : user.email}
               </bdi>
-              {!whatsapp && <EmailChange key={accountId} accountId={accountId} canRequest={canRequest} />}
+              {!whatsapp && (
+                <EmailChange key={accountId} accountId={accountId} canRequest={canRequest} />
+              )}
             </div>
           );
         }

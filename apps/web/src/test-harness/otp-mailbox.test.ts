@@ -66,7 +66,9 @@ describe('real-API OTP mailbox selection (explicit HTTP fixture)', () => {
       ),
     );
     vi.stubGlobal('fetch', request);
-    const result = expect(otpFor('owner@example.test')).rejects.toThrow('no OTP mail arrived');
+    const result = expect(otpFor('owner@example.test')).rejects.toThrow(
+      'No OTP mail arrived for the fixture',
+    );
     await vi.runAllTimersAsync();
     await result;
     expect(request).toHaveBeenCalledTimes(150);
