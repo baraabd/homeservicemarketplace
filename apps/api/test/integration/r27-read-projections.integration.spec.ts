@@ -207,6 +207,7 @@ async function harness() {
     });
     return rows.map((row) => ({
       id: row.id,
+      publicCode: row.publicCode,
       requestId: row.requestId,
       bidId: row.bidId,
       status: row.status,

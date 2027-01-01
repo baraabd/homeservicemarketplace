@@ -44,7 +44,7 @@ describe('Provider activity projection', () => {
         participants: { some: { role: 'PROVIDER', providerProfileId: 'provider' } },
       },
     });
-    expect(select).toEqual({ id: true, createdAt: true, senderRole: true, body: true });
+    expect(select).toEqual({ id: true, createdAt: true, senderRole: true });
     rights.delete('provider:messages:read');
     await expect(
       service.list('actor', 'provider', 'conversations', undefined, 'room'),

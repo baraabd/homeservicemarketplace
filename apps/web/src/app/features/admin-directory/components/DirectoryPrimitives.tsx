@@ -27,7 +27,9 @@ export function DirectorySearch({
     setPreviousValue(value);
     setDraft(value);
   }
-  const label = isAr ? 'ابحث بالبريد أو الاسم' : 'Search by email or name';
+  const label = isAr
+    ? 'ابحث بالبريد أو الاسم أو الرقم المرجعي'
+    : 'Search by email or name, or enter a reference code';
   return (
     <form
       className="flex w-full min-w-0 gap-2 sm:w-auto sm:flex-1"

@@ -6,13 +6,13 @@ import { CUSTOMER_MESSAGE_REQUIRED, PAID_PLAN_REQUIRED } from './chat-guidance';
 type Context = NonNullable<MessageListResponse['inquiry']>;
 
 /** The same short reference distinguishes similar requests in the list and the room. */
-export function RequestReference({ id }: { id?: string | null }) {
+export function RequestReference({ id, code }: { id?: string | null; code?: string }) {
   const { lang } = useLang();
-  if (!id) return null;
+  if (!id && !code) return null;
   return (
     <span className="shrink-0 text-xs tabular-nums">
       <span className="sr-only">{lang === 'ar' ? 'رقم الطلب ' : 'Request '}</span>
-      <bdi dir="ltr">#{id.slice(-8)}</bdi>
+      <bdi dir="ltr">#{code ?? id?.slice(-8)}</bdi>
     </span>
   );
 }
@@ -82,7 +82,7 @@ export function InquiryNotice({
           <bdi className="line-clamp-2 min-w-0 flex-1 basis-20 [overflow-wrap:anywhere]">
             {service}
           </bdi>
-          <RequestReference id={inquiry.requestId} />
+          <RequestReference id={inquiry.requestId} code={inquiry.requestCode} />
         </p>
         <p className="text-xs leading-relaxed">{guidance(inquiry, ar)}</p>
       </div>

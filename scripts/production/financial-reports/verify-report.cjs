@@ -1,10 +1,15 @@
-// Read-only, dependency-free verifier for captured R33 endpoint JSON.
+// Read-only verifier for captured R33 endpoint JSON. No build or npm dependencies.
 // Usage: node scripts/production/financial-reports/verify-report.cjs report.json
 // Accepts one direct summary/page/detail/reconciliation response, or { data: response }.
 // This checks wire consistency only. It cannot authenticate a capture, confirm a
 // ledger posting, replace API authorization tests, or establish hosted acceptance.
 // CSV is deliberately not accepted: use the export service's dedicated tests.
 const { open } = require('node:fs/promises');
+// The repository's pinned Node 24 reads this standalone contracts module directly.
+const {
+  isValidEntityCode,
+  extractTwoDigitYear,
+} = require('../../../packages/contracts/src/entity-code.ts');
 
 const MONEY_VERSION = 'hsm.money.v1';
 const REPORT_VERSION = 'hsm.finance-operations.v1';
@@ -36,6 +41,19 @@ const EXCEPTIONS = [
   'AMBIGUOUS_REFUND_OUTCOME',
 ];
 const VERSIONS = ['contractVersion', 'reportVersion'];
+const RECORD_ENTITY = {
+  PAYMENT: 'moneyPaymentIntent',
+  ATTEMPT: 'moneyPaymentAttempt',
+  REFUND_REQUEST: 'moneyRefundRequest',
+  REFUND: 'moneyRefund',
+  SUBSCRIPTION: 'providerSubscription',
+};
+const RECORD_REFERENCES = [
+  ['providerProfileId', 'providerCode', 'providerProfile'],
+  ['paymentIntentId', 'paymentIntentCode', 'moneyPaymentIntent'],
+  ['paymentConfirmationId', 'paymentConfirmationCode', 'moneyPaymentConfirmation'],
+  ['ledgerTransactionId', 'ledgerTransactionCode', 'ledgerTransaction'],
+];
 const RECORD_KEYS = [
   'id',
   'kind',
@@ -70,7 +88,8 @@ function keys(value, expected) {
   // Closed projections reject receipt/identity URLs, private notes and arbitrary
   // payloads at every level without printing the offending key or value.
   check(
-    Object.keys(value).sort().join('\0') === [...expected].sort().join('\0'),
+    Object.keys(value).length === expected.length &&
+      expected.every((key) => Object.hasOwn(value, key)),
     'UNEXPECTED_FIELDS',
   );
 }
@@ -227,8 +246,16 @@ function reconciliationOperation(value) {
     'INVALID_RECONCILIATION_EVIDENCE',
   );
 }
+// V1 captures predate display references. Accept that exact original shape or the
+// complete coded projection. A missing or unrelated link must not be masked.
 function record(value) {
-  keys(value, RECORD_KEYS);
+  object(value);
+  const coded = Object.hasOwn(value, 'publicCode');
+  const references = RECORD_REFERENCES.filter(([id]) => value[id] !== null);
+  keys(
+    value,
+    coded ? [...RECORD_KEYS, 'publicCode', ...references.map(([, field]) => field)] : RECORD_KEYS,
+  );
   check(
     Object.hasOwn(MEANINGS, value.kind) && MEANINGS[value.kind].includes(value.amountMeaning),
     'INVALID_AMOUNT_MEANING',
@@ -237,6 +264,19 @@ function record(value) {
   string(value.providerProfileId);
   string(value.status, 64);
   date(value.createdAt);
+  if (coded) {
+    check(isValidEntityCode(value.publicCode, RECORD_ENTITY[value.kind]), 'INVALID_PUBLIC_CODE');
+    check(
+      value.publicCode.slice(1, 3) === extractTwoDigitYear(new Date(value.createdAt)),
+      'WRONG_PUBLIC_CODE_YEAR',
+    );
+    for (const [, field, kind] of references) {
+      check(isValidEntityCode(value[field], kind), 'INVALID_PUBLIC_CODE');
+    }
+    if (value.kind === 'PAYMENT') {
+      check(value.paymentIntentCode === value.publicCode, 'WRONG_PAYMENT_TARGET');
+    }
+  }
   for (const field of ['paymentIntentId', 'paymentConfirmationId', 'ledgerTransactionId'])
     nullable(value[field], string);
   check(CONFIRMATIONS.includes(value.confirmationState));
@@ -293,7 +333,10 @@ function record(value) {
     check(value.publicReasonCode === null, 'PRIVATE_REASON_EXPOSED');
 }
 function exception(value) {
+  object(value);
+  const hasCase = Object.hasOwn(value, 'caseCode');
   keys(value, [
+    ...(hasCase ? ['caseCode'] : []),
     'contractVersion',
     'id',
     'kind',
@@ -303,6 +346,8 @@ function exception(value) {
     'resolvedAt',
   ]);
   check(value.contractVersion === MONEY_VERSION, 'UNSUPPORTED_VERSION');
+  if (hasCase)
+    check(isValidEntityCode(value.caseCode, 'moneyReconciliationCase'), 'INVALID_PUBLIC_CODE');
   check(EXCEPTIONS.includes(value.kind));
   check(
     [

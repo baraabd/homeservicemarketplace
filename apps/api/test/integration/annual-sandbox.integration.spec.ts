@@ -148,9 +148,15 @@ dbDescribe('Annual plan sandbox (HTTP, PostgreSQL and marketplace access)', () =
     const local = await provider('MeBot');
     const foreign = await provider('MeBotOther', 'SA');
     const http = request(app.getHttpServer());
-    for (const q of ['mebot', local.id]) {
+    for (const q of [
+      'mebot',
+      local.id,
+      local.publicCode.toLowerCase().replace(/^(.{3})/, '$1 - '),
+    ]) {
       const response = await http.get(base).query({ q }).expect(200);
-      expect(response.body.items).toEqual([{ id: local.id, displayName: 'MeBot', city: 'Aleppo' }]);
+      expect(response.body.items).toEqual([
+        { id: local.id, publicCode: local.publicCode, displayName: 'MeBot', city: 'Aleppo' },
+      ]);
     }
     await http
       .get(base + '/' + local.id)

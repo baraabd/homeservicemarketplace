@@ -1,3 +1,4 @@
+import { useAdminSignOut } from './useAdminSignOut';
 import { BrandMark } from '../BrandMark';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -37,9 +38,9 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, en: 'Dashboard', ar: 'لوحة التحكم' },
   { id: 'catalog', icon: LayoutGrid, en: 'Services', ar: 'إدارة الخدمات' },
   { id: 'users', icon: Users, en: 'User Control', ar: 'إدارة المستخدمين' },
+  { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
-  { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'programs', icon: Gift, en: 'Ambassadors & rewards', ar: 'السفراء والمكافآت' },
   { id: 'tracking', icon: ChartNoAxesCombined, en: 'Visit analytics', ar: 'تحليلات الزيارات' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
@@ -53,7 +54,7 @@ const NAV_ITEMS = [
 export function AdminDashboard() {
   const { lang, dir, darkMode, toggleDarkMode } = useLang();
   const { shellRef, headerRef } = useAdminHeaderOffset();
-  const { logout, user } = useAuth();
+  const { user } = useAuth();
   const adminAccess = Boolean(user?.roles?.includes('admin'));
   const pendingPayments = usePendingPaymentsCount(adminAccess ? user?.id : undefined);
   const technicalAccess = Boolean(user?.roles?.includes('technical'));
@@ -61,8 +62,7 @@ export function AdminDashboard() {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState(false);
+  const { signOut, signingOut, signOutError } = useAdminSignOut();
   const mainRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusToContent = useRef(false);
@@ -118,19 +118,6 @@ export function AdminDashboard() {
       previousPath.current = location.pathname;
     }
   }, [location.pathname, location.hash]);
-
-  async function signOut() {
-    setSigningOut(true);
-    setSignOutError(false);
-    try {
-      await logout();
-      navigate('/login?app=admin', { replace: true });
-    } catch {
-      setSignOutError(true);
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   const navigation = (mobile = false) => (
     <nav
@@ -227,7 +214,7 @@ export function AdminDashboard() {
       >
         {isAr ? 'انتقل إلى المحتوى' : 'Skip to content'}
       </a>
-      <div className="flex min-h-screen">
+      <div data-admin-layout className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto bg-slate-900 dark:bg-slate-950 lg:flex">
           {brand}
           {navigation()}

@@ -153,6 +153,7 @@ export interface TechnicalTeamMember {
   displayName: string;
 }
 export interface TechnicalIncidentSummary {
+  publicCode?: string;
   /** Most recent operation when available, including on shared API routes. */
   operation?: TechnicalOperation | null;
   /** App of the latest occurrence. A shared endpoint may affect other apps too. */

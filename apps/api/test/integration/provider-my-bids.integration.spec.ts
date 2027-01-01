@@ -85,7 +85,10 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     const rows = await h.fixture.db.bid.findMany({
       where: { providerId, deletedAt: null, ...(status ? { status } : {}) },
       orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, booking: { select: { id: true, status: true, deletedAt: true } } },
+      select: {
+        id: true,
+        booking: { select: { id: true, publicCode: true, status: true, deletedAt: true } },
+      },
     });
     return rows;
   }
@@ -239,7 +242,14 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     const items = pages.flatMap((pg) => pg.items);
     expect(items.every((i) => i.status === 'ACCEPTED')).toBe(true);
     expect(items.map((i) => ({ id: i.id, booking: i.booking }))).toEqual(
-      truth.map((b) => ({ id: b.id, booking: { id: b.booking!.id, status: b.booking!.status } })),
+      truth.map((b) => ({
+        id: b.id,
+        booking: {
+          id: b.booking!.id,
+          publicCode: b.booking!.publicCode,
+          status: b.booking!.status,
+        },
+      })),
     );
     // Positive control for the defect: the first bookings page does not
     // reach the bookings of the newest accepted bids, so a client that maps

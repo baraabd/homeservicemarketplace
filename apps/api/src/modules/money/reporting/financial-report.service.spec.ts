@@ -27,7 +27,7 @@ function fixture(rights = ['money:read:self', 'money:review:read']) {
     moneyRefund: reads(),
     providerSubscription: reads(),
     subscriptionPeriod: reads(),
-    moneyReconciliationException: { findUnique: jest.fn().mockResolvedValue(null) },
+    moneyReconciliationException: { findFirst: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
   const permissions = { resolveFreshForUser: jest.fn().mockResolvedValue(new Set(rights)) };
@@ -467,7 +467,7 @@ describe('R33 financial read authority and truth', () => {
 
   it('redacts internal reconciliation resolution text and exposes no command', async () => {
     const f = fixture();
-    f.db.moneyReconciliationException.findUnique.mockResolvedValue({
+    f.db.moneyReconciliationException.findFirst.mockResolvedValue({
       id: 'ex-1',
       kind: 'AMOUNT_MISMATCH',
       subjectType: 'PaymentConfirmation',
@@ -482,6 +482,10 @@ describe('R33 financial read authority and truth', () => {
       exception: { resolvedAt: END.toISOString() },
     });
     expect(JSON.stringify(result)).not.toContain('private-note');
+    await f.service.exception('actor', 'j27- 8k4m2p');
+    expect(f.db.moneyReconciliationException.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { operation: { publicCode: 'J278K4M2P' } } }),
+    );
   });
 });
 

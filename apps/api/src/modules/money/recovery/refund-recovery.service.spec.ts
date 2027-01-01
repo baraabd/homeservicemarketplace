@@ -26,6 +26,7 @@ const instant = new Date('2026-10-01T00:00:00Z');
 function harness() {
   const refund: MoneyRefund = {
     id: REFUND,
+    publicCode: 'F268K4M2P',
     paymentConfirmationId: PAYMENT,
     amountMinor: 250n,
     currency: 'XTS',
@@ -56,6 +57,7 @@ function harness() {
   };
   const request: MoneyRefundRequest = {
     id: 'request-r32',
+    publicCode: 'Q268K4M2P',
     commandId: 'request-command-r32',
     providerProfileId: 'provider-r32',
     requestedByUserId: 'payer-r32',

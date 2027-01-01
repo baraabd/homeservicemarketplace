@@ -27,6 +27,7 @@ const selected: IntakeAiResult = {
 function draft(overrides: Partial<Draft> = {}): Draft {
   return {
     id: 'draft-one',
+    publicCode: 'D268K4M2P',
     userId: 'owner',
     categoryId: 'plumbing-category',
     specialty: 'plumbing',

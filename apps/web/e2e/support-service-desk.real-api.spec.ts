@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type {
   AdminSupportSummaryResponse,
   AdminSupportTicketDetailView,
@@ -144,6 +145,31 @@ function posted(page: Page, path: string) {
   );
 }
 
+// Ticket numbers still order the queue. Only the server-issued public code
+// should be shown to a requester or agent, including after handoff or reload.
+function ticketLabel(ticket: SupportTicketDetailView) {
+  expect(isValidEntityCode(ticket.publicCode, 'supportTicket')).toBe(true);
+  return `#${ticket.publicCode}`;
+}
+
+async function expectTicketDetail(page: Page, ticket: SupportTicketDetailView) {
+  await expect(page.getByTestId('support-ticket-number').locator('bdi')).toHaveText(
+    ticketLabel(ticket),
+  );
+}
+
+async function selectTicket(
+  page: Page,
+  ticket: SupportTicketDetailView,
+  surface: 'owner' | 'admin',
+) {
+  const prefix = surface === 'admin' ? 'admin-support-ticket' : 'support-ticket';
+  const row = page.getByTestId(`${prefix}-${ticket.id}`);
+  await expect(row.locator('bdi')).toHaveText(ticketLabel(ticket));
+  await row.click();
+  await expectTicketDetail(page, ticket);
+}
+
 async function createInUi(page: Page, subject: string, message: string, ar = false) {
   await page.getByLabel(ar ? 'الموضوع' : 'Subject', { exact: true }).fill(subject);
   await page
@@ -156,9 +182,12 @@ async function createInUi(page: Page, subject: string, message: string, ar = fal
   const result = await response;
   expect(result.status()).toBe(201);
   const data = (await result.json()) as CreateSupportTicketResponse;
-  await expect(page.getByTestId('support-ticket-number')).toContainText(
-    `#${data.ticket.ticketNumber}`,
-  );
+  await expectTicketDetail(page, data.ticket);
+  await page
+    .getByTestId('help-support-page')
+    .getByRole('button', { name: ar ? 'العودة' : 'Back', exact: true })
+    .click();
+  await selectTicket(page, data.ticket, 'owner');
   return data.ticket;
 }
 
@@ -271,7 +300,7 @@ test('customer and two support agents share queue, live conversation, handoff an
       String(baseUnclosed + 1),
     );
     await expect(second.page.getByTestId(`admin-support-ticket-${ticket.id}`)).toBeVisible();
-    await first.page.getByTestId(`admin-support-ticket-${ticket.id}`).click();
+    await selectTicket(first.page, ticket, 'admin');
     await adminAction(first.page, ticket.id, 'claim', 'Claim ticket');
     await expect(owner.page.getByTestId('support-assignee')).toContainText('Ada Support');
     await expect.poll(() => owner.transport.subscriptions).toBeGreaterThan(0);
@@ -289,6 +318,7 @@ test('customer and two support agents share queue, live conversation, handoff an
     expect(queuedResult.status).toBe(201);
     const queued = queuedResult.body.ticket;
     expect(queued.ticketNumber).toBeGreaterThan(ticket.ticketNumber);
+    expect(ticketLabel(queued)).not.toBe(ticketLabel(ticket));
     expect(queued.queue.position).toBeGreaterThan(0);
     expect(queued.queue.estimatedWaitMinutes).toBeGreaterThanOrEqual(10);
     await expect(owner.page.getByTestId('support-unclosed-count')).toHaveText('2');
@@ -388,9 +418,9 @@ test('customer and two support agents share queue, live conversation, handoff an
 
     await adminAction(first.page, ticket.id, 'pending', 'Mark pending');
     await expect(owner.page.getByTestId('support-ticket-status')).toHaveText('Pending');
-    await first.page.getByTestId(`admin-support-ticket-${queued.id}`).click();
+    await selectTicket(first.page, queued, 'admin');
     await adminAction(first.page, queued.id, 'claim', 'Claim ticket');
-    await second.page.getByTestId(`admin-support-ticket-${ticket.id}`).click();
+    await selectTicket(second.page, ticket, 'admin');
     await expect(second.page.getByLabel('Support reply')).toHaveCount(0);
     await second.page.getByRole('button', { name: 'Return to queue', exact: true }).click();
     await second.page
@@ -423,6 +453,7 @@ test('customer and two support agents share queue, live conversation, handoff an
     expect((await rated).status()).toBe(200);
     await expect(second.page.getByTestId('support-saved-rating')).toContainText('5 out of 5');
     await owner.page.goto(`/home/support?ticket=${ticket.id}`);
+    await expectTicketDetail(owner.page, ticket);
     await expect(owner.page.getByTestId('support-saved-rating')).toContainText(
       'Clear steps and a working solution.',
     );
@@ -436,13 +467,20 @@ test('customer and two support agents share queue, live conversation, handoff an
       ticket.id,
       'The follow-up check also confirms that the updated address is retained.',
     );
+    expect(closed.publicCode).toBe(ticket.publicCode);
+    expect(closedAgain.publicCode).toBe(ticket.publicCode);
     expect(closedAgain.currentResolution!.id).not.toBe(closed.currentResolution!.id);
     await expect(owner.page.getByTestId('support-rating-form')).toBeVisible();
     await owner.page.getByRole('radio', { name: '4 out of 5', exact: true }).check();
     const ratedAgain = posted(owner.page, `${OWNER}/${ticket.id}/rating`);
     await owner.page.getByRole('button', { name: 'Submit rating' }).click();
     expect((await ratedAgain).status()).toBe(200);
-    const persisted = await api<SupportTicketDetailView>(customer.jar, `${OWNER}/${ticket.id}`);
+    const persisted = await api<SupportTicketDetailView>(
+      customer.jar,
+      `${OWNER}/${ticket.publicCode}`,
+    );
+    expect(persisted.status).toBe(200);
+    expect(persisted.body).toMatchObject({ id: ticket.id, publicCode: ticket.publicCode });
     expect(persisted.body.resolutions.map((resolution) => resolution.rating?.score)).toEqual([
       4, 5,
     ]);
@@ -497,7 +535,7 @@ test('an unactivated provider uses Arabic mobile support, receives a live answer
     await expect(owner.page.getByTestId('support-queue')).toContainText(
       'لا يوجد موظف دعم متاح حاليًا',
     );
-    await admin.page.getByTestId(`admin-support-ticket-${ticket.id}`).click();
+    await selectTicket(admin.page, ticket, 'admin');
     await adminAction(admin.page, ticket.id, 'claim', 'استلام التذكرة');
     await expect.poll(() => owner.transport.subscriptions).toBeGreaterThan(0);
     await expect.poll(() => admin.transport.subscriptions).toBeGreaterThan(0);
@@ -540,6 +578,7 @@ test('an unactivated provider uses Arabic mobile support, receives a live answer
     expect((await rated).status()).toBe(200);
     await expect(admin.page.getByTestId('support-saved-rating')).toContainText('4 من 5');
     await owner.page.goto(`/provider/support?ticket=${ticket.id}`);
+    await expectTicketDetail(owner.page, ticket);
     await expect(owner.page.getByTestId('support-saved-rating')).toContainText('4 من 5');
     await expect(
       owner.page.getByTestId(

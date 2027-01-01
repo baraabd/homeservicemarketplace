@@ -1,11 +1,10 @@
-import { useRef, useState } from 'react';
+import { lazy, useRef, useState } from 'react';
 import { nativeRuntime } from '../../../runtime/environment';
 import { Link, useNavigate } from 'react-router';
-import { Mail, Lock, ArrowLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
-import { PasswordVisibilityButton } from './PasswordVisibilityButton';
-import { TextField } from '../ds/TextField';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import type { OtpChannel } from '../../../lib/auth-channel';
 import type { OtpResendResponse } from '../../../lib/auth-api';
@@ -31,6 +30,9 @@ import {
   AUTH_EXPERIENCES,
   DEFAULT_EXPERIENCE_ID,
 } from '../../../lib/auth-experience';
+
+// Mount the default phone form immediately while the channel policy loads.
+const EmailLoginFields = lazy(() => import('./EmailLoginFields'));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // LOGIN SCREEN — server-selected identity (step 1) + OTP (step 2).
@@ -457,142 +459,121 @@ export function LoginScreen({
             )}
           </>
         ) : (
-          <div className="flex flex-col gap-4">
-            {!teamSignIn && (
-              <AuthChannelNotice
-                channel={selectedChannel}
-                available={whatsappAvailable}
-                configuration={configuration}
-                tone={experience.id}
-              />
-            )}
-            {selectedChannel === 'whatsapp' ? (
-              <PhoneIdentityField
-                experience={experience.id}
-                countryCode={countryCode}
-                onCountryChange={(value) => {
-                  setCountryCode(value);
-                  credentialsRevision.current += 1;
-                  setLoginError(undefined);
-                }}
-                localNumber={localNumber}
-                onNumberChange={(value) => {
-                  setLocalNumber(value);
-                  credentialsRevision.current += 1;
-                  setLoginError(undefined);
-                }}
-                error={loginError?.messages[lang]}
-              />
-            ) : (
-              <TextField
-                contrast="strong"
-                label={t('emailAddress')}
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(value) => {
-                  setEmail(value);
-                  setLoginError(undefined);
-                  credentialsRevision.current += 1;
-                }}
-                error={teamSignIn ? undefined : loginError?.messages[lang]}
-                leadingIcon={<Mail size={16} />}
-              />
-            )}
-            {selectedChannel === 'email' && (
-              <>
-                <TextField
-                  contrast="strong"
-                  label={t('password')}
-                  type={showPw ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  onEnter={() => {
-                    void handleLogin();
+          <AsyncBoundary
+            loading={
+              <div role="status" className="min-h-44 animate-pulse text-sm">
+                {lang === 'ar' ? 'جارٍ تحميل نموذج الدخول…' : 'Loading sign-in form…'}
+              </div>
+            }
+          >
+            <div className="flex flex-col gap-4">
+              {!teamSignIn && (
+                <AuthChannelNotice
+                  channel={selectedChannel}
+                  available={whatsappAvailable}
+                  configuration={configuration}
+                  tone={experience.id}
+                />
+              )}
+              {selectedChannel === 'whatsapp' ? (
+                <PhoneIdentityField
+                  experience={experience.id}
+                  countryCode={countryCode}
+                  onCountryChange={(value) => {
+                    setCountryCode(value);
+                    credentialsRevision.current += 1;
+                    setLoginError(undefined);
                   }}
-                  value={password}
-                  onChange={(value) => {
+                  localNumber={localNumber}
+                  onNumberChange={(value) => {
+                    setLocalNumber(value);
+                    credentialsRevision.current += 1;
+                    setLoginError(undefined);
+                  }}
+                  error={loginError?.messages[lang]}
+                />
+              ) : (
+                <EmailLoginFields
+                  accentText={experience.classes.accentText}
+                  email={email}
+                  password={password}
+                  passwordVisible={showPw}
+                  onTogglePassword={() => setShowPw((visible) => !visible)}
+                  error={teamSignIn ? undefined : loginError?.messages[lang]}
+                  onEmailChange={(value) => {
+                    setEmail(value);
+                    setLoginError(undefined);
+                    credentialsRevision.current += 1;
+                  }}
+                  onPasswordChange={(value) => {
                     setPassword(value);
                     setLoginError(undefined);
                     credentialsRevision.current += 1;
                   }}
-                  leadingIcon={<Lock size={16} />}
-                  trailingIcon={
-                    <PasswordVisibilityButton
-                      visible={showPw}
-                      onToggle={() => setShowPw((visible) => !visible)}
-                    />
-                  }
+                  onEnter={() => void handleLogin()}
+                  onForgotPassword={onForgotPassword}
                 />
+              )}
 
-                <div className="flex justify-end -mt-2">
-                  <button
-                    onClick={onForgotPassword}
-                    className={`${experience.classes.accentText} active:underline`}
-                    style={{ fontSize: '13px', fontWeight: 600 }}
+              {teamSignIn ? (
+                <div role="alert" className="text-sm text-slate-800">
+                  <p>{teamSignIn}</p>
+                  <Link
+                    to="/technical/login"
+                    className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-slate-800 px-3 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
                   >
-                    {t('forgotPassword')}
-                  </button>
+                    {teamSignInLabel}
+                  </Link>
                 </div>
-              </>
-            )}
-
-            {teamSignIn ? (
-              <div role="alert" className="text-sm text-slate-800">
-                <p>{teamSignIn}</p>
-                <Link
-                  to="/technical/login"
-                  className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-slate-800 px-3 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
+              ) : (
+                <Button
+                  contrast="strong"
+                  variant="primary"
+                  tone={experience.id}
+                  state={
+                    isLoading
+                      ? 'loading'
+                      : !configurationReady ||
+                          (selectedChannel === 'whatsapp' && !whatsappAvailable)
+                        ? 'disabled'
+                        : 'default'
+                  }
+                  fullWidth
+                  onClick={handleLogin}
                 >
-                  {teamSignInLabel}
-                </Link>
-              </div>
-            ) : (
-              <Button
-                contrast="strong"
-                variant="primary"
-                tone={experience.id}
-                state={
-                  isLoading
-                    ? 'loading'
-                    : !configurationReady || (selectedChannel === 'whatsapp' && !whatsappAvailable)
-                      ? 'disabled'
-                      : 'default'
-                }
-                fullWidth
-                onClick={handleLogin}
-              >
-                {selectedChannel === 'whatsapp'
-                  ? lang === 'ar'
-                    ? 'إرسال رمز التحقق'
-                    : 'Send verification code'
-                  : t('login')}
-              </Button>
-            )}
+                  {selectedChannel === 'whatsapp'
+                    ? lang === 'ar'
+                      ? 'إرسال رمز التحقق'
+                      : 'Send verification code'
+                    : t('login')}
+                </Button>
+              )}
 
-            {/* OAuth providers (Google/Apple) and the local "demo login" hint
+              {/* OAuth providers (Google/Apple) and the local "demo login" hint
               were removed here in the auth-ux-alignment pass — neither had
               a real backend. Reintroduce only when OAuth is actually wired. */}
 
-            {!embedded && (
-              <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
-                {t('noAccount')}{' '}
-                <button
-                  onClick={() =>
-                    onSignUp(
-                      selectedChannel === 'whatsapp' &&
-                        isValidPhoneIdentity(countryCode, localNumber)
-                        ? identity
-                        : undefined,
-                    )
-                  }
-                  className={`${experience.classes.accentText} active:underline`}
-                  style={{ fontWeight: 700 }}
-                >
-                  {t('signUp')}
-                </button>
-              </p>
-            )}
-          </div>
+              {!embedded && (
+                <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
+                  {t('noAccount')}{' '}
+                  <button
+                    onClick={() =>
+                      onSignUp(
+                        selectedChannel === 'whatsapp' &&
+                          isValidPhoneIdentity(countryCode, localNumber)
+                          ? identity
+                          : undefined,
+                      )
+                    }
+                    className={`${experience.classes.accentText} active:underline`}
+                    style={{ fontWeight: 700 }}
+                  >
+                    {t('signUp')}
+                  </button>
+                </p>
+              )}
+            </div>
+          </AsyncBoundary>
         )}
       </div>
     </div>

@@ -116,6 +116,123 @@ const rejected = (value, expected) =>
     (error) => error instanceof InvalidReport && (!expected || error.code === expected),
   );
 
+const codedPayment = () => ({
+  ...payment(),
+  publicCode: 'T268K4M2P',
+  providerCode: 'P257N2D5Q',
+  paymentIntentCode: 'T268K4M2P',
+  paymentConfirmationCode: 'Z269Q5H7D',
+  ledgerTransactionCode: 'X269Q5H7D',
+});
+
+test('accepts the exact R33 payment page and detail projections without returning identifiers', () => {
+  const confirmed = codedPayment();
+  const pending = {
+    ...confirmed,
+    id: 'pending-synthetic',
+    paymentIntentId: 'pending-synthetic',
+    publicCode: 'T264M9K2X',
+    paymentIntentCode: 'T264M9K2X',
+    status: 'PENDING',
+    amountMeaning: 'INTENT_TOTAL',
+    paymentConfirmationId: null,
+    ledgerTransactionId: null,
+    confirmationState: 'UNCONFIRMED',
+    dispatchStatus: 'PENDING',
+  };
+  delete pending.paymentConfirmationCode;
+  delete pending.ledgerTransactionCode;
+  const result = verifyReport({ ...page(), items: [confirmed, pending] });
+  assert.equal(result.rows, 2);
+  assert.ok(!JSON.stringify(result).includes(confirmed.publicCode));
+  assert.deepEqual(verifyReport({ ...detail(), record: confirmed }), verifyReport(detail()));
+});
+
+test('coded subscription captures distinguish unavailable periods from confirmed ledger links', () => {
+  const paid = {
+    ...codedPayment(),
+    id: 'subscription-synthetic',
+    publicCode: 'H264M9K2X',
+    kind: 'SUBSCRIPTION',
+    amountMeaning: 'CONFIRMED_SUBSCRIPTION_PERIOD',
+    period: { startsAt: timestamp, endsAt: '2026-11-23T04:00:00.000Z' },
+  };
+  assert.equal(verifyReport({ ...detail(), record: paid }).confirmationState, 'CONFIRMED');
+  const unpaid = {
+    ...paid,
+    amount: null,
+    amountMeaning: 'UNAVAILABLE',
+    period: null,
+    paymentIntentId: null,
+    paymentConfirmationId: null,
+    ledgerTransactionId: null,
+    confirmationState: 'UNCONFIRMED',
+  };
+  delete unpaid.paymentIntentCode;
+  delete unpaid.paymentConfirmationCode;
+  delete unpaid.ledgerTransactionCode;
+  assert.equal(verifyReport({ ...detail(), record: unpaid }).confirmationState, 'UNCONFIRMED');
+  unpaid.paymentIntentCode = paid.paymentIntentCode;
+  rejected({ ...detail(), record: unpaid }, 'UNEXPECTED_FIELDS');
+});
+
+for (const [kind, publicCode, amountMeaning] of [
+  ['ATTEMPT', 'M268K4M2P', 'ATTEMPT_TOTAL'],
+  ['REFUND_REQUEST', 'Q268K4M2P', 'REFUND_REQUESTED'],
+  ['REFUND', 'F268K4M2P', 'CONFIRMED_REFUND'],
+]) {
+  test('validates display references for ' + kind, () => {
+    const record = { ...codedPayment(), id: kind, kind, publicCode, amountMeaning };
+    if (kind !== 'REFUND') {
+      record.confirmationState = 'NOT_APPLICABLE';
+      record.ledgerTransactionId = null;
+      delete record.ledgerTransactionCode;
+    }
+    if (kind === 'ATTEMPT') {
+      record.paymentConfirmationId = null;
+      delete record.paymentConfirmationCode;
+    }
+    assert.equal(verifyReport({ ...detail(), record }).kind, kind);
+    record.publicCode = 'T268K4M2P';
+    rejected({ ...detail(), record }, 'INVALID_PUBLIC_CODE');
+  });
+}
+
+for (const [field, value, reason] of [
+  ['publicCode', 'T26-8K4M2P', 'INVALID_PUBLIC_CODE'],
+  ['publicCode', 'T268K4M2P ', 'INVALID_PUBLIC_CODE'],
+  ['publicCode', 'T268K4M2O', 'INVALID_PUBLIC_CODE'],
+  ['publicCode', 'T278K4M2P', 'WRONG_PUBLIC_CODE_YEAR'],
+  ['providerCode', 'T268K4M2P', 'INVALID_PUBLIC_CODE'],
+  ['paymentIntentCode', 'T268K4M2T', 'WRONG_PAYMENT_TARGET'],
+  ['paymentConfirmationCode', 'Z269q5h7d', 'INVALID_PUBLIC_CODE'],
+  ['ledgerTransactionCode', null, 'INVALID_PUBLIC_CODE'],
+  ['privateNote', 'secret', 'UNEXPECTED_FIELDS'],
+  ['caseCode', 'J268K4M2P', 'UNEXPECTED_FIELDS'],
+]) {
+  test('coded record rejects ' + field + ' with ' + reason + ' (' + String(value) + ')', () => {
+    rejected({ ...detail(), record: { ...codedPayment(), [field]: value } }, reason);
+  });
+}
+test('rejects partial display links and continues to require the original payment proof', () => {
+  const incomplete = codedPayment();
+  delete incomplete.paymentConfirmationCode;
+  rejected({ ...detail(), record: incomplete }, 'UNEXPECTED_FIELDS');
+  const invalid = { ...codedPayment(), ledgerTransactionId: null };
+  delete invalid.ledgerTransactionCode;
+  rejected({ ...detail(), record: invalid }, 'UNPROVEN_CONFIRMATION');
+});
+test('reconciliation permits only a compact case code and keeps the remaining projection closed', () => {
+  const item = { ...exception(), caseCode: 'J278K4M2P' };
+  const input = { ...reconciliation(), items: [item] };
+  assert.equal(verifyReport(input).rows, 1);
+  item.caseCode = 'T278K4M2P';
+  rejected(input, 'INVALID_PUBLIC_CODE');
+  item.caseCode = 'J278K4M2P';
+  item.providerCode = 'P278K4M2P';
+  rejected(input, 'UNEXPECTED_FIELDS');
+});
+
 test('preserves maximum bigint precision and segregated per-currency totals without summing currencies', () => {
   const input = summary();
   const before = structuredClone(input);

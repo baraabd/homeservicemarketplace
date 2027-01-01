@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
     onboarding: 0,
     verification: 0,
     auth: 0,
+    forgot: 0,
     reset: 0,
     disputes: 0,
   },
@@ -49,8 +50,11 @@ vi.mock('./pages/AuthPages', () => {
   return {
     LoginPage: AuthPage,
     SignUpPage: AuthPage,
-    ForgotPasswordPage: AuthPage,
   };
+});
+vi.mock('./pages/ForgotPasswordPage', () => {
+  state.imports.forgot++;
+  return { default: () => <h1>Forgot password</h1> };
 });
 vi.mock('./pages/ResetPasswordPage', () => {
   state.imports.reset++;
@@ -183,6 +187,7 @@ describe('actual route table with deferred pages', () => {
       onboarding: 0,
       verification: 0,
       auth: 0,
+      forgot: 0,
       reset: 0,
       disputes: 0,
     });
@@ -239,6 +244,13 @@ describe('actual route table with deferred pages', () => {
     expect(state.imports.denial).toBe(1);
     expect(state.imports.provider).toBe(0);
     expect(state.imports.onboarding).toBe(0);
+  });
+
+  it('only loads password recovery when visiting its own route', async () => {
+    expect(state.imports.forgot).toBe(0);
+    renderRoute('/forgot-password');
+    expect(await screen.findByRole('heading', { name: 'Forgot password' })).toBeVisible();
+    expect(state.imports.forgot).toBe(1);
   });
 
   it('only loads the reset form on its own route, including a direct visit', async () => {

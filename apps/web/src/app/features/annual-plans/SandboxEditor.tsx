@@ -95,7 +95,8 @@ export function SandboxEditor({ view, plans, busy, updating, submit }: Props) {
           <div>
             <dt>{ar ? 'المهني' : 'Provider'}</dt>
             <dd>
-              <bdi>{view.provider.displayName}</bdi> · <bdi>{view.provider.id}</bdi>
+              <bdi>{view.provider.displayName}</bdi> ·{' '}
+              <bdi>{view.provider.publicCode ?? view.provider.id}</bdi>
             </dd>
           </div>
           <div>

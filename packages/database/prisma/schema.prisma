@@ -28,11 +28,18 @@ model UserMailPreference {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+/// Timestamp-free collision claims. The database allocator inserts these atomically
+/// in the same transaction as the entity. No personal data or relational IDs.
+model PublicCodeClaim {
+  code String @id @db.VarChar(9)
+}
+
 model User {
   adminReviewNotes AdminReviewNote[]
   adminReviewPins AdminReviewPin[]
   programInvitation                 ProgramReferral?
   publicProfileConsents             PublicProfileConsent[]
+  publicCode                        String @unique @default(dbgenerated()) @db.VarChar(9)
   id                                String                         @id @default(cuid())
   email                             String?                        @unique
   phoneNumber                       String?                        @unique
@@ -343,6 +350,7 @@ model Address {
 
 model Bid {
   isPriorityRanked    Boolean         @default(false)
+  publicCode          String @unique @default(dbgenerated()) @db.VarChar(9)
   id                  String          @id @default(cuid())
   requestId           String
   providerId          String
@@ -390,6 +398,7 @@ model BookingEvent {
 
 model Booking {
   execution          JobExecution?
+  publicCode         String @unique @default(dbgenerated()) @db.VarChar(9)
   id                 String              @id @default(cuid())
   requestId          String
   bidId              String              @unique
@@ -481,6 +490,7 @@ enum BookingReviewState {
 /// R13 — durable help & support. Static FAQs are not stored here; only an
 /// authenticated support request becomes a ticket.
 model SupportTicket {
+  publicCode       String @unique @default(dbgenerated()) @db.VarChar(9)
   id               String                   @id @default(cuid())
   ticketNumber     Int                      @unique @default(autoincrement())
   revision         Int                      @default(0)
@@ -591,6 +601,7 @@ model ConversationParticipant {
 }
 
 model Conversation {
+  publicCode   String @unique @default(dbgenerated()) @db.VarChar(9)
   id           String                    @id @default(cuid())
   requestId    String?
   bookingId    String?
@@ -692,6 +703,7 @@ model ProviderProfile {
   storeMemberships         StoreMembership[]
   directoryHandle          String                           @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   directRequests           ServiceRequest[]                 @relation("DirectRequests")
+  publicCode               String @unique @default(dbgenerated()) @db.VarChar(9)
   id                       String                           @id @default(cuid())
   userId                   String?                          @unique
   displayName              String
@@ -1038,6 +1050,7 @@ model ServiceRequestEvent {
 model ServiceRequest {
   targetProviderId  String?
   targetProvider    ProviderProfile?              @relation("DirectRequests", fields: [targetProviderId], references: [id], onDelete: Restrict)
+  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
   id                String                        @id @default(cuid())
   seekerUserId      String
   categoryId        String?
@@ -1111,6 +1124,7 @@ model ServiceRequest {
 model Dispute {
   adminReviewNotes AdminReviewNote[]
   adminReviewPins AdminReviewPin[]
+  publicCode   String @unique @default(dbgenerated()) @db.VarChar(9)
   id           String            @id @default(cuid())
   bookingId    String
   openedById   String
@@ -1221,6 +1235,7 @@ enum RequestIntakeStatus {
 
 /// Saved intake answers are mutable only through owner/revision checked commands.
 model RequestIntakeDraft {
+  publicCode       String @unique @default(dbgenerated()) @db.VarChar(9)
   id               String                        @id @default(cuid())
   userId           String
   categoryId       String
@@ -1885,6 +1900,7 @@ enum ProviderWorkAccessStatus {
 /// Append-only: a resubmission writes a NEW row. Nothing here is ever updated
 /// except the decision fields, which are written once.
 model ProviderOnboardingSubmission {
+  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
   id                String   @id @default(cuid())
   providerProfileId String
   /// The completeness policy in force when this was submitted, so a later
@@ -2413,6 +2429,7 @@ enum TechnicalIncidentPriority {
 
 /// A fingerprint groups failures without copying private application payloads.
 model TechnicalIncident {
+  publicCode      String @unique @default(dbgenerated()) @db.VarChar(9)
   id              String                        @id @default(cuid())
   number          Int                           @unique @default(autoincrement())
   fingerprint     String                        @unique @db.VarChar(64)
@@ -3389,6 +3406,7 @@ model LedgerAccount {
 /// database transaction) and never changed afterwards. A correction is a
 /// separate REVERSAL transaction that references the original.
 model LedgerTransaction {
+  publicCode            String @unique @default(dbgenerated()) @db.VarChar(9)
   id                    String                  @id @default(cuid())
   kind                  LedgerTransactionKind
   status                LedgerTransactionStatus @default(DRAFT)
@@ -3543,6 +3561,7 @@ model SubscriptionPlanVersion {
 /// One provider purchase of one plan version, priced by the server.
 model MoneyPaymentIntent {
   shamCashSubmission ShamCashPaymentSubmission?
+  publicCode         String @unique @default(dbgenerated()) @db.VarChar(9)
   id                 String                     @id @default(cuid())
   providerProfileId  String
   planVersionId      String
@@ -3578,6 +3597,7 @@ model MoneyPaymentIntent {
 }
 
 model MoneyPaymentAttempt {
+  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
   id                String                    @id @default(cuid())
   paymentIntentId   String
   attemptNo         Int
@@ -3596,6 +3616,7 @@ model MoneyPaymentAttempt {
 /// The authoritative confirmation (ADR 0014 decision 6): one per intent, one
 /// ledger posting, never updated or deleted.
 model MoneyPaymentConfirmation {
+  publicCode             String @unique @default(dbgenerated()) @db.VarChar(9)
   id                     String                  @id @default(cuid())
   paymentIntentId        String                  @unique
   source                 MoneyConfirmationSource
@@ -3627,6 +3648,7 @@ model MoneyPaymentConfirmation {
 }
 
 model ProviderSubscription {
+  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
   id                String                  @id @default(cuid())
   providerProfileId String
   planVersionId     String
@@ -3661,6 +3683,7 @@ model SubscriptionPeriod {
 /// A refund of a subscription payment (not a booking refund). Open and
 /// succeeded refunds never exceed the confirmed amount.
 model MoneyRefund {
+  publicCode                      String @unique @default(dbgenerated()) @db.VarChar(9)
   id                              String            @id @default(cuid())
   paymentConfirmationId           String
   amountMinor                     BigInt
@@ -3855,6 +3878,7 @@ model MoneyExternalEvent {
 /// A provider request is not a reservation or completed refund. Only the
 /// configured R32 policy may authorize its link to an R19 MoneyRefund.
 model MoneyRefundRequest {
+  publicCode            String @unique @default(dbgenerated()) @db.VarChar(9)
   id                    String                   @id @default(cuid())
   commandId             String                   @unique
   providerProfileId     String
@@ -4123,6 +4147,7 @@ model MoneyManualReviewDecision {
 
 model MoneyManualSettlement {
   shamCashSubmissions ShamCashPaymentSubmission[]
+  publicCode          String @unique @default(dbgenerated()) @db.VarChar(9)
   id                  String                      @id @default(cuid())
   adapterId           String
   mode                MoneyAdapterMode
@@ -4318,6 +4343,8 @@ model MoneyReconciliationObservation {
 }
 
 model MoneyReconciliationCase {
+  publicCode             String @unique @default(dbgenerated()) @db.VarChar(9)
+  createdAt              DateTime @default(now())
   exceptionId            String                        @id
   windowId               String
   severity               MoneyReconciliationSeverity
@@ -4454,6 +4481,7 @@ model JobExecution {
 /// Annual proof snapshots (including legacy ShamCash). Ledger, reviewer identity, inspection,
 /// settlement and annual periods use the existing financial authority tables.
 model ShamCashPaymentSubmission {
+  publicCode         String @unique @default(dbgenerated()) @db.VarChar(9)
   id                 String   @id
   providerProfileId  String
   transactionRef     String
@@ -4608,6 +4636,7 @@ model TrackingEvent {
 }
 
 model RegistrationLead {
+  publicCode        String @unique @default(dbgenerated()) @map("public_code") @db.VarChar(9)
   id                String          @id @default(uuid())
   sessionId         String          @map("session_id")
   session           TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
@@ -4780,6 +4809,8 @@ model ProgramSettings {
 }
 
 model ProgramCode {
+  publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
+  createdAt         DateTime @default(now())
   providerProfileId String          @id
   code              String          @unique
   providerProfile   ProviderProfile @relation(fields: [providerProfileId], references: [id], onDelete: Cascade)

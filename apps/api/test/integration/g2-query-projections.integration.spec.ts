@@ -43,6 +43,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
 
   const providerSelect = {
     id: true,
+    publicCode: true,
     requestId: true,
     bidId: true,
     status: true,
@@ -1023,11 +1024,28 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         );
       }
 
+      // LIKE INCLUDING ALL preserves the unique code index but omits insert
+      // triggers. Reserve fresh codes for clones with the production allocator
+      // and session-local claims so amplified fixtures never pollute live data.
+      await isolated.$executeRaw(db.Prisma.sql`SET search_path TO pg_temp, ${sourceSchema}`);
+      await isolated.$executeRaw(db.Prisma.sql`
+        CREATE TEMPORARY TABLE "PublicCodeClaim" (LIKE ${sourceSchema}."PublicCodeClaim" INCLUDING ALL)
+      `);
+      await isolated.$executeRaw(db.Prisma.sql`
+        INSERT INTO "PublicCodeClaim" (code)
+        SELECT "publicCode" FROM "ServiceRequest"
+        UNION ALL SELECT "publicCode" FROM "Bid"
+        UNION ALL SELECT "publicCode" FROM "Booking"
+      `);
+      const cloneCode = db.Prisma
+        .sql`reserve_public_code(left(source."publicCode", 1), source."createdAt")`;
+
       // Both page sources and request hydration need realistic statistics.
       // Growing requests alone leaves the old flat join trivially selective.
       await isolated.$executeRaw(db.Prisma.sql`
         INSERT INTO "ServiceRequest"
         SELECT (jsonb_populate_record(NULL::"ServiceRequest", to_jsonb(source) || jsonb_build_object(
+          'publicCode', ${cloneCode},
           'id', source."id" || '-plan-' || generation.n, 'idempotencyKey', NULL
         ))).*
         FROM ${sourceSchema}."ServiceRequest" source CROSS JOIN generate_series(1, 600) generation(n)
@@ -1042,6 +1060,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         await isolated.$executeRaw(db.Prisma.sql`
           INSERT INTO ${name}
           SELECT (jsonb_populate_record(NULL::${name}, to_jsonb(source) || jsonb_build_object(
+            'publicCode', ${cloneCode},
             'id', source."id" || '-plan-' || generation.n,
             'requestId', source."requestId" || '-plan-' || generation.n,
             'providerId', ${rotatedProvider}
@@ -1053,6 +1072,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
       await isolated.$executeRaw(db.Prisma.sql`
         INSERT INTO "Bid"
         SELECT (jsonb_populate_record(NULL::"Bid", to_jsonb(source) || jsonb_build_object(
+          'publicCode', ${cloneCode},
           'id', source."id" || '-padding-' || generation.n, 'status', 'WITHDRAWN', 'deletedAt', source."createdAt"
         ))).*
         FROM ${sourceSchema}."Bid" source CROSS JOIN generate_series(1, 1600) generation(n)

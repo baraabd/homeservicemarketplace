@@ -107,7 +107,7 @@ function PurchaseDetails({ proof }: { proof: Proof }) {
           <div>
             <dt>{ar ? 'رقم الطلب' : 'Request ID'}</dt>
             <dd>
-              <bdi dir="ltr">{proof.id}</bdi>
+              <bdi dir="ltr">{proof.paymentCode ?? proof.publicCode ?? proof.id}</bdi>
             </dd>
           </div>
           <div>

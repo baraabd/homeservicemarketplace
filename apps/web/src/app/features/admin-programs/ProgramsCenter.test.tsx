@@ -132,7 +132,7 @@ describe('Professional program administration', () => {
     open();
     fireEvent.click(await screen.findByText('Appoint ambassador'));
     const dialog = within(await screen.findByRole('dialog'));
-    fireEvent.change(dialog.getByLabelText('Search by email or name'), {
+    fireEvent.change(dialog.getByLabelText('Search by email or name, or enter a reference code'), {
       target: { value: 'Omar' },
     });
     fireEvent.click(dialog.getByText('Search'));

@@ -495,7 +495,7 @@ export function HelpSupportPage({
                     data-testid={`support-ticket-${ticket.id}`}
                   >
                     <span className="block font-semibold">
-                      <bdi>#{ticket.ticketNumber}</bdi> · {ticket.subject}
+                      <bdi>#{ticket.publicCode ?? ticket.ticketNumber}</bdi> · {ticket.subject}
                     </span>
                     <span className="text-xs text-slate-500">
                       {supportStatusLabel(ticket.status, ar)}

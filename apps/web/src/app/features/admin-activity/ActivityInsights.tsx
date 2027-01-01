@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   BadgeCheck,
   ClipboardList,
   FilePenLine,
   FileClock,
+  HandCoins,
+  Info,
+  RotateCcw,
   Scale,
   UsersRound,
   type LucideIcon,
@@ -13,24 +16,51 @@ import type {
   ActivityQuery,
   ActivitySection,
 } from '@homeservicemarketplace/contracts';
-import { DirectoryError } from '../admin-directory/components/DirectoryPrimitives';
-import { ReviewBanner } from '../admin-provider-review/components/ReviewPrimitives';
-import { Pending } from './detail/DetailPrimitives';
+import { Failed, Pending } from './detail/DetailPrimitives';
 import { useDetail } from './detail/detail-data';
 import { filterError, withoutEmptyFilters } from './activity-filters';
 import { useActivitySummary, type SummaryFilters } from './activity-api';
 import { PeriodAndPlace } from './ActivityFilters';
 
 export type DrillDown = (section: ActivitySection, filters: ActivityQuery) => void;
-type Metric = {
-  title: string;
-  icon: LucideIcon;
-  tone: string;
-  total: number;
-  section: ActivitySection;
-  filters?: ActivityQuery;
-};
-
+type Metric = [ActivitySection, ActivityQuery, string, LucideIcon, string, number, number[]?];
+function Spark({ series }: { series: number[] }) {
+  const gradient = useId();
+  const max = Math.max(...series, 1);
+  const ys = series.map((n) => 30 - (25 * n) / max);
+  const width = 100 / (ys.length - 1);
+  const path = ys.reduce(
+    (line, y, i) =>
+      i
+        ? line +
+          ' C' +
+          width * (i - 0.5) +
+          ' ' +
+          ys[i - 1] +
+          ',' +
+          width * (i - 0.5) +
+          ' ' +
+          y +
+          ',' +
+          width * i +
+          ' ' +
+          y
+        : 'M0 ' + y,
+    '',
+  );
+  return (
+    <svg className="spark" viewBox="0 0 101 36" aria-hidden>
+      <defs>
+        <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".24" />
+          <stop offset="1" stopColor="currentColor" stopOpacity=".015" />
+        </linearGradient>
+      </defs>
+      <path d={path + ' L100 36H0Z'} fill={'url(#' + gradient + ')'} />
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
 export function Metrics({
   data,
   drillDown,
@@ -40,127 +70,93 @@ export function Metrics({
   drillDown: DrillDown;
   range?: SummaryFilters;
 }) {
-  const { lang, ar } = useDetail();
-  const users: Metric = {
-    title: ar ? 'إجمالي المستخدمين' : 'Total users',
-    icon: UsersRound,
-    tone: 'blue',
-    total: data.users,
-    section: 'users',
-  };
-  const requests: Metric = {
-    title: ar ? 'الطلبات المنشورة' : 'Published requests',
-    icon: ClipboardList,
-    tone: 'violet',
-    total: data.requests,
-    section: 'requests',
-  };
-  const accepted: Metric = {
-    title: ar ? 'طلبات بعرض مقبول' : 'Requests with accepted bids',
-    icon: BadgeCheck,
-    tone: 'green',
-    total: data.accepted,
-    section: 'requests',
-    filters: { activity: 'accepted' },
-  };
-  const drafts: Metric = {
-    title: ar ? 'طلبات غير منشورة' : 'Unpublished requests',
-    icon: FilePenLine,
-    tone: 'amber',
-    total: data.drafts,
-    section: 'drafts',
-  };
-  const missing: Metric = {
-    title: ar ? 'طلبات بلا عروض' : 'Without bids',
-    icon: FileClock,
-    tone: 'amber',
-    total: data.withoutBids,
-    section: 'requests',
-    filters: { activity: 'none' },
-  };
-  const cases: Metric | null =
-    data.openCases == null
-      ? null
-      : {
-          title: ar ? 'النزاعات المفتوحة' : 'Open disputes',
-          icon: Scale,
-          tone: 'coral',
-          total: data.openCases,
-          section: 'cases',
-          filters: { activity: 'open' },
-        };
-  const metrics = range
-    ? [requests, missing, accepted, drafts]
-    : [users, requests, accepted, cases ?? drafts];
+  const { ar } = useDetail();
+  const published = { group: 'published' as const, ...range };
+  const cards: Metric[] = range
+    ? [
+        ['requests', published, ar ? 'منشورة' : 'Published', ClipboardList, 'blue', data.requests],
+        [
+          'requests',
+          { ...published, activity: 'none' },
+          ar ? 'دون عروض' : 'No bids',
+          FileClock,
+          'amber',
+          data.withoutBids,
+        ],
+        [
+          'requests',
+          { ...published, activity: 'accepted' },
+          ar ? 'بعرض مقبول' : 'Accepted bid',
+          BadgeCheck,
+          'green',
+          data.accepted,
+        ],
+        [
+          'requests',
+          { ...range, group: 'draft' },
+          ar ? 'غير منشورة' : 'Unpublished',
+          FilePenLine,
+          'violet',
+          data.drafts,
+        ],
+      ]
+    : [
+        [
+          'users',
+          {},
+          ar ? 'إجمالي المستخدمين' : 'Total users',
+          UsersRound,
+          'blue',
+          data.users,
+          data.trends?.users,
+        ],
+        [
+          'requests',
+          published,
+          ar ? 'الطلبات المنشورة' : 'Published requests',
+          ClipboardList,
+          'violet',
+          data.requests,
+          data.trends?.requests,
+        ],
+        [
+          'bids',
+          { activity: 'accepted' },
+          ar ? 'العروض المقبولة' : 'Accepted bids',
+          HandCoins,
+          'green',
+          data.accepted,
+          data.trends?.accepted,
+        ],
+      ];
+  if (!range && data.canReadCases && data.openCases !== null)
+    cards.push([
+      'cases',
+      { activity: 'open' },
+      ar ? 'النزاعات المفتوحة' : 'Open disputes',
+      Scale,
+      'coral',
+      data.openCases,
+      data.trends?.cases ?? undefined,
+    ]);
   return (
-    <div className="activity-metrics">
-      {metrics.map(({ title, icon: Icon, tone, total, section, filters }) => (
+    <div className="stats">
+      {cards.map(([area, filters, title, Icon, tone, count, trend]) => (
         <button
-          key={title}
           type="button"
-          className={'activity-metric metric-' + tone}
-          onClick={() => drillDown(section, { ...range, ...filters })}
+          className={'stat panel ' + (range ? '' : tone)}
+          key={title}
+          onClick={() => drillDown(area, filters)}
         >
-          <span>
-            <Icon size={22} aria-hidden />
+          <span className={'stamp ' + tone}>
+            <Icon size={22} />
           </span>
-          <div>{title}</div>
-          <strong>{total.toLocaleString(lang)}</strong>
+          <span className="statname">{title}</span>
+          <strong>{count}</strong>
+          {trend && trend.length > 1 && <Spark series={trend} />}
         </button>
       ))}
     </div>
-  );
-}
-
-function Breakdown({
-  data,
-  by,
-  range,
-  drillDown,
-}: {
-  data: ActivitySummary;
-  by: 'city' | 'service';
-  range: SummaryFilters;
-  drillDown: DrillDown;
-}) {
-  const { lang, ar } = useDetail();
-  const rows = by === 'city' ? data.cities : data.services;
-  return (
-    <section className="ar-card ar-stack">
-      <h3 className="ar-heading">
-        {by === 'city'
-          ? ar
-            ? 'الطلبات المنشورة حسب المدينة'
-            : 'Published requests by city'
-          : ar
-            ? 'الطلبات المنشورة حسب الخدمة'
-            : 'Published requests by service'}
-      </h3>
-      {rows.length === 0 ? (
-        <p className="ar-muted">{ar ? 'لا توجد بيانات مطابقة.' : 'No matching data.'}</p>
-      ) : (
-        <ul className="activity-bars">
-          {rows.map((row) => (
-            <li key={row.label}>
-              <button
-                type="button"
-                onClick={() => drillDown('requests', { ...range, [by]: row.label })}
-              >
-                <bdi>{row.label}</bdi>
-                <span aria-hidden>
-                  <i
-                    style={{
-                      width: Math.min(100, (row.count * 100) / Math.max(data.requests, 1)) + '%',
-                    }}
-                  />
-                </span>
-                <strong>{row.count.toLocaleString(lang)}</strong>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
   );
 }
 
@@ -173,75 +169,131 @@ export function ActivityInsights({
   apply: (value: SummaryFilters) => void;
   drillDown: DrillDown;
 }) {
-  const { ar, lang, summary } = useDetail();
-  const [values, setValues] = useState(filters);
-  const error = filterError(values, lang);
+  const { lang, ar, summary } = useDetail();
+  const [draft, setDraft] = useState(filters);
   const source = useActivitySummary(filters);
-  const data = source.data;
+  const error = filterError(draft, lang);
+  const reset = () => {
+    setDraft({});
+    apply({});
+    if (!Object.keys(filters).length) void source.refetch();
+  };
+  const resetLabel = ar ? 'إعادة ضبط' : 'Reset';
+  function chart(data: ActivitySummary, key: 'city' | 'service') {
+    const city = key === 'city';
+    const rows = city ? data.cities : data.services;
+    return (
+      <section className="panel">
+        <div className="paneltop">
+          <h2>
+            {city
+              ? ar
+                ? 'الطلبات المنشورة حسب المدينة'
+                : 'Published by city'
+              : ar
+                ? 'الطلبات المنشورة حسب الخدمة'
+                : 'Published by service'}
+          </h2>
+        </div>
+        <div className="bars">
+          {rows.length ? (
+            rows.map(({ label, count }) => (
+              <button
+                key={label}
+                type="button"
+                className={'bar ' + (city ? 'blue' : 'violet')}
+                onClick={() =>
+                  drillDown('requests', { ...filters, group: 'published', [key]: label })
+                }
+              >
+                <span>{label}</span>
+                <span className="track">
+                  <i style={{ width: (100 * count) / Math.max(data.requests, 1) + '%' }} />
+                </span>
+                <b>{count}</b>
+              </button>
+            ))
+          ) : (
+            <div className="empty">
+              <b>{ar ? 'لا توجد طلبات منشورة ضمن النطاق' : 'No published requests in range'}</b>
+              <button type="button" className="btn" onClick={reset}>
+                {resetLabel}
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
   return (
     <>
-      <form
-        className="ar-card ar-stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!error) apply(withoutEmptyFilters(values));
-        }}
-      >
-        <div className="activity-advanced">
-          <PeriodAndPlace
-            lang={lang}
-            summary={summary}
-            value={values}
-            patch={(patch) => setValues({ ...values, ...patch })}
-          />
-        </div>
-        {error && (
-          <ReviewBanner tone="danger" role="alert">
-            {error}
-          </ReviewBanner>
-        )}
-        <div className="activity-form-actions">
-          <p className="ar-muted">
+      <div className="titlebar">
+        <div>
+          <h1>{ar ? 'تحليل النشاط' : 'Analytics'}</h1>
+          <p>
             {ar
-              ? 'الفترة حسب تاريخ إنشاء السجل بتوقيت دمشق. اختر أي رقم لعرض الطلبات التي يتكوّن منها.'
-              : 'Creation dates use Damascus time. Select a count to view the underlying records.'}
+              ? 'اضغط على أي رقم أو شريط لفتح الطلبات التي تكوّنه.'
+              : 'Select a count or bar to open matching requests.'}
           </p>
-          <button
-            className="ar-button"
-            type="button"
-            onClick={() => {
-              setValues({});
-              apply({});
-            }}
-          >
-            {ar ? 'مسح الفلاتر' : 'Clear filters'}
-          </button>
-          <button type="submit" className="ar-button ar-button-primary">
+        </div>
+      </div>
+      <section className="panel">
+        <form
+          className="analysisFilters"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!error) apply(withoutEmptyFilters(draft));
+          }}
+        >
+          <PeriodAndPlace
+            summary={summary}
+            lang={lang}
+            value={draft}
+            patch={(patch) => setDraft({ ...draft, ...patch })}
+          />
+          <button className="btn primary" type="submit" disabled={!!error || source.isFetching}>
             {ar ? 'تطبيق' : 'Apply'}
           </button>
-        </div>
-      </form>
+          <button
+            className="btn only"
+            type="button"
+            aria-label={resetLabel}
+            onClick={reset}
+            disabled={source.isFetching}
+          >
+            <RotateCcw size={18} />
+          </button>
+        </form>
+        {error && (
+          <p role="alert" className="banner">
+            {error}
+          </p>
+        )}
+      </section>
       {source.isError ? (
-        <DirectoryError isAr={ar} error={source.error} onRetry={() => void source.refetch()} />
-      ) : !data ? (
+        <Failed retry={source.refetch} />
+      ) : !source.isSuccess ? (
         <Pending />
       ) : (
         <>
-          <Metrics data={data} range={filters} drillDown={drillDown} />
-          <div className="activity-breakdown">
-            <Breakdown data={data} by="city" range={filters} drillDown={drillDown} />
-            <Breakdown data={data} by="service" range={filters} drillDown={drillDown} />
+          <Metrics data={source.data} range={filters} drillDown={drillDown} />
+          <div className="split">
+            {chart(source.data, 'city')}
+            {chart(source.data, 'service')}
           </div>
-          {data.requests > 0 && (
-            <ReviewBanner tone="neutral">
-              {ar
-                ? 'نسبة الطلبات المنشورة التي قُبل فيها عرض'
-                : 'Published requests with an accepted bid'}{' '}
-              ·{' '}
-              {new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 }).format(
-                data.accepted / data.requests,
-              )}
-            </ReviewBanner>
+          {source.data.requests > 0 && (
+            <div className="banner">
+              <Info size={19} />
+              <span>
+                {ar ? 'نسبة الطلبات ذات العرض المقبول ' : 'Requests with an accepted bid '}
+                {Math.round((100 * source.data.accepted) / source.data.requests)}%
+                {ar ? ' من ' : ' of '}
+                {source.data.requests}
+                {ar
+                  ? ' طلبًا منشورًا ضمن النطاق. يشمل الإجمالي الطلبات الملغاة.'
+                  : ' published requests, including cancellations.'}
+              </span>
+            </div>
           )}
         </>
       )}

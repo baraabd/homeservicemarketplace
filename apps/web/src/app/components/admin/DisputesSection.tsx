@@ -216,7 +216,7 @@ export function DisputeSection({ lang }: { lang: string }) {
                       className="text-slate-900 dark:text-white"
                       style={{ fontSize: '13px', fontWeight: 600 }}
                     >
-                      {d.bookingId}
+                      {d.bookingCode ?? d.bookingId}
                     </p>
                     <p className="text-slate-400" style={{ fontSize: '11px' }}>
                       {d.reason}
@@ -460,7 +460,7 @@ function DisputeDetailDrawer({
                 className="text-slate-900 dark:text-white"
                 style={{ fontSize: '15px', fontWeight: 700 }}
               >
-                #{dispute.id}
+                #{dispute.publicCode ?? dispute.id}
               </p>
               <p className="text-slate-500" style={{ fontSize: '13px' }}>
                 {dispute.reason}

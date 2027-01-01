@@ -41,6 +41,7 @@ afterEach(() => jest.restoreAllMocks());
 function makeUser(overrides: Partial<User> = {}): User {
   return {
     id: 'u-1',
+    publicCode: 'U268K4M2P',
     email: 'ada@example.com',
     phoneNumber: null,
     phoneVerifiedAt: null,

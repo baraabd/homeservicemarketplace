@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Injectable } from '@nestjs/common';
 import {
   FINANCIAL_RECONCILIATION_ACTIONS,
@@ -240,12 +241,13 @@ export class ReconciliationExceptionService {
     });
   }
   async detail(userId: string, id: string): Promise<FinancialReconciliationCaseV2> {
-    if (!reconciliationId.safeParse(id).success)
+    const reference = entityReference(id);
+    if (!reconciliationId.safeParse(reference.publicCode ?? id).success)
       throw reconciliationError('RECONCILIATION_INPUT_INVALID', 400);
     return this.transactions.run(async (tx) => {
       const rights = await this.authorize(tx, userId, 'money:review:read');
       const row = await tx.moneyReconciliationCase.findUnique({
-        where: { exceptionId: id },
+        where: reference.publicCode ? { publicCode: reference.publicCode } : { exceptionId: id },
         include: {
           exception: true,
           window: true,
@@ -273,6 +275,7 @@ export class ReconciliationExceptionService {
       const result: FinancialReconciliationCaseV2 = {
         contractVersion: RECONCILIATION_VERSION,
         exceptionId: row.exceptionId,
+        publicCode: row.publicCode,
         kind: row.exception.kind,
         subjectType: row.exception.subjectType as FinancialReconciliationCaseV2['subjectType'],
         subjectId: row.exception.subjectId,

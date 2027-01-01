@@ -28,6 +28,7 @@ export function formatAmount(
   currency: string,
   amountScale: number | null | undefined,
   lang: MoneyLang,
+  display: 'standard' | 'review' = 'standard',
 ): string {
   const locale = MONEY_LOCALE[lang];
   // A missing scale (an older API payload) is treated exactly like null:
@@ -37,14 +38,19 @@ export function formatAmount(
     return `${raw} ${currency} · ${LEGACY_LABEL[lang]}`;
   }
   const decimal = minorToDecimal(amount, amountScale);
-  const format = new Intl.NumberFormat(locale, {
-    style: 'currency',
+  // The Arabic review desk uses Latin digits and ل.س for verified SYP.
+  // Hide only the zero fraction of a whole amount. Keep the full scale
+  // whenever a fraction is present, including its trailing zeroes.
+  const shortSyp = display === 'review' && lang === 'ar' && currency === 'SYP';
+  const format = new Intl.NumberFormat(shortSyp ? 'en-US' : locale, {
+    style: shortSyp ? 'decimal' : 'currency',
     currency,
     currencyDisplay: 'code',
-    minimumFractionDigits: amountScale,
+    minimumFractionDigits: shortSyp && /\.0+$/.test(decimal) ? 0 : amountScale,
     maximumFractionDigits: amountScale,
   }).format as unknown as (value: string) => string;
-  return format(decimal);
+  const formatted = format(decimal);
+  return shortSyp ? `${formatted} ل.س` : formatted;
 }
 
 export function isLegacyAmount(amountScale: number | null | undefined): boolean {

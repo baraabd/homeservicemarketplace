@@ -3,7 +3,6 @@ import type { ReviewLanguage } from '../admin-provider-review/copy';
 import type { ActivityArea } from './navigation';
 
 type ActivityFilter = NonNullable<ActivityQuery['activity']>;
-type Sort = NonNullable<ActivityQuery['sort']>;
 
 const statuses = {
   users: ['ACTIVE', 'SUSPENDED', 'LOCKED', 'PENDING_VERIFICATION'],
@@ -47,53 +46,34 @@ export function activityOptions(
       ['chats', ar ? 'توجد محادثة' : 'Has conversations'],
       ['case', ar ? 'نزاع مفتوح' : 'Open dispute'],
     ],
+    bids: [['accepted', ar ? 'عرض مقبول' : 'Accepted bid']],
     cases: [['open', ar ? 'النزاعات المفتوحة' : 'Open disputes']],
   };
   return (options[section] ?? []).filter(([option]) => option !== 'case' || canReadCases);
 }
 
-export function sortOptions(section: ActivitySection, lang: ReviewLanguage) {
-  const ar = lang === 'ar';
-  const fields: Partial<Record<ActivitySection, Sort[]>> = {
-    users: ['name', 'requests', 'bids', 'chats'],
-    requests: ['bids'],
-    bids: ['price'],
-    chats: ['messages'],
-  };
-  const labels: Record<Sort, string> = {
-    date: ar ? 'التاريخ' : 'Date',
-    name: ar ? 'الاسم' : 'Name',
-    requests: ar ? 'عدد الطلبات' : 'Request count',
-    bids: ar ? 'عدد العروض' : 'Bid count',
-    chats: ar ? 'عدد المحادثات' : 'Chat count',
-    price: ar ? 'قيمة العرض' : 'Bid price',
-    messages: ar ? 'عدد الرسائل' : 'Message count',
-  };
-  return (['date', ...(fields[section] ?? [])] as Sort[]).map((key) => ({
-    key,
-    label: labels[key],
-  }));
-}
-
 export function searchHint(section: ActivitySection, lang: ReviewLanguage) {
   const hints: Record<ActivitySection, { ar: string; en: string }> = {
     users: {
-      ar: 'ابحث بالاسم أو الهاتف أو البريد أو المعرّف',
-      en: 'Search by email or name, phone or ID',
+      ar: 'ابحث بالاسم، رقم الهاتف، البريد أو المعرّف',
+      en: 'Search by email or name',
     },
-    requests: { ar: 'ابحث عن طلب أو عميل أو مهني', en: 'Search requests, customers or providers' },
+    requests: {
+      ar: 'ابحث برقم الطلب، عنوانه، اسم العميل أو المهني',
+      en: 'Search requests, customers or providers',
+    },
     drafts: { ar: 'ابحث عن مسودة أو عميل', en: 'Search draft IDs or customers' },
-    bids: { ar: 'ابحث في العروض وأطراف الطلب', en: 'Search bids or participants' },
-    cases: { ar: 'ابحث عن نزاع أو أحد الطرفين', en: 'Search disputes or participants' },
+    bids: { ar: 'ابحث برقم العرض أو الطلب أو اسم أحد الطرفين', en: 'Search bids or participants' },
+    cases: { ar: 'ابحث برقم النزاع، موضوعه أو أحد الطرفين', en: 'Search disputes or participants' },
     chats: {
-      ar: 'ابحث بأحد الطرفين أو معرّف الطلب أو المحادثة',
+      ar: 'ابحث بأحد الطرفين أو رقم المحادثة أو الطلب',
       en: 'Search participants, request IDs or chat IDs',
     },
   };
   return hints[section][lang];
 }
 
-export type ActivitySearch = { name: string; scope: string; filters: ActivityQuery };
+export type ActivitySearch = { name: string; scope: ActivityArea; filters: ActivityQuery };
 export function readLegacyFilters(search: string): ActivityQuery {
   const params = new URLSearchParams(search);
   const status = params.get('status') ?? '';

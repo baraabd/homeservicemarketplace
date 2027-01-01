@@ -34,8 +34,7 @@ export function participantSummary(
   return {
     id: row.id,
     ...(row.workspace ? { workspaceState: row.workspace.state } : {}),
-    // Full opaque identifier, not a truncated reference with collision ambiguity.
-    reference: row.id,
+    reference: row.publicCode,
     bookingId: row.bookingId,
     state: STATES[row.status],
     role: row.booking.seekerUserId === actorUserId ? 'SEEKER' : 'PROVIDER',

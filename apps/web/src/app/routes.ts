@@ -83,9 +83,7 @@ const ProviderSessionExpiredPage = lazyPage(() =>
 const SignUpPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.SignUpPage })),
 );
-const ForgotPasswordPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })),
-);
+const ForgotPasswordPage = lazyPage(() => import('./pages/ForgotPasswordPage'));
 const CheckEmailPage = lazyPage(() => import('./pages/CheckEmailPage'));
 const VerifyEmailPage = lazyPage(() =>
   import('./pages/VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),

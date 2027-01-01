@@ -10,7 +10,7 @@ case "${1:-}" in
     ;;
   api)
     cd apps/api
-    exec node --max-old-space-size=768 --max-semi-space-size=8 \
+    exec node --max-old-space-size=1024 --max-semi-space-size=8 \
       node_modules/typescript/bin/tsc -p tsconfig.build.json \
       --isolatedModules true --noCheck --incremental false
     ;;

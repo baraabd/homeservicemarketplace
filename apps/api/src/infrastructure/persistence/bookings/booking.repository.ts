@@ -62,6 +62,7 @@ type BookingListRequest = Pick<ServiceRequest, 'customServiceText' | 'addressSna
 export type ProviderBookingListRow = Pick<
   Booking,
   | 'id'
+  | 'publicCode'
   | 'requestId'
   | 'bidId'
   | 'status'
@@ -272,7 +273,7 @@ export class BookingRepository {
     return this.db(tx)
       .$queryRaw<ProviderBookingListProjection[]>(
         Prisma.sql`
-        SELECT page.id, page."requestId", page."bidId", page.status::text AS status,
+        SELECT page.id, page."publicCode", page."requestId", page."bidId", page.status::text AS status,
           execution.queued, execution."markedFinishedAt", execution."autoCloseAt", execution."autoClosed",
           page."scheduledAt", page."priceAmount", page.currency, page."amountScale", page."createdAt", page."updatedAt",
           request."addressSnapshot", request."customServiceText",
@@ -304,6 +305,7 @@ export class BookingRepository {
       .then((rows) =>
         rows.map((row) => ({
           id: row.id,
+          publicCode: row.publicCode,
           requestId: row.requestId,
           bidId: row.bidId,
           status: row.status,
@@ -449,7 +451,12 @@ export class BookingRepository {
         select: {
           bookingId: true,
           autoCloseAt: true,
-          booking: { select: { disputes: { where: disputed, select: { id: true }, take: 1 } } },
+          booking: {
+            select: {
+              publicCode: true,
+              disputes: { where: disputed, select: { id: true }, take: 1 },
+            },
+          },
         },
         orderBy: [{ autoCloseAt: 'asc' }, { bookingId: 'asc' }],
         take: 20,
@@ -461,6 +468,7 @@ export class BookingRepository {
       held,
       autoClosed,
       deadlines: deadlines.map((row) => ({
+        bookingCode: row.booking.publicCode,
         bookingId: row.bookingId,
         autoCloseAt: row.autoCloseAt?.toISOString() ?? null,
         held: !!row.booking.disputes.length,

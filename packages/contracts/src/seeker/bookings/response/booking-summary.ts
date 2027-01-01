@@ -11,6 +11,7 @@ import type { BookingStatus } from '../enums/booking-status';
 // and `providerId` are NOT exposed — the wire shape stays minimal and
 // PII-free.
 export interface BookingSummary {
+  publicCode?: string;
   execution?: CashExecution;
   id: string;
   requestId: string;

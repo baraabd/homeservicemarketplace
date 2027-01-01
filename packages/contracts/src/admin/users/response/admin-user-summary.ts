@@ -15,6 +15,7 @@ import type { AdminUserStatus } from '../request/list-admin-users.query';
 //   roles                     what may it do?
 //   adminAccessRequestStatus  where does its request for admin stand?
 export interface AdminUserSummary {
+  publicCode?: string;
   id: string;
   /** Protected administrator identity. Never accepted as mutation input. */
   isPrimaryAdmin?: boolean;

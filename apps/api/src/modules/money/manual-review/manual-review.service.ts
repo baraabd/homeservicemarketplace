@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { createHash, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
@@ -222,7 +223,7 @@ export class ManualReviewService {
 
   async detailInTransaction(
     userId: string,
-    paymentIntentId: string,
+    paymentReference: string,
     reviewer: boolean,
     tx: PrismaTx,
   ): Promise<ManualPaymentDetailV1 | ManualReviewDetailV1> {
@@ -231,6 +232,12 @@ export class ManualReviewService {
       reviewer ? 'money:review:read' : 'money:read:self',
       tx,
     );
+    const lookup = entityReference(paymentReference);
+    const paymentIntentId =
+      'publicCode' in lookup
+        ? (await tx.moneyPaymentIntent.findUnique({ where: lookup, select: { id: true } }))?.id
+        : lookup.id;
+    if (!paymentIntentId) throw manualNotFound();
     const { intent, binding, ownerUserId } = await this.context(
       paymentIntentId,
       tx,
@@ -307,6 +314,7 @@ export class ManualReviewService {
       availableActions.push('RECORD_SETTLEMENT');
     if (canRetry) availableActions.push('RETRY_CONFIRMATION');
     const detail: ManualPaymentDetailV1 = {
+      publicCode: intent.publicCode,
       contractVersion: MONEY_CONTRACT_VERSION,
       paymentIntentId,
       method: intent.method as ManualPaymentMethodV1,
@@ -389,6 +397,7 @@ export class ManualReviewService {
       })),
       settlements: settlements.map((settlement) => ({
         id: settlement.id,
+        publicCode: settlement.publicCode,
         reference: settlement.referenceCanonical,
         amount: toMoneyWire({ amountMinor: settlement.amountMinor, currency: settlement.currency }),
         occurredAt: settlement.occurredAt.toISOString(),
@@ -438,6 +447,7 @@ export class ManualReviewService {
         const detail = await this.detailInTransaction(userId, row.id, true, tx);
         items.push({
           paymentIntentId: row.id,
+          publicCode: row.publicCode,
           method: detail.method,
           amount: detail.amount,
           minorUnitScale: detail.minorUnitScale,

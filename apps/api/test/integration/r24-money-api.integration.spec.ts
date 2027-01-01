@@ -1487,6 +1487,7 @@ dbDescribe(
           'contractVersion',
           'id',
           'paymentConfirmationId',
+          'publicCode',
           'reasonCode',
           'refundId',
           'status',

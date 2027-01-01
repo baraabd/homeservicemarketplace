@@ -1,5 +1,5 @@
 import { lazy, useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth-provider';
 import {
@@ -7,7 +7,6 @@ import {
   peekSignupPhone,
   prepareSignupPhone,
 } from '../../lib/auth-phone-handoff';
-import * as authApi from '../../lib/auth-api';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from '../../lib/auth-return-to';
 import { getIntendedApp } from '../../lib/intended-app';
 import { useAuthExperience } from '../../lib/use-auth-experience';
@@ -17,12 +16,6 @@ import { AuthConfigurationGate } from '../components/auth/AuthConfigurationGate'
 import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
 import { AsyncBoundary } from '../AsyncBoundary';
 
-// Login does not fetch sign-up policy orchestration or recovery-only forms.
-const ForgotPasswordScreen = lazy(() =>
-  import('../components/auth/ForgotPasswordScreen').then((module) => ({
-    default: module.ForgotPasswordScreen,
-  })),
-);
 // Fetch channel policy in parallel with the form. Registration callbacks
 // travel with the form, so ordinary login does not load them.
 const SignUpFlow = lazy(() => import('./SignUpFlow'));
@@ -161,42 +154,6 @@ export function SignUpPage() {
           />
         </AsyncBoundary>
       )}
-    </AuthConfigurationGate>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FORGOT-PASSWORD PAGE  /forgot-password
-// Wires the form to POST /v1/auth/forgot-password for real. Backend always
-// returns 202 (anti-enumeration); the UI shows the "check inbox" state on
-// any 2xx and a generic error on network / 5xx.
-// ─────────────────────────────────────────────────────────────────────────────
-export function ForgotPasswordPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const state = location.state as {
-    app?: 'seeker' | 'provider' | 'admin';
-    returnTo?: string;
-  } | null;
-  const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = useAuthExperience({ explicit: state?.app, returnTo });
-  return (
-    <AuthConfigurationGate experience={experience} requireConfirmation>
-      {(channel) =>
-        channel === 'whatsapp' ? (
-          <Navigate to="/login" replace state={{ app: experience.id, returnTo }} />
-        ) : (
-          <AsyncBoundary>
-            <ForgotPasswordScreen
-              experience={experience}
-              onBack={() => navigate('/login', { state: { app: experience.id, returnTo } })}
-              onSubmit={async (email) => {
-                await authApi.forgotPassword(email);
-              }}
-            />
-          </AsyncBoundary>
-        )
-      }
     </AuthConfigurationGate>
   );
 }

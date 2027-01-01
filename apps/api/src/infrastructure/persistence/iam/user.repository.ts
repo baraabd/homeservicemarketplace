@@ -1,3 +1,4 @@
+import { isValidEntityCode, normalizeEntityCode } from '@homeservicemarketplace/contracts';
 import { Injectable } from '@nestjs/common';
 import type { Prisma, PrismaTx, User } from '@homeservicemarketplace/database';
 
@@ -73,6 +74,7 @@ export class UserRepository {
     },
     tx?: PrismaTx,
   ): Promise<User[]> {
+    const code = normalizeEntityCode(args.q ?? '');
     const where: Prisma.UserWhereInput = {
       deletedAt: null,
       ...(args.status ? { status: args.status as Prisma.UserWhereInput['status'] } : {}),
@@ -82,6 +84,7 @@ export class UserRepository {
       ...(args.q
         ? {
             OR: [
+              ...(isValidEntityCode(code, 'user') ? [{ publicCode: code }] : []),
               { email: { contains: args.q, mode: 'insensitive' } },
               { phoneNumber: { contains: args.q } },
               { firstName: { contains: args.q, mode: 'insensitive' } },

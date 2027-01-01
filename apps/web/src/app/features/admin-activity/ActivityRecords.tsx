@@ -1,273 +1,128 @@
-import type { ReactNode } from 'react';
-import { LockKeyhole, Network, SearchX } from 'lucide-react';
-import type {
-  ActivityJob,
-  ActivityQuery,
-  ActivityRows,
-  ActivitySection,
-} from '@homeservicemarketplace/contracts';
-import { AccountsTable, type Selection } from '../admin-directory/components/AccountsTable';
-import { DirectoryError } from '../admin-directory/components/DirectoryPrimitives';
+import { SearchX } from 'lucide-react';
+import type { ActivityQuery, ActivitySection } from '@homeservicemarketplace/contracts';
+import type { Selection } from '../admin-directory/components/AccountsTable';
+import { requestStatus } from '../admin-provider-review/api';
 import { useActivityPage } from './activity-api';
-import { areaLabel } from './activity-labels';
-import { useActivityNavigation } from './navigation';
 import { useDetail } from './detail/detail-data';
-import { Amount, Jump, Pending, Person, Stamp, State } from './detail/DetailPrimitives';
+import { Failed, Pending } from './detail/DetailPrimitives';
+import { ActivityTable } from './ActivityTable';
+import { withoutEmptyFilters } from './activity-filters';
 
-type Catalog = Exclude<ActivitySection, 'users'>;
-type Column<K extends Catalog> = { label: string; cell: (item: ActivityRows[K]) => ReactNode };
-type PageControls = { filters: ActivityQuery; apply: (value: ActivityQuery) => void };
-
-function RequestLink({ item, draft = false }: { item: ActivityJob; draft?: boolean }) {
+type Props = {
+  section: ActivitySection;
+  filters: ActivityQuery;
+  apply: (value: ActivityQuery) => void;
+  onOpen: (selection: Selection) => void;
+  compact?: boolean;
+};
+export function ActivityRecords({ section, filters, apply, onOpen, compact }: Props) {
   const { ar } = useDetail();
-  return (
-    <Jump kind={draft ? 'drafts' : 'requests'} id={item.id} variant="activity-record-link">
-      <strong>{item.service || (ar ? 'خدمة غير محدّدة' : 'Unspecified service')}</strong>
-      <bdi dir="ltr">{item.id}</bdi>
-    </Jump>
-  );
-}
-
-function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
-  const customer = ar ? 'العميل' : 'Customer';
-  const provider = ar ? 'المهني' : 'Provider';
-  const request = ar ? 'الطلب' : 'Request';
-  const date = ar ? 'التاريخ' : 'Date';
-  const status = ar ? 'الحالة' : 'Status';
-  return {
-    requests: [
-      { label: request, cell: (r) => <RequestLink item={r} /> },
-      { label: customer, cell: (r) => <Person person={r.client} /> },
-      { label: ar ? 'المدينة' : 'City', cell: (r) => r.city ?? '—' },
-      {
-        label: ar ? 'العروض' : 'Bids',
-        cell: (r) => (
-          <Jump kind="requests" id={r.id} variant="activity-inline">
-            {r.bidCount}
-          </Jump>
-        ),
-      },
-      {
-        label: ar ? 'المهني المختار' : 'Selected provider',
-        cell: (r) => (r.winner ? <Person person={r.winner.provider} /> : '—'),
-      },
-      { label: status, cell: (r) => <State value={r.status} /> },
-      { label: date, cell: (r) => <Stamp date={r.createdAt} /> },
-      {
-        label: ar ? 'الخريطة' : 'Map',
-        cell: (r) => (
-          <Jump kind="map" id={r.id}>
-            <Network size={16} aria-hidden />
-            {ar ? 'الخريطة' : 'Map'}
-          </Jump>
-        ),
-      },
-    ],
-    drafts: [
-      { label: ar ? 'المسودة' : 'Draft', cell: (r) => <RequestLink item={r} draft /> },
-      { label: customer, cell: (r) => <Person person={r.client} /> },
-      { label: ar ? 'المدينة' : 'City', cell: (r) => r.city ?? '—' },
-      { label: status, cell: (r) => <State value={r.status} /> },
-      { label: ar ? 'آخر تعديل' : 'Last edit', cell: (r) => <Stamp date={r.updatedAt} /> },
-    ],
-    bids: [
-      {
-        label: ar ? 'العرض' : 'Bid',
-        cell: (b) => (
-          <Jump kind="bids" id={b.id} variant="activity-record-link">
-            <strong>
-              <Amount bid={b} />
-            </strong>
-            <bdi dir="ltr">{b.id}</bdi>
-          </Jump>
-        ),
-      },
-      { label: provider, cell: (b) => <Person person={b.provider} /> },
-      { label: request, cell: (b) => <RequestLink item={b.request} /> },
-      { label: customer, cell: (b) => <Person person={b.request.client} /> },
-      { label: status, cell: (b) => <State value={b.status} /> },
-      { label: date, cell: (b) => <Stamp date={b.createdAt} /> },
-    ],
-    chats: [
-      {
-        label: ar ? 'المحادثة' : 'Conversation',
-        cell: (c) => (
-          <Jump kind="chats" id={c.id} variant="activity-record-link">
-            <strong>
-              <LockKeyhole size={15} aria-hidden /> {ar ? 'فتح المحادثة' : 'Open conversation'}
-            </strong>
-            <bdi dir="ltr">{c.id}</bdi>
-          </Jump>
-        ),
-      },
-      { label: customer, cell: (c) => <Person person={c.request.client} /> },
-      { label: provider, cell: (c) => <Person person={c.provider} /> },
-      { label: request, cell: (c) => <RequestLink item={c.request} /> },
-      { label: ar ? 'الرسائل' : 'Messages', cell: (c) => c.messageCount },
-      { label: ar ? 'الارتباط' : 'Association', cell: (c) => <State value={c.association} /> },
-      {
-        label: ar ? 'آخر رسالة' : 'Last message',
-        cell: (c) => (c.lastMessageAt ? <Stamp date={c.lastMessageAt} /> : '—'),
-      },
-    ],
-    cases: [
-      {
-        label: ar ? 'النزاع' : 'Dispute',
-        cell: (d) => (
-          <Jump kind="cases" id={d.id} variant="activity-record-link">
-            <strong>{d.reason || (ar ? 'ملف النزاع' : 'Dispute')}</strong>
-            <bdi dir="ltr">{d.id}</bdi>
-          </Jump>
-        ),
-      },
-      { label: request, cell: (d) => <RequestLink item={d.request} /> },
-      { label: customer, cell: (d) => <Person person={d.request.client} /> },
-      { label: provider, cell: (d) => <Person person={d.provider} /> },
-      { label: ar ? 'الأولوية' : 'Priority', cell: (d) => <State value={d.priority} /> },
-      { label: status, cell: (d) => <State value={d.status} /> },
-      { label: date, cell: (d) => <Stamp date={d.createdAt} /> },
-    ],
-  };
-}
-
-function CatalogTable<K extends Catalog>({
-  section,
-  items,
-}: {
-  section: K;
-  items: ActivityRows[K][];
-}) {
-  const { ar, lang } = useDetail();
-  const { open } = useActivityNavigation();
-  const fields: Column<K>[] = columns(ar)[section];
-  return (
-    <div
-      className="activity-table"
-      role="region"
-      aria-label={areaLabel[section][lang]}
-      tabIndex={0}
-    >
-      <table>
-        <thead>
-          <tr>
-            {fields.map(({ label }) => (
-              <th key={label} scope="col">
-                {label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((row) => (
-            <tr
-              key={row.id}
-              onClick={(event) => {
-                if (
-                  event.target instanceof Element &&
-                  !event.target.closest('button,a') &&
-                  !window.getSelection()?.toString()
-                )
-                  open(section, row.id);
-              }}
-            >
-              {fields.map(({ label, cell }) => (
-                <td key={label}>
-                  <span className="activity-cell-label" aria-hidden>
-                    {label}
-                  </span>
-                  {cell(row)}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function PagedRecords<K extends ActivitySection>({
-  section,
-  filters,
-  apply,
-  children,
-}: { section: K; children: (items: ActivityRows[K][]) => ReactNode } & PageControls) {
-  const { ar, lang } = useDetail();
-  const source = useActivityPage(section, filters);
+  const source = useActivityPage(section, {
+    ...(!compact ? { limit: 8 } : {}),
+    ...(section === 'requests' && !compact ? { group: 'all' } : {}),
+    ...filters,
+  });
   if (source.isError)
-    return <DirectoryError isAr={ar} error={source.error} onRetry={() => void source.refetch()} />;
-  if (!source.isSuccess)
-    return (
-      <div className="p-5">
-        <Pending />
-      </div>
-    );
-  const { items, page, total, limit } = source.data;
+    return <Failed forbidden={requestStatus(source.error) === 403} retry={source.refetch} />;
+  if (!source.isSuccess) return <Pending />;
+  const { items, page, total, limit, nextCursor } = source.data;
   const pages = Math.max(1, Math.ceil(total / limit));
-  const previous = Math.min(page - 1, pages);
-  const change = (page: number) => apply({ ...filters, page });
+  const start = (page - 1) * limit;
+  const first = Math.max(1, Math.min(pages - 4, page - 2));
+  const change = (next: number) =>
+    apply(
+      withoutEmptyFilters({
+        ...filters,
+        page: next,
+        cursor: next === page + 1 ? (nextCursor ?? undefined) : undefined,
+      }),
+    );
+  const sortBy = (sort: NonNullable<ActivityQuery['sort']>) =>
+    apply(
+      withoutEmptyFilters({
+        ...filters,
+        sort,
+        page: 1,
+        cursor: undefined,
+        dir: (filters.sort || 'date') === sort && filters.dir !== 'asc' ? 'asc' : 'desc',
+      }),
+    );
   return (
     <div aria-busy={source.isFetching}>
-      {items.length > 0 ? (
-        children(items)
-      ) : (
-        <div className="ad-empty" role="status">
-          <SearchX size={29} aria-hidden />
-          {ar ? 'لا توجد سجلات مطابقة.' : 'No matching records.'}
-        </div>
-      )}
-      <nav className="activity-pager" aria-label={ar ? 'صفحات النتائج' : 'Result pages'}>
-        <span role="status">
-          {ar ? 'عدد النتائج' : 'Results'} · {total.toLocaleString(lang)}
-        </span>
-        <div>
-          <button
-            type="button"
-            className="ar-button"
-            disabled={source.isFetching || page <= 1}
-            onClick={() => change(previous)}
-          >
-            {ar ? 'السابق' : 'Previous'}
-          </button>
-          <bdi dir="ltr">
-            {page} / {pages}
-          </bdi>
-          <button
-            type="button"
-            className="ar-button"
-            disabled={source.isFetching || page >= pages}
-            onClick={() => change(page + 1)}
-          >
-            {ar ? 'التالي' : 'Next'}
-          </button>
-        </div>
-      </nav>
-    </div>
-  );
-}
-
-export function ActivityRecords({
-  section,
-  filters,
-  apply,
-  onOpen,
-}: { section: ActivitySection; onOpen: (selection: Selection) => void } & PageControls) {
-  const { lang } = useDetail();
-  const { open } = useActivityNavigation();
-  return section === 'users' ? (
-    <PagedRecords section="users" filters={filters} apply={apply}>
-      {(items) => (
-        <AccountsTable
-          items={items}
-          lang={lang}
-          onProfile={(id, tab) => open('users', id, tab)}
+      {items.length ? (
+        <ActivityTable
+          rows={items}
+          section={section}
+          compact={compact}
+          filters={filters}
+          onSort={source.isFetching ? undefined : sortBy}
           onOpen={onOpen}
         />
+      ) : (
+        <div role="status" className="empty">
+          <span className="stamp gray">
+            <SearchX size={23} />
+          </span>
+          <h3>{ar ? 'لا توجد نتائج مطابقة' : 'No matching records'}</h3>
+          <p>
+            {compact
+              ? ar
+                ? 'لا توجد سجلات لهذا الحساب في هذا القسم.'
+                : 'No records in this section for this account.'
+              : ar
+                ? 'جرّب تغيير الاسم أو توسيع نطاق التصفية.'
+                : 'Try a different name or broader filters.'}
+          </p>
+          <button
+            type="button"
+            className="btn"
+            disabled={source.isFetching}
+            onClick={() => source.refetch()}
+          >
+            {ar ? 'إعادة التحميل' : 'Reload'}
+          </button>
+        </div>
       )}
-    </PagedRecords>
-  ) : (
-    <PagedRecords section={section} filters={filters} apply={apply}>
-      {(items) => <CatalogTable section={section} items={items} />}
-    </PagedRecords>
+      {(!compact || pages > 1) && !!(total || page > 1) && (
+        <nav className="paginator" aria-label={ar ? 'صفحات النتائج' : 'Result pages'}>
+          <span role="status">
+            {ar ? 'عرض ' : 'Showing '}
+            {items.length ? start + 1 : 0}–{items.length ? start + items.length : 0}
+            {ar ? ' من ' : ' of '}
+            {total}
+          </span>
+          <div className="flex">
+            <button
+              className="btn small"
+              type="button"
+              disabled={source.isFetching || page <= 1}
+              onClick={() => change(Math.min(page - 1, pages))}
+            >
+              {ar ? 'السابق' : 'Previous'}
+            </button>
+            {Array.from({ length: Math.min(pages, 5) }, (_, i) => i + first).map((n) => (
+              <button
+                type="button"
+                className={'btn small ' + (n === page ? 'chosen' : '')}
+                aria-current={n === page ? 'page' : undefined}
+                disabled={source.isFetching || n === page}
+                key={n}
+                onClick={() => change(n)}
+              >
+                {n}
+              </button>
+            ))}
+            <button
+              className="btn small"
+              type="button"
+              disabled={source.isFetching || page >= pages}
+              onClick={() => change(page + 1)}
+            >
+              {ar ? 'التالي' : 'Next'}
+            </button>
+          </div>
+        </nav>
+      )}
+    </div>
   );
 }

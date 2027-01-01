@@ -30,6 +30,7 @@ export interface ManualReviewHistoryV1 {
 }
 
 export interface ManualPaymentDetailV1 {
+  publicCode?: string;
   contractVersion: MoneyContractVersion;
   paymentIntentId: string;
   method: ManualPaymentMethodV1;
@@ -51,6 +52,7 @@ export interface ManualPaymentDetailV1 {
 }
 
 export interface ManualSettlementV1 {
+  publicCode?: string;
   id: string;
   reference: string;
   amount: MoneyWire;
@@ -73,6 +75,7 @@ export interface ManualReviewDetailV1 extends ManualPaymentDetailV1 {
 }
 
 export interface ManualPaymentQueueItemV1 {
+  publicCode?: string;
   paymentIntentId: string;
   method: ManualPaymentMethodV1;
   amount: MoneyWire;

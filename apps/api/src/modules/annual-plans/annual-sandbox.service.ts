@@ -1,3 +1,4 @@
+import { entityReference } from '../../shared/identity/entity-reference';
 import { Injectable } from '@nestjs/common';
 import {
   isAnnualMarket,
@@ -53,6 +54,7 @@ const changeInput: z.ZodType<AnnualSandboxChange> = z.discriminatedUnion('action
   z.strictObject({ ...base, action: z.enum(['EXPIRE', 'REVERT']) }),
 ]);
 const fields = {
+  publicCode: true,
   id: true,
   displayName: true,
   serviceAreaCity: true,
@@ -65,11 +67,17 @@ function unavailable(): never {
 }
 
 function provider(row: {
+  publicCode: string;
   id: string;
   displayName: string;
   serviceAreaCity: string | null;
 }): AnnualSandboxProvider {
-  return { id: row.id, displayName: row.displayName, city: row.serviceAreaCity };
+  return {
+    id: row.id,
+    publicCode: row.publicCode,
+    displayName: row.displayName,
+    city: row.serviceAreaCity,
+  };
 }
 
 function event(row: AnnualPlanSimulation): AnnualSandboxEvent {
@@ -139,7 +147,9 @@ export class AnnualSandboxService {
         ...sandboxProvider,
         AND: [
           { OR: [{ serviceAreaCountryCode: 'SY' }, { serviceAreaCountryCode: null }] },
-          { OR: [{ id: q.data }, { displayName: { contains: name, mode: 'insensitive' } }] },
+          {
+            OR: [entityReference(q.data), { displayName: { contains: name, mode: 'insensitive' } }],
+          },
         ],
       },
       select: fields,

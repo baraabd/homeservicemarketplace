@@ -58,7 +58,12 @@ const CALL_PEER = {
   },
 } as const;
 const SERVICE = {
-  select: { status: true, deletedAt: true, category: { select: { labelEn: true, labelAr: true } } },
+  select: {
+    publicCode: true,
+    status: true,
+    deletedAt: true,
+    category: { select: { labelEn: true, labelAr: true } },
+  },
 } as const;
 
 const SUMMARY = {

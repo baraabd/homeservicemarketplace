@@ -57,11 +57,9 @@ const states: Record<string, [string, string]> = {
 export function ActivityRow({
   item,
   lang,
-  openRoom,
 }: {
   item: ProviderActivityRecord;
   lang: ReviewLanguage;
-  openRoom?: (id: string) => void;
 }) {
   const ar = lang === 'ar';
   const date = (value: string) => formatReviewDate(value, lang, '—');
@@ -99,25 +97,27 @@ export function ActivityRow({
             <bdi>{item.rating} / 5</bdi>
           </strong>
         )}
-        {item.kind === 'conversations' && openRoom && (
-          <button type="button" className="ar-button" onClick={() => openRoom(item.id)}>
+        {item.kind === 'conversations' && (
+          <Link
+            className="ar-button"
+            to={'/admin/users?view=chats&record=' + encodeURIComponent(item.publicCode ?? item.id)}
+          >
             <MessageSquareText size={16} aria-hidden />
             {ar ? 'عرض الرسائل' : 'View messages'} ({item.messageCount.toLocaleString(lang)})
-          </button>
+          </Link>
         )}
       </div>
       {item.kind === 'reviews' && item.comment && <p dir="auto">{item.comment}</p>}
-      {item.kind === 'messages' && <p dir="auto">{item.body}</p>}
       <div className="ar-actions ar-muted">
-        {item.kind !== 'messages' && <bdi>{item.id}</bdi>}
+        {item.kind !== 'messages' && item.publicCode && <bdi>{item.publicCode}</bdi>}
         {'requestId' in item && item.requestId && item.requestId !== item.id && (
           <span>
-            {ar ? 'الطلب' : 'Request'} · <bdi>{item.requestId}</bdi>
+            {ar ? 'الطلب' : 'Request'} · <bdi>{item.requestCode ?? item.requestId}</bdi>
           </span>
         )}
         {'bookingId' in item && item.bookingId && (
           <span>
-            {ar ? 'الحجز' : 'Booking'} · <bdi>{item.bookingId}</bdi>
+            {ar ? 'الحجز' : 'Booking'} · <bdi>{item.bookingCode ?? item.bookingId}</bdi>
           </span>
         )}
       </div>
@@ -134,20 +134,14 @@ function ActivityList({
   section: ProviderActivitySection;
   lang: ReviewLanguage;
 }) {
-  const [room, setRoom] = useState<string | null>(null);
-  const [pages, setPages] = useState<string[]>([]);
-  const [messages, setMessages] = useState<string[]>([]);
-  const stack = room ? messages : pages;
-  const setStack = room ? setMessages : setPages;
+  const [stack, setStack] = useState<string[]>([]);
   const cursor = stack[stack.length - 1];
   const ar = lang === 'ar';
   const t = REVIEW_COPY[lang];
   const query = useQuery({
-    queryKey: [...adminProvidersQueryKeys.detail(id), 'activity', section, room, cursor],
+    queryKey: [...adminProvidersQueryKeys.detail(id), 'activity', section, cursor],
     queryFn: async ({ signal }) => {
-      const suffix = room ? '/' + encodeURIComponent(room) + '/messages' : '';
-      const path =
-        '/v1/admin/providers/' + encodeURIComponent(id) + '/activity/' + section + suffix;
+      const path = '/v1/admin/providers/' + encodeURIComponent(id) + '/activity/' + section;
       return (await api.get<ProviderActivityPage>(path, { signal, params: { cursor } })).data;
     },
     gcTime: 0,
@@ -158,14 +152,6 @@ function ActivityList({
   const next = data?.nextCursor;
   return (
     <div className="ar-stack" aria-busy={query.isFetching}>
-      {room && (
-        <div className="ar-subheader">
-          <button type="button" className="ar-button" onClick={() => setRoom(null)}>
-            {ar ? 'العودة للمحادثات' : 'Back to conversations'}
-          </button>
-          <bdi className="ar-muted">{room}</bdi>
-        </div>
-      )}
       {query.isFetching ? (
         <p role="status">{t.loading}</p>
       ) : query.isError ? (
@@ -178,15 +164,7 @@ function ActivityList({
       ) : data?.items.length ? (
         <ol className="pa-list">
           {data.items.map((item) => (
-            <ActivityRow
-              key={item.id}
-              item={item}
-              lang={lang}
-              openRoom={(key) => {
-                setMessages([]);
-                setRoom(key);
-              }}
-            />
+            <ActivityRow key={item.id} item={item} lang={lang} />
           ))}
         </ol>
       ) : (

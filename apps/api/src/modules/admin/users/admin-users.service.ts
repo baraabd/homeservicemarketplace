@@ -335,6 +335,7 @@ export class AdminUsersService {
   ): AdminUserSummary {
     return {
       id: u.id,
+      publicCode: u.publicCode,
       ...(isPrimaryAdminId(u.id, this.config) && roleNames.includes('admin')
         ? { isPrimaryAdmin: true }
         : {}),

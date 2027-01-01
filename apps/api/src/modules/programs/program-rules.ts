@@ -1,5 +1,7 @@
 import {
   SYRIAN_GOVERNORATES,
+  normalizeEntityCode,
+  isValidEntityCode,
   type ProgramBenefit,
   type ProgramSettings,
 } from '@homeservicemarketplace/contracts';
@@ -49,9 +51,9 @@ export const decision = review.extend({ status: z.enum(['GRANTED', 'REVOKED']) }
 export const claimCode = z.strictObject({
   code: z
     .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[0-9A-F]{12}$/),
+    .max(40)
+    .transform(normalizeEntityCode)
+    .refine((value) => isValidEntityCode(value, 'programCode') || /^[0-9A-F]{12}$/.test(value)),
 });
 export const plan = z.enum(['pro', 'pro_plus', 'business']);
 export const settingsEdit = z.strictObject({

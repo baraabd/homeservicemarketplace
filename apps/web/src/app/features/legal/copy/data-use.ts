@@ -88,7 +88,7 @@ export const dataUse: Record<LegalLang, Guide> = {
       ],
       diagnostics: [
         'Activity and reliability',
-        'We use account and device identifiers, IP addresses, security events, app errors and performance details to secure accounts, troubleshoot failures and support you. An open app can retry pending chat messages after reconnection.',
+        'We use account and device identifiers, IP addresses, security events, app errors and performance details to secure accounts, troubleshoot failures and support you. An open app can retry pending chat messages after reconnection. For a related support or safety ticket or booking dispute, authorised reviewers can open messages for up to ten minutes at a time. Only an authorised primary administrator can open a saved draft for a related ticket. We log who accessed the record, when and why, without copying its text. Review notes and pinned references follow the dispute retention schedule.',
       ],
       choices: [
         'Your choices',
@@ -125,7 +125,7 @@ export const dataUse: Record<LegalLang, Guide> = {
       ],
       diagnostics: [
         'النشاط وموثوقية الخدمة',
-        'نستخدم معرّفات الحساب والجهاز وعنوان الإنترنت وأحداث الأمان وأخطاء التطبيق وبيانات الأداء لحماية الحسابات وحل الأعطال وتقديم الدعم. قد يعيد التطبيق المفتوح إرسال رسائل الدردشة المعلّقة عند عودة الاتصال.',
+        'نستخدم معرّفات الحساب والجهاز وعنوان الإنترنت وأحداث الأمان وأخطاء التطبيق وبيانات الأداء لحماية الحسابات وحل الأعطال وتقديم الدعم. قد يعيد التطبيق المفتوح إرسال رسائل الدردشة المعلّقة عند عودة الاتصال. يمكن للمراجعين المخوّلين الاطلاع على الرسائل لمدة لا تتجاوز عشر دقائق في كل مرة لمعالجة تذكرة دعم أو سلامة مرتبطة أو نزاع على الحجز. يقتصر فتح نص المسودة المحفوظة على المسؤول الرئيسي المخوّل عند وجود تذكرة مرتبطة. نسجّل هوية المراجع ووقت الاطلاع وسببه دون نسخ النص إلى السجل. تخضع ملاحظات المراجعة ومراجع الرسائل المثبّتة لمدة الاحتفاظ ببيانات النزاع.',
       ],
       choices: [
         'خياراتك',

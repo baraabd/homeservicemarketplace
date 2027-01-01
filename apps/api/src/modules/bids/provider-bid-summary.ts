@@ -7,6 +7,7 @@ import { publicProviderIdentity } from '../provider/public-profile/marketplace-i
 export function toProviderSummary(p: ProviderProfile): ProviderBidSummary {
   return {
     id: p.id,
+    publicCode: p.publicCode,
     ...publicProviderIdentity(p),
     ratingAvg: publicRating(p.ratingAvg),
     reviewCount: p.reviewCount,

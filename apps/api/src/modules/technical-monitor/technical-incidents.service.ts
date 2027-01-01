@@ -1,3 +1,5 @@
+import { entityReference } from '../../shared/identity/entity-reference';
+import { normalizeEntityCode } from '@homeservicemarketplace/contracts';
 import {
   BadRequestException,
   ConflictException,
@@ -290,6 +292,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
               { code: { contains: search, mode: 'insensitive' } },
               { route: { contains: search, mode: 'insensitive' } },
               ...(number ? [{ number }] : []),
+              { publicCode: normalizeEntityCode(search) },
             ],
           }
         : {}),
@@ -329,7 +332,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
 
   async detail(id: string): Promise<TechnicalIncidentDetail> {
     const row = await this.prisma.client.technicalIncident.findUnique({
-      where: { id },
+      where: entityReference(id),
       include: {
         assignee: { select: MEMBER_SELECT },
         occurrences: { take: 51, orderBy: LATEST_FIRST },
@@ -391,7 +394,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
   }
 
   async update(
-    id: string,
+    reference: string,
     input: TechnicalIncidentUpdateRequest,
     actorUserId: string,
   ): Promise<TechnicalIncidentDetail> {
@@ -399,14 +402,15 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
       throw new BadRequestException({ code: 'INCIDENT_RESOLUTION_REQUIRED' });
     await this.transactions.run(async (tx) => {
       const identity = await tx.technicalIncident.findUnique({
-        where: { id },
-        select: { fingerprint: true },
+        where: entityReference(reference),
+        select: { id: true, fingerprint: true },
       });
       if (!identity) throw new NotFoundException({ code: 'NOT_FOUND' });
       // Reporters and operators share one lock order: fingerprint, then row.
       // Re-read after the lock so a concurrent occurrence cannot disappear
       // behind a resolution based on a state that the reporter already read.
       await lockIncidentFingerprint(tx, identity.fingerprint);
+      const { id } = identity;
       const row = await tx.technicalIncident.findUnique({ where: { id } });
       if (!row) throw new NotFoundException({ code: 'NOT_FOUND' });
       if (row.version !== input.expectedVersion)
@@ -447,7 +451,7 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
         },
       });
     });
-    return this.detail(id);
+    return this.detail(reference);
   }
 
   private async notifyResponders(incident: TechnicalIncident, tx: PrismaTx): Promise<void> {
@@ -468,9 +472,13 @@ export class TechnicalIncidentsService implements OnModuleDestroy {
           userId: responder.id,
           type: 'SYSTEM',
           title: incident.title,
-          body: `تحتاج التذكرة #${incident.number} إلى معالجة الفريق التقني.`,
-          deepLink: `${responder.userRoles.length ? '/admin/technical-errors' : '/technical/incidents'}/${incident.id}`,
-          metadata: { incidentId: incident.id, priority: 'CRITICAL' },
+          body: `تحتاج التذكرة #${incident.publicCode ?? incident.number} إلى معالجة الفريق التقني.`,
+          deepLink: `${responder.userRoles.length ? '/admin/technical-errors' : '/technical/incidents'}/${incident.publicCode}`,
+          metadata: {
+            incidentId: incident.id,
+            incidentCode: incident.publicCode,
+            priority: 'CRITICAL',
+          },
           dedupeKey: `technical:${incident.id}:${incident.version}:${responder.id}`,
         },
         tx,
@@ -505,6 +513,7 @@ function summary(row: IncidentRow): TechnicalIncidentSummary {
       latest?.onboardingStep,
     ),
     id: row.id,
+    publicCode: row.publicCode,
     number: row.number,
     title: row.title,
     code: row.code as TechnicalIncidentSummary['code'],

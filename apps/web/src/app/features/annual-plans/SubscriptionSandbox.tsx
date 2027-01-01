@@ -32,7 +32,7 @@ function ProviderIdentity({ provider }: { provider: AnnualSandboxProvider }) {
           </>
         )}
         <span className="sb-id ap-hint">
-          <bdi dir="ltr">{provider.id}</bdi>
+          <bdi dir="ltr">{provider.publicCode ?? provider.id}</bdi>
         </span>
       </span>
     </span>

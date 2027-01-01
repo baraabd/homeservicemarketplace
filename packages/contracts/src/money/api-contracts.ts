@@ -27,6 +27,7 @@ export interface MoneyPurchaseRequestV1 {
 
 /** Accepted work is not confirmation, activation or a completed refund. */
 export interface MoneyCommandAcceptedV1 {
+  resourceCode?: string;
   contractVersion: MoneyContractVersion;
   commandId: string;
   resourceType: 'COLLECTION' | 'REFUND' | 'RECEIPT';
@@ -56,6 +57,7 @@ export interface MoneyRefundRequestV1 {
 }
 
 export interface MoneyRefundRequestWireV1 {
+  publicCode?: string;
   contractVersion: MoneyContractVersion;
   id: string;
   paymentConfirmationId: string;

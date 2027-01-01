@@ -4,7 +4,8 @@ import { TrackingAdminModule } from './modules/tracking/admin/tracking-admin.mod
 import { TrackingModule } from './modules/tracking/tracking.module';
 import { SubscriptionActivatedHandler } from './modules/notifications/subscription-activated.handler';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { PublicCodePipe } from './infrastructure/http/public-code.pipe';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 
 import { ConfigModule } from './config/config.module';
@@ -207,6 +208,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     // Many Requests" framework string.
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_PIPE, useClass: PublicCodePipe },
   ],
 })
 export class AppModule implements NestModule {

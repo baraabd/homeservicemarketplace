@@ -278,6 +278,7 @@ export class BidRepository {
         request: {
           select: {
             id: true,
+            publicCode: true,
             status: true,
             deletedAt: true,
             customServiceText: true,
@@ -291,7 +292,9 @@ export class BidRepository {
           },
         },
         // Booking.bidId is unique: one indexed lookup per row, in this query.
-        booking: { select: { id: true, status: true, deletedAt: true, execution: true } },
+        booking: {
+          select: { id: true, publicCode: true, status: true, deletedAt: true, execution: true },
+        },
       },
     });
   }

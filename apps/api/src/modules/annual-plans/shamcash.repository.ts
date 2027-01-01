@@ -275,6 +275,7 @@ export async function proofList(
       paymentIntent: {
         select: {
           totalMinor: true,
+          publicCode: true,
           planVersion: { select: { planKey: true, version: true } },
           confirmation: { select: { period: { select: { startsAt: true, endsAt: true } } } },
           manualReceipts: {
@@ -327,6 +328,8 @@ export async function proofList(
       !!intent.manualReceipts[0] && isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset);
     return {
       id: row.id,
+      publicCode: row.publicCode,
+      paymentCode: intent.publicCode,
       status: row.status,
       createdAt: row.createdAt,
       planCode: annualCode(intent.planVersion.planKey),

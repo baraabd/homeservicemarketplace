@@ -35,6 +35,7 @@ function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
     serviceAreaCityId: null,
     id: 'pp-1',
+    publicCode: 'P268K4M2P',
     userId: null,
     displayName: 'Omar Al-Khalid',
     initials: 'OK',
@@ -122,6 +123,7 @@ function makeRequest(over: Partial<ServiceRequest> = {}): ServiceRequest & {
 } {
   return {
     id: 'req-1',
+    publicCode: 'R268K4M2P',
     seekerUserId: 'user-1',
     categoryId: 'cat-plumb',
     customServiceText: null,
@@ -150,6 +152,7 @@ function makeRequest(over: Partial<ServiceRequest> = {}): ServiceRequest & {
 function makeBid(over: Partial<Bid> = {}): Bid {
   return {
     id: 'bid-1',
+    publicCode: 'B268K4M2P',
     isPriorityRanked: false,
     requestId: 'req-1',
     providerId: 'pp-1',
@@ -175,6 +178,7 @@ function makeBooking(over: Partial<Booking> = {}): BookingWithRelations {
   const bid = makeBid();
   return {
     id: 'bk-1',
+    publicCode: 'K268K4M2P',
     requestId: 'req-1',
     bidId: 'bid-1',
     seekerUserId: 'user-1',

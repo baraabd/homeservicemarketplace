@@ -67,9 +67,9 @@ export function Recovery({ manage }: { manage: boolean }) {
                 <tr key={item.id}>
                   <td>
                     <button className="tr-action" onClick={() => setSelected(item.id)}>
-                      <bdi dir="ltr">{item.contactMasked || item.id}</bdi>
+                      <bdi dir="ltr">{item.contactMasked || item.publicCode || item.id}</bdi>
                     </button>
-                    <small dir="ltr">{item.id}</small>
+                    <small dir="ltr">{item.publicCode ?? item.id}</small>
                   </td>
                   <td>{label(item.role)}</td>
                   <td>
@@ -130,7 +130,7 @@ function LeadDetails({ id, manage }: { id: string; manage: boolean }) {
             <dl className="tr-facts">
               <dt>{t('Lead ID', 'معرّف السجل')}</dt>
               <dd>
-                <bdi>{lead.id}</bdi>
+                <bdi>{lead.publicCode ?? lead.id}</bdi>
               </dd>
               <dt>{t('Last activity (UTC)', 'آخر نشاط (UTC)')}</dt>
               <dd>{stamp(lead.lastActivityAt)}</dd>

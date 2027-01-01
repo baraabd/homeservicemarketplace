@@ -679,23 +679,28 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
         await drain();
         await drain();
 
+        expect(created.publicCode).toMatch(/^R[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+        expect(offer.bid.publicCode).toMatch(/^B[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+        expect(accepted.booking.publicCode).toMatch(
+          /^K[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/,
+        );
         const messages = enqueue.mock.calls
           .map(([intent]) => intent)
           .filter(
             ({ userId, vars }) =>
-              userId === SEEKER && 'requestId' in vars && vars.requestId === created.id,
+              userId === SEEKER && 'requestId' in vars && vars.requestId === created.publicCode,
           );
         expect(messages).toHaveLength(6);
         for (const vars of [
           { event: 'published' },
-          { event: 'bidReceived', bidId: offer.bid.id },
-          { event: 'bidAccepted', bookingId: accepted.booking.id },
+          { event: 'bidReceived', bidId: offer.bid.publicCode },
+          { event: 'bidAccepted', bookingId: accepted.booking.publicCode },
         ]) {
           for (const channel of ['email', 'whatsapp']) {
             expect(messages).toContainEqual(
               expect.objectContaining({
                 channel,
-                vars: { ...vars, requestId: created.id, audience: 'customer' },
+                vars: { ...vars, requestId: created.publicCode, audience: 'customer' },
               }),
             );
           }

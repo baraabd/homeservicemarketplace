@@ -37,7 +37,7 @@ describe('new login policy guard', () => {
         </MemoryRouter>
       );
       const view = render(screenFor({ status, retry: vi.fn() }));
-      const email = screen.getByLabelText('Email Address');
+      const email = await screen.findByLabelText('Email Address');
       const password = screen.getByLabelText('Password');
       fireEvent.change(email, { target: { value: 'draft@example.test' } });
       fireEvent.change(password, { target: { value: 'Long-test-password-17' } });

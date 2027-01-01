@@ -186,13 +186,13 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
                           <Card className="min-w-0 space-y-3 p-4">
                             <h3 className="font-semibold">{EXCEPTION_LABELS[lang][item.kind]}</h3>
                             <p className="break-all text-sm">
-                              <bdi>{item.id}</bdi>
+                              <bdi>{item.caseCode ?? item.id}</bdi>
                             </p>
                             <p className="text-sm">{item.resolvedAt ? t.resolved : t.open}</p>
                             <Button
                               variant="outline"
                               className={reconciliationActionClass}
-                              aria-label={`${t.inspect}: ${item.id}`}
+                              aria-label={`${t.inspect}: ${item.caseCode ?? item.id}`}
                               disabled={!fresh}
                               onClick={(event) => {
                                 opener.current = event.currentTarget;
@@ -293,7 +293,7 @@ export function ReconciliationWorkspace({ onReports }: { onReports: () => void }
                       {EXCEPTION_LABELS[lang][record.data.exception.kind]}
                     </ReconciliationDetail>
                     <ReconciliationDetail label={t.exceptionId}>
-                      {record.data.exception.id}
+                      {record.data.exception.caseCode ?? record.data.exception.id}
                     </ReconciliationDetail>
                     <ReconciliationDetail label={t.subject}>
                       {`${record.data.exception.subjectType}: ${record.data.exception.subjectId}`}

@@ -23,6 +23,7 @@ let checker: Actor;
 let professional: Account;
 let customer: Account;
 const exceptionId = id();
+let caseCode: string;
 const observationId = id();
 const windowId = id();
 const runId = id();
@@ -88,7 +89,7 @@ async function open(page: Page, account: Actor) {
   await expect(page.getByTestId('financial-operations')).toBeVisible();
   await page.goto(route);
   await expect(page.getByTestId('reconciliation-workspace')).toBeVisible();
-  await expect(page.getByRole('button', { name: new RegExp(exceptionId) })).toBeEnabled();
+  await expect(page.getByRole('button', { name: new RegExp(caseCode) })).toBeEnabled();
 }
 async function inspect(page: Page) {
   const responsePromise = page.waitForResponse(
@@ -96,12 +97,13 @@ async function inspect(page: Page) {
       response.url() === `${REAL_API}/v1/money/reconciliation/exceptions/${exceptionId}` &&
       response.request().method() === 'GET',
   );
-  await page.getByRole('button', { name: new RegExp(exceptionId) }).click();
+  await page.getByRole('button', { name: new RegExp(caseCode) }).click();
   const response = await responsePromise;
   expect(response.status()).toBe(200);
   const detail = (await response.json()) as FinancialReconciliationCaseV2;
   expect(detail.contractVersion).toBe(contractVersion);
   expect(detail.exceptionId).toBe(exceptionId);
+  expect(detail.publicCode).toBe(caseCode);
   await expect(page.getByTestId('reconciliation-case')).toBeVisible();
   return detail;
 }
@@ -137,10 +139,11 @@ test.beforeAll(async () => {
       `INSERT INTO "MoneyReconciliationException" (id,kind,"subjectType","subjectId") VALUES ($1,'TIMING_DIFFERENCE','ExternalObservation',$2)`,
       [exceptionId, observationId],
     );
-    await db.query(
-      `INSERT INTO "MoneyReconciliationCase" ("exceptionId","windowId",severity,"originalEvidenceDigest","lastCheckedAt") VALUES ($1,$2,'WARNING',$3,NOW())`,
+    const recorded = await db.query<{ publicCode: string }>(
+      `INSERT INTO "MoneyReconciliationCase" ("exceptionId","windowId",severity,"originalEvidenceDigest","lastCheckedAt") VALUES ($1,$2,'WARNING',$3,NOW()) RETURNING "publicCode"`,
       [exceptionId, windowId, 'a'.repeat(64)],
     );
+    caseCode = recorded.rows[0].publicCode;
   });
 });
 
@@ -190,7 +193,7 @@ test('real workspace supports both languages, narrow layouts, focus and unavaila
     }
   }
   await page.getByRole('button', { name: 'التبديل إلى الإنجليزية' }).click();
-  const opener = page.getByRole('button', { name: new RegExp(exceptionId) });
+  const opener = page.getByRole('button', { name: new RegExp(caseCode) });
   await opener.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -382,6 +385,7 @@ test('fresh read revocation clears private workspace and case data in the same b
   ).toBeVisible();
   await expect(page.getByTestId('reconciliation-case')).toHaveCount(0);
   await expect(page.getByText(exceptionId, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(caseCode, { exact: true })).toHaveCount(0);
   expect((await page.request.get(`${REAL_API}/v1/money/reconciliation/runs`)).status()).toBe(403);
   expect((await page.request.get(`${REAL_API}/v1/money/operations/reconciliation`)).status()).toBe(
     403,

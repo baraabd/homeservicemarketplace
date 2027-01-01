@@ -68,7 +68,7 @@ export default function MarketplaceRecord({ route: { resource, id } }: { route: 
         {item && item.kind !== 'requests' && (
           <Link
             className="ar-button ar-button-primary"
-            to={`/admin/marketplace/requests/${encodeURIComponent(item.requestId)}`}
+            to={`/admin/marketplace/requests/${encodeURIComponent(item.requestCode ?? item.requestId)}`}
           >
             {ar ? 'عرض طلب الخدمة' : 'View service request'}
           </Link>

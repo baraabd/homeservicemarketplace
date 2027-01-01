@@ -348,6 +348,7 @@ function myBidSummary(
   const snapshot = (request.addressSnapshot ?? {}) as { city?: string; country?: string };
   return {
     id: bid.id,
+    publicCode: bid.publicCode,
     amount: bid.amount,
     currency: bid.currency,
     amountScale: bid.amountScale,
@@ -358,6 +359,7 @@ function myBidSummary(
     submittedAt: bid.submittedAt.toISOString(),
     request: {
       id: request.id,
+      publicCode: request.publicCode,
       category: request.category
         ? {
             id: request.category.id,
@@ -376,6 +378,7 @@ function myBidSummary(
       booking && booking.deletedAt === null
         ? {
             id: booking.id,
+            publicCode: booking.publicCode,
             status: booking.status,
             ...cashExecution(booking.status, booking.execution),
           }

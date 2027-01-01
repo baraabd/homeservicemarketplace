@@ -22,6 +22,8 @@ interface Period {
 }
 
 export interface Proof {
+  publicCode?: string;
+  paymentCode?: string;
   id: string;
   providerName: string;
   methodId?: string;

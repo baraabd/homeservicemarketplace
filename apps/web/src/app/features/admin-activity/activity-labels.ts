@@ -1,10 +1,10 @@
 import { statusLabel, type ReviewLanguage } from '../admin-provider-review/copy';
-import type { ActivityArea } from './navigation';
+import type { ActivityArea, ActivityKind } from './navigation';
 
 type Bilingual = { ar: string; en: string };
 export const areaLabel: Record<ActivityArea, Bilingual> = {
-  users: { ar: 'المستخدمون', en: 'Users' },
-  requests: { ar: 'الطلبات المنشورة', en: 'Published requests' },
+  users: { ar: 'إدارة المستخدمين', en: 'User management' },
+  requests: { ar: 'الطلبات', en: 'Requests' },
   drafts: { ar: 'غير المنشورة', en: 'Drafts' },
   bids: { ar: 'العروض', en: 'Bids' },
   chats: { ar: 'المحادثات', en: 'Conversations' },
@@ -44,4 +44,20 @@ const labels: Record<string, Bilingual> = {
 };
 export function activityLabel(value: string, lang: ReviewLanguage) {
   return labels[value]?.[lang] ?? statusLabel(value, lang);
+}
+
+const details: Record<ActivityKind, Bilingual> = {
+  map: { ar: 'خريطة الطلب', en: 'Request map' },
+  requests: { ar: 'تفاصيل الطلب', en: 'Request details' },
+  drafts: { ar: 'تفاصيل المسودة', en: 'Draft details' },
+  bids: { ar: 'تفاصيل العرض', en: 'Bid details' },
+  chats: { ar: 'سجل المحادثة', en: 'Conversation history' },
+  cases: { ar: 'ملف النزاع', en: 'Dispute file' },
+};
+export function recordTitle(area: ActivityArea, userId?: string, kind?: ActivityKind) {
+  return userId
+    ? { ar: 'ملف المستخدم', en: 'User profile' }
+    : kind
+      ? details[kind]
+      : areaLabel[area];
 }

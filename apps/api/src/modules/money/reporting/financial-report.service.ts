@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   FINANCIAL_RECORD_KINDS,
@@ -45,13 +46,17 @@ export class UnavailableFinancialReconciliationStatus implements FinancialReconc
   }
 }
 
+const DISPLAY = { select: { publicCode: true } } as const;
 const POSTING_SELECT = {
+  publicCode: true,
   status: true,
   currency: true,
   bookingId: true,
   postedAt: true,
 } satisfies Prisma.LedgerTransactionSelect;
 const CONFIRMATION_SELECT = {
+  publicCode: true,
+  paymentIntent: DISPLAY,
   id: true,
   paymentIntentId: true,
   amountMinor: true,
@@ -60,8 +65,10 @@ const CONFIRMATION_SELECT = {
   ledgerTransaction: { select: POSTING_SELECT },
 } satisfies Prisma.MoneyPaymentConfirmationSelect;
 const INTENT_SELECT = {
+  publicCode: true,
   id: true,
   providerProfileId: true,
+  providerProfile: DISPLAY,
   status: true,
   totalMinor: true,
   currency: true,
@@ -69,13 +76,16 @@ const INTENT_SELECT = {
   confirmation: { select: CONFIRMATION_SELECT },
 } satisfies Prisma.MoneyPaymentIntentSelect;
 const ATTEMPT_SELECT = {
+  publicCode: true,
   id: true,
   status: true,
   createdAt: true,
   paymentIntentId: true,
   paymentIntent: {
     select: {
+      publicCode: true,
       providerProfileId: true,
+      providerProfile: DISPLAY,
       totalMinor: true,
       currency: true,
       confirmation: { select: CONFIRMATION_SELECT },
@@ -84,17 +94,22 @@ const ATTEMPT_SELECT = {
   dispatch: { select: { status: true } },
 } satisfies Prisma.MoneyPaymentAttemptSelect;
 const REQUEST_SELECT = {
+  publicCode: true,
   id: true,
   status: true,
   amountMinor: true,
   currency: true,
   createdAt: true,
   providerProfileId: true,
+  providerProfile: DISPLAY,
   paymentConfirmationId: true,
   reasonCode: true,
-  paymentConfirmation: { select: { paymentIntentId: true } },
+  paymentConfirmation: {
+    select: { paymentIntentId: true, publicCode: true, paymentIntent: DISPLAY },
+  },
 } satisfies Prisma.MoneyRefundRequestSelect;
 const REFUND_SELECT = {
+  publicCode: true,
   id: true,
   status: true,
   amountMinor: true,
@@ -106,14 +121,18 @@ const REFUND_SELECT = {
   paymentConfirmation: {
     select: {
       ...CONFIRMATION_SELECT,
-      paymentIntent: { select: { providerProfileId: true } },
+      paymentIntent: {
+        select: { providerProfileId: true, publicCode: true, providerProfile: DISPLAY },
+      },
     },
   },
   dispatch: { select: { status: true } },
 } satisfies Prisma.MoneyRefundSelect;
 const SUBSCRIPTION_SELECT = {
+  publicCode: true,
   id: true,
   providerProfileId: true,
+  providerProfile: DISPLAY,
   status: true,
   createdAt: true,
 } satisfies Prisma.ProviderSubscriptionSelect;
@@ -132,6 +151,7 @@ const EXCEPTION_SELECT = {
   resolvedAt: true,
   operation: {
     select: {
+      publicCode: true,
       revision: true,
       severity: true,
       windowId: true,
@@ -332,6 +352,7 @@ export class FinancialReportService {
   ): Promise<FinancialRecordDetailV1> {
     const resource = checkedKind(kind);
     checkedId(id);
+    const lookup = entityReference(id);
     return this.transactions.run(
       async (tx) => {
         const { providerProfileId, rights } = await this.authorize(tx, userId, audience);
@@ -342,7 +363,7 @@ export class FinancialReportService {
         switch (resource) {
           case 'PAYMENT': {
             const row = await tx.moneyPaymentIntent.findFirst({
-              where: { ...owner, id },
+              where: { ...owner, ...lookup },
               select: INTENT_SELECT,
             });
             if (row) [projected] = await paymentRecords(tx, [row]);
@@ -350,7 +371,7 @@ export class FinancialReportService {
           }
           case 'ATTEMPT': {
             const row = await tx.moneyPaymentAttempt.findFirst({
-              where: { id, paymentIntent: owner },
+              where: { ...lookup, paymentIntent: owner },
               select: ATTEMPT_SELECT,
             });
             if (row) projected = attemptRecord(row);
@@ -358,7 +379,7 @@ export class FinancialReportService {
           }
           case 'REFUND_REQUEST': {
             const row = await tx.moneyRefundRequest.findFirst({
-              where: { ...owner, id },
+              where: { ...owner, ...lookup },
               select: REQUEST_SELECT,
             });
             if (row) projected = requestRecord(row);
@@ -366,7 +387,7 @@ export class FinancialReportService {
           }
           case 'REFUND': {
             const row = await tx.moneyRefund.findFirst({
-              where: { id, paymentConfirmation: { paymentIntent: owner } },
+              where: { ...lookup, paymentConfirmation: { paymentIntent: owner } },
               select: REFUND_SELECT,
             });
             if (row) projected = refundRecord(row);
@@ -374,7 +395,7 @@ export class FinancialReportService {
           }
           case 'SUBSCRIPTION': {
             const row = await tx.providerSubscription.findFirst({
-              where: { ...owner, id },
+              where: { ...owner, ...lookup },
               select: SUBSCRIPTION_SELECT,
             });
             if (row) [projected] = await subscriptionRecords(tx, [row]);
@@ -496,8 +517,11 @@ export class FinancialReportService {
     return this.transactions.run(
       async (tx) => {
         const { rights } = await this.authorize(tx, userId, 'ADMIN');
-        const row = await tx.moneyReconciliationException.findUnique({
-          where: { id },
+        const reference = entityReference(id);
+        const row = await tx.moneyReconciliationException.findFirst({
+          where: reference.publicCode
+            ? { operation: { publicCode: reference.publicCode } }
+            : { id },
           select: EXCEPTION_SELECT,
         });
         if (!row) throw notFound();
@@ -517,6 +541,7 @@ export class FinancialReportService {
           exception: {
             contractVersion: MONEY_CONTRACT_VERSION,
             id: row.id,
+            caseCode: row.operation?.publicCode,
             kind: row.kind,
             subjectType: row.subjectType as ReconciliationExceptionWireV1['subjectType'],
             subjectId: row.subjectId,
@@ -619,6 +644,12 @@ function paymentRecord(
       : confirmationState(row.confirmation);
   return {
     ...recordBase(row.id, 'PAYMENT', row.status, row.createdAt, row.providerProfileId),
+    publicCode: row.publicCode,
+    providerCode: row.providerProfile?.publicCode,
+    paymentIntentCode: row.publicCode,
+    paymentConfirmationCode: row.confirmation?.publicCode,
+    ledgerTransactionCode:
+      state === 'CONFIRMED' ? row.confirmation?.ledgerTransaction?.publicCode : undefined,
     amount: money(row.totalMinor, row.currency),
     amountMeaning: state === 'CONFIRMED' ? 'CONFIRMED_COLLECTION' : 'INTENT_TOTAL',
     paymentIntentId: row.id,
@@ -663,6 +694,9 @@ function attemptRecord(
       row.createdAt,
       row.paymentIntent.providerProfileId,
     ),
+    publicCode: row.publicCode,
+    providerCode: row.paymentIntent.providerProfile?.publicCode,
+    paymentIntentCode: row.paymentIntent.publicCode,
     amount: money(row.paymentIntent.totalMinor, row.paymentIntent.currency),
     amountMeaning: 'ATTEMPT_TOTAL',
     paymentIntentId: row.paymentIntentId,
@@ -677,6 +711,10 @@ function requestRecord(
   if (!/^[A-Z][A-Z0-9_]{1,63}$/u.test(row.reasonCode)) throw invalidStoredValue();
   return {
     ...recordBase(row.id, 'REFUND_REQUEST', row.status, row.createdAt, row.providerProfileId),
+    publicCode: row.publicCode,
+    providerCode: row.providerProfile?.publicCode,
+    paymentIntentCode: row.paymentConfirmation.paymentIntent?.publicCode,
+    paymentConfirmationCode: row.paymentConfirmation.publicCode,
     amount: money(row.amountMinor, row.currency),
     amountMeaning: 'REFUND_REQUESTED',
     paymentIntentId: row.paymentConfirmation.paymentIntentId,
@@ -699,6 +737,11 @@ function refundRecord(
       row.createdAt,
       row.paymentConfirmation.paymentIntent.providerProfileId,
     ),
+    publicCode: row.publicCode,
+    providerCode: row.paymentConfirmation.paymentIntent.providerProfile?.publicCode,
+    paymentIntentCode: row.paymentConfirmation.paymentIntent.publicCode,
+    paymentConfirmationCode: row.paymentConfirmation.publicCode,
+    ledgerTransactionCode: confirmed ? row.compensatingLedgerTxn?.publicCode : undefined,
     amount: money(row.amountMinor, row.currency),
     amountMeaning: confirmed ? 'CONFIRMED_REFUND' : 'REFUND_RESERVED',
     paymentIntentId: row.paymentConfirmation.paymentIntentId,
@@ -720,6 +763,11 @@ function subscriptionRecord(
   const confirmation = state === 'CONFIRMED' ? period!.paymentConfirmation : null;
   return {
     ...recordBase(row.id, 'SUBSCRIPTION', row.status, row.createdAt, row.providerProfileId),
+    publicCode: row.publicCode,
+    providerCode: row.providerProfile?.publicCode,
+    paymentIntentCode: confirmation?.paymentIntent?.publicCode,
+    paymentConfirmationCode: confirmation?.publicCode,
+    ledgerTransactionCode: confirmation?.ledgerTransaction?.publicCode,
     amount: confirmation ? money(confirmation.amountMinor, confirmation.currency) : null,
     amountMeaning: confirmation ? 'CONFIRMED_SUBSCRIPTION_PERIOD' : 'UNAVAILABLE',
     paymentIntentId: confirmation?.paymentIntentId ?? null,

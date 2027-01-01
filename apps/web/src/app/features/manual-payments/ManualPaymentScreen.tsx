@@ -268,7 +268,7 @@ export function PaymentSummary({ payment }: { payment: ManualPaymentDetailV1 }) 
         <div className="mp-reference">
           <dt>{t.paymentReference}</dt>
           <dd className="mp-mono">
-            <bdi>{payment.paymentIntentId}</bdi>
+            <bdi>{payment.publicCode ?? payment.paymentIntentId}</bdi>
           </dd>
         </div>
       </dl>

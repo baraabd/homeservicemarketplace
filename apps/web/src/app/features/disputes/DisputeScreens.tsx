@@ -135,7 +135,7 @@ export function BookingPickerScreen() {
                   <CaseDate value={item.scheduledAt ?? item.createdAt} lang={lang} />
                 </p>
                 <span className="case-reference">
-                  {t.booking}: <bdi dir="ltr">{item.id}</bdi>
+                  {t.booking}: <bdi dir="ltr">{item.publicCode ?? item.id}</bdi>
                 </span>
               </div>
               <Link
@@ -201,7 +201,7 @@ function IntakeScreen({ bookingId }: { bookingId: string }) {
             </h2>
             <p className="case-muted">{data.role === 'SEEKER' ? t.seeker : t.provider}</p>
             <span className="case-reference">
-              {t.booking}: <bdi dir="ltr">{data.booking.id}</bdi>
+              {t.booking}: <bdi dir="ltr">{data.booking.publicCode ?? data.booking.id}</bdi>
             </span>
             {data.openingDeadline && (
               <p>

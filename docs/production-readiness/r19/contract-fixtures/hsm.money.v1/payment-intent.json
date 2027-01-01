@@ -1,6 +1,7 @@
 {
   "_fixture": "NON_PRODUCTION synthetic",
   "contractVersion": "hsm.money.v1",
+  "publicCode": "T269Q5H7D",
   "id": "fixture-intent",
   "providerProfileId": "fixture-provider",
   "planVersionId": "fixture-plan-version",
