@@ -22,6 +22,7 @@ import { localTime, nameByRole, nameByAction, nameByStatus, permissionName } fro
 import { AccessList, StaffRoles, Waiting, NoRows, Refresh, Failure } from './shared';
 import TeamDecision, { type TeamIntent } from './TeamDecision';
 import './staff.css';
+import { OwnerPasskeys } from '../passkeys/OwnerPasskeys';
 
 const sections = [
   ['directory', 'الموظفون', 'Employees', UsersRound],
@@ -328,6 +329,7 @@ function Directory({ id }: { id: string }) {
           </dl>
         )}
       </header>
+      <OwnerPasskeys id={id} />
       {data && done && (
         <div role="status" className="st-notice">
           {ar ? 'حُفظ القرار للحساب' : 'Decision recorded for'} <bdi>{done.email}</bdi>

@@ -176,6 +176,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'options',
   'overrides',
   'overview',
+  'passkeys',
   'payments',
   'pending',
   'phone',

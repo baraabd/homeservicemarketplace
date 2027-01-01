@@ -1,3 +1,4 @@
+import { setupLink } from '../../features/passkeys/passkey-copy';
 import { useAdminSignOut } from './useAdminSignOut';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { BrandMark } from '../BrandMark';
@@ -12,6 +13,7 @@ import {
   FileText,
   Gift,
   LayoutDashboard,
+  KeyRound,
   LifeBuoy,
   LogOut,
   Menu,
@@ -353,6 +355,15 @@ export function AdminDashboard() {
             tabIndex={-1}
             className="min-w-0 flex-1 p-4 outline-none lg:p-6"
           >
+            {activeSection === 'dashboard' && isPrimaryAdmin(user) && (
+              <Link
+                to={setupLink}
+                className="mb-4 inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-800 focus-visible:outline-2 focus-visible:outline-blue-600 dark:border-slate-600 dark:bg-slate-800 dark:text-white"
+              >
+                <KeyRound size={17} className="shrink-0" aria-hidden />
+                {isAr ? 'إدارة مفاتيح مرور المسؤول الرئيسي' : 'Manage administrator passkeys'}
+              </Link>
+            )}
             {showTechnicalStats &&
               !!technicalStats.data?.critical &&
               activeSection !== 'technical-errors' && (

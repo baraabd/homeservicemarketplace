@@ -35,6 +35,7 @@ model PublicCodeClaim {
 }
 
 model User {
+  ownerPasskeys OwnerPasskey[]
   staffAccount                      StaffAccount?   @relation("StaffIdentity")
   staffInvitations                  StaffAccount[]  @relation("StaffInviter")
   adminReviewNotes AdminReviewNote[]
@@ -226,7 +227,42 @@ model RolePermission {
   @@index([permissionId])
 }
 
+/// Only the public credential is stored. The authenticator holds the private key.
+model OwnerPasskey {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String   @db.VarChar(64)
+  credentialId String   @unique
+  publicKey    Bytes
+  counter      BigInt
+  createdAt    DateTime @default(now())
+  lastUsedAt   DateTime?
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Short-lived ceremonies and one-use approvals. No request payload or raw approval token.
+model OwnerPasskeyChallenge {
+  id         String   @id @default(cuid())
+  userId     String
+  sessionId  String
+  challenge  String
+  keySet     String
+  purpose    String
+  name       String?
+  action     String?
+  binding    String?
+  proofHash  String?  @unique
+  expiresAt  DateTime
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([expiresAt])
+}
+
 model Session {
+  passkeyChallenges OwnerPasskeyChallenge[]
   adminActivityGrants AdminActivityGrant[]
   id         String     @id @default(cuid())
   userId     String
@@ -1356,6 +1392,11 @@ enum TokenPurpose {
 }
 
 enum AuditEventType {
+  OWNER_PASSKEY_REGISTERED
+  OWNER_PASSKEY_REMOVED
+  OWNER_PASSKEY_VERIFIED
+  OWNER_PASSKEY_DENIED
+  OWNER_DECISION_AUTHORIZED
   /// G1/R22: audited operator replay; grants no permissions.
   OUTBOX_DEAD_LETTER_REPLAYED
   MONEY_LEDGER_POSTED

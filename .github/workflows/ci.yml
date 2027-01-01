@@ -2345,6 +2345,15 @@ jobs:
             apps/web/test-results/r17d-admin-operations/
           retention-days: 14
           if-no-files-found: error
+      - name: Owner passkey enrollment and decision approval (OTP, Chromium, PostgreSQL, Redis)
+        env:
+          RUN_OWNER_PASSKEY_BROWSER: '1'
+        run: |
+          pnpm --filter @homeservicemarketplace/api exec jest --runInBand \
+            --runTestsByPath test/integration/owner-passkeys-browser.integration.spec.ts \
+            --json --outputFile=owner-passkeys-ci.json
+          node -e "const r=require('./apps/api/owner-passkeys-ci.json'); if (!r.success || r.numPassedTests < 1 || r.numPendingTests || r.numTodoTests) process.exit(1)"
+
       # R17-E — provider surfaces. Same real-AppModule harness, Postgres, Redis,
       # Chromium and web app as the steps above, behind its own gate. Both
       # Sprint 9 work-access axes are armed inside the suites. The real-HTTP
