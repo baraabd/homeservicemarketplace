@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -21,6 +21,7 @@ export async function disputeHttpApp(
     env?: Record<string, string>;
     primaryAdmin?: 'reviewer' | 'independent';
     emailAuthentication?: boolean;
+    isolateRateLimits?: boolean;
     whatsapp?: Pick<WhatsAppAuthAdapter, 'isConfigured' | 'sendCode'>;
   } = {},
 ) {
@@ -76,6 +77,12 @@ export async function disputeHttpApp(
     const builder = Test.createTestingModule({ imports: [AppModule] });
     if (options.emailAuthentication !== false) withEmailAuthenticationPolicy(builder);
     if (options.whatsapp) builder.overrideProvider(WhatsAppAuthAdapter).useValue(options.whatsapp);
+    if (options.isolateRateLimits) {
+      // Unrelated OTP journeys must not force a minute-long retry while this
+      // fixture holds the shared database's exclusive policy locks.
+      const { isolateRateLimits } = await import('./isolated-rate-limits');
+      isolateRateLimits(builder, `it-workspace-${randomUUID()}:`);
+    }
     const module = await builder.compile();
     app = module.createNestApplication<NestExpressApplication>({
       bodyParser: false,

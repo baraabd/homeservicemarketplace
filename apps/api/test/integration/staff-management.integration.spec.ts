@@ -31,7 +31,7 @@ suite('Staff management with real HTTP, OTP, PostgreSQL and Redis', () => {
   const recipients = new Set<string>();
 
   beforeAll(async () => {
-    h = await disputeHttpApp({ primaryAdmin: 'reviewer' });
+    h = await disputeHttpApp({ primaryAdmin: 'reviewer', isolateRateLimits: true });
     owner = await httpSession(h).login(h.fixture.users.reviewer);
   });
   afterAll(async () => {

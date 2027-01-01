@@ -235,7 +235,6 @@ export async function r24MoneyHttpFixture(
     const { AppConfigService } = await import('../../src/config/app-config.service');
     const { PrismaService } = await import('../../src/infrastructure/prisma/prisma.service');
     const { RedisService } = await import('../../src/infrastructure/redis/redis.service');
-    const { RateLimitStore } = await import('../../src/infrastructure/throttle/rate-limit.store');
 
     class IsolatedPrismaService extends PrismaService {
       override readonly client = prisma;
@@ -252,18 +251,8 @@ export async function r24MoneyHttpFixture(
       builder.overrideProvider(override.token).useValue(override.value);
     }
     if (options.isolateRateLimits) {
-      class IsolatedRateLimitStore extends RateLimitStore {
-        override consume(params: Parameters<InstanceType<typeof RateLimitStore>['consume']>[0]) {
-          return super.consume({ ...params, bucket: prefix + params.bucket });
-        }
-      }
-      builder.overrideProvider(RateLimitStore).useFactory({
-        inject: [RedisService, AppConfigService],
-        factory: (
-          redis: InstanceType<typeof RedisService>,
-          config: InstanceType<typeof AppConfigService>,
-        ) => new IsolatedRateLimitStore(redis, config),
-      });
+      const { isolateRateLimits } = await import('./isolated-rate-limits');
+      isolateRateLimits(builder, prefix);
     }
     const module = await builder.compile();
     app = module.createNestApplication<NestExpressApplication>({

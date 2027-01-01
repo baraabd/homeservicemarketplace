@@ -15,7 +15,7 @@ suite('Specialist workspaces through real OTP sessions, AppModule, PostgreSQL an
   const slug = 'guide-' + randomUUID();
   const campaign = 'team-' + randomUUID().slice(0, 8);
   beforeAll(async () => {
-    h = await disputeHttpApp({ primaryAdmin: 'reviewer' });
+    h = await disputeHttpApp({ primaryAdmin: 'reviewer', isolateRateLimits: true });
     owner = await httpSession(h).login(h.fixture.users.reviewer);
   });
   afterAll(async () => {
