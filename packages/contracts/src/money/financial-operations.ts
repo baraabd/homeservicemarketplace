@@ -40,6 +40,11 @@ export interface FinancialOperationsCapabilitiesV1 {
 }
 
 export interface FinancialRecordV1 {
+  publicCode?: string;
+  providerCode?: string;
+  paymentIntentCode?: string;
+  paymentConfirmationCode?: string;
+  ledgerTransactionCode?: string;
   id: string;
   kind: Exclude<FinancialRecordKind, 'SETTLEMENT'>;
   /** Persisted domain status; SUCCEEDED alone never proves a ledger posting. */
@@ -281,6 +286,7 @@ export interface FinancialReconciliationProposalsV2 {
   nextBeforeRevision: number | null;
 }
 export interface FinancialReconciliationCaseV2 {
+  publicCode?: string;
   contractVersion: 'hsm.reconciliation.v2';
   exceptionId: string;
   kind: ReconciliationExceptionWireV1['kind'];

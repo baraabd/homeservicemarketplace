@@ -583,6 +583,7 @@ function toSummary(
   const other = row.participants.find((p) => p.userId !== selfUserId);
   const lastMessage = row.messages[0];
   return {
+    publicCode: row.publicCode,
     id: row.id,
     bookingId: row.bookingId,
     requestId: row.requestId,

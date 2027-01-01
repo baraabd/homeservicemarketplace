@@ -111,9 +111,17 @@ gated('BAmrak campaign rights and concurrent minting on PostgreSQL', () => {
     const record = await prisma.programAmbassador.findFirstOrThrow();
     await service.editAmbassador(admin, record.id, { ...area, reason, status: 'ACTIVE' });
     const [first, second] = await Promise.all([service.mine('mentor'), service.mine('mentor')]);
-    expect(first.code).toMatch(/^[0-9A-F]{12}$/);
+    expect(first.code).toMatch(/^Y[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
     expect(first.code).toBe(second.code);
-    const invite = { code: first.code };
+    const alias = await prisma.programCode.findUniqueOrThrow({
+      where: { providerProfileId: 'profile-mentor' },
+    });
+    expect(alias.publicCode).toBe(first.code);
+    expect(alias.code).toMatch(/^[0-9A-F]{12}$/);
+    await expect(service.claim('mentor', { code: alias.code })).rejects.toMatchObject({
+      status: 409,
+    });
+    const invite = { code: first.code?.toLowerCase().replace(/^(.{3})/, '$1 - ') };
     await expect(service.claim('mentor', invite)).rejects.toMatchObject({ status: 409 });
     await createUser('newcomer');
     await Promise.all([service.claim('newcomer', invite), service.claim('newcomer', invite)]);

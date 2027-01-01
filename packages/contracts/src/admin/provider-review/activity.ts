@@ -2,9 +2,18 @@ import type { MoneyWire } from '../../money/wire';
 
 /** A deliberately narrow read model. No private asset keys, receipts or contact fields. */
 export type ProviderActivitySection =
-  'bookings' | 'requests' | 'bids' | 'reviews' | 'conversations' | 'payments' | 'subscriptions';
+  | 'bookings'
+  | 'requests'
+  | 'bids'
+  | 'reviews'
+  | 'conversations'
+  | 'payments'
+  | 'subscriptions';
 
 interface ActivityRecord {
+  requestCode?: string;
+  bookingCode?: string;
+  publicCode?: string;
   id: string;
   createdAt: string;
 }

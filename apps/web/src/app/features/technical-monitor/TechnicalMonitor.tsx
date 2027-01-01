@@ -331,7 +331,7 @@ function IncidentInbox({ basePath }: { basePath: string }) {
         >
           <div className="tm-row tm-between">
             <div className="tm-row">
-              <span className="tm-muted">INC-{incident.number}</span>
+              <span className="tm-muted">{incident.publicCode ?? 'INC-' + incident.number}</span>
               <TechnicalPriorityBadge priority={incident.priority} />
               <span
                 className={`tm-badge ${incident.status === 'RESOLVED' ? 'tm-badge-resolved' : ''}`}
@@ -347,7 +347,7 @@ function IncidentInbox({ basePath }: { basePath: string }) {
           </div>
           <h3>
             <Link
-              to={`${basePath}/${encodeURIComponent(incident.id)}`}
+              to={`${basePath}/${encodeURIComponent(incident.publicCode ?? incident.id)}`}
               state={{ inboxSearch: params.toString() }}
             >
               {incidentTitle(incident.code, incident.route, lang, incident.operation)}
@@ -486,7 +486,7 @@ function IncidentDetail({ id, basePath }: { id: string; basePath: string }) {
           <header className="tm-card tm-stack">
             <div className="tm-row tm-between">
               <div className="tm-row">
-                <span className="tm-muted">INC-{incident.number}</span>
+                <span className="tm-muted">{incident.publicCode ?? 'INC-' + incident.number}</span>
                 <TechnicalPriorityBadge priority={incident.priority} />
                 <span className="tm-badge">{statusLabels[incident.status][lang]}</span>
               </div>

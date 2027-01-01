@@ -32,6 +32,7 @@ export interface CashExecution {
 // intentionally NOT included — the seeker only ever sees their own
 // bookings, so denormalizing those would only widen the leak surface.
 export interface BookingListItem {
+  publicCode?: string;
   execution?: CashExecution;
   id: string;
   requestId: string;

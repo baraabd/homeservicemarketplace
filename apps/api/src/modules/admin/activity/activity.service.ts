@@ -1,3 +1,4 @@
+import { searchTerms } from './activity-reference';
 import { Injectable } from '@nestjs/common';
 import type {
   ActivityQuery,
@@ -12,6 +13,7 @@ import { AppError } from '../../../shared/errors/app-error';
 import { hasPrimaryAdminAccess } from '../../iam/authorization/primary-admin';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { WORKSPACE_PERMISSIONS } from '../../disputes/workspace/workspace.policy';
+import { accessPermissions } from './access.policy';
 import { assertSection, checkRange } from './activity-query';
 import { activityUsers } from './activity-users';
 import {
@@ -20,9 +22,10 @@ import {
   activityChats,
   activityDrafts,
   activityRequests,
+  activityOrders,
 } from './activity-market';
 import { pageSql, sql, type DirectoryQuery, type ReviewScope } from './activity-filters';
-import { summarySql } from './activity-summary';
+import { summarySql, trendSql } from './activity-summary';
 
 function plan(
   section: ActivitySection,
@@ -36,7 +39,7 @@ function plan(
     case 'users':
       return activityUsers(q, scope, id);
     case 'requests':
-      return activityRequests(q, scope, id);
+      return !id && q.group ? activityOrders(q, scope) : activityRequests(q, scope, id);
     case 'drafts':
       return activityDrafts(q, id);
     case 'bids':
@@ -81,9 +84,11 @@ export class AdminActivityService {
     assertSection(section);
     checkRange(q);
     const { scope } = await this.reviewer(actorId);
-    const query = pageSql(plan(section, q, scope), q);
+    const query = pageSql(plan(section, searchTerms(q), scope), q);
     const [result] =
-      await this.db.client.$queryRaw<Pick<ActivityPage<K>, 'items' | 'total'>[]>(query);
+      await this.db.client.$queryRaw<Pick<ActivityPage<K>, 'items' | 'total' | 'nextCursor'>[]>(
+        query,
+      );
     return { ...result, limit: q.limit ?? 20, page: q.page ?? 1 };
   }
 
@@ -104,12 +109,19 @@ export class AdminActivityService {
     const [totals] = await this.db.client.$queryRaw<Totals[]>(
       summarySql({ city: q.city, service: q.service, from: q.from, to: q.to }, scope),
     );
+    const [trends] =
+      q.from || q.to || q.city || q.service
+        ? []
+        : await this.db.client.$queryRaw<NonNullable<ActivitySummary['trends']>[]>(trendSql(scope));
     return {
       ...totals,
+      trends,
       canReadCases: scope.canReadCases,
       canReadAudit: permissions.has('audit:read'),
-      canReadMessages: permissions.has('provider:messages:read'),
-      canReadDrafts: await hasPrimaryAdminAccess(actorId, this.db.client, this.config),
+      canReadMessages: accessPermissions.chat.every((key) => permissions.has(key)),
+      canReadDrafts:
+        accessPermissions.draft.every((key) => permissions.has(key)) &&
+        (await hasPrimaryAdminAccess(actorId, this.db.client, this.config)),
     };
   }
 }

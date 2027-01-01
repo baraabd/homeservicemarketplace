@@ -1,3 +1,4 @@
+import { reference } from './activity-reference';
 import type { ActivityQuery } from '@homeservicemarketplace/contracts';
 import {
   and,
@@ -76,23 +77,25 @@ export function activityUsers(q: ActivityQuery, scope: ReviewScope, id?: string)
         OR EXISTS (SELECT 1 FROM ${matches.bids}) OR EXISTS (SELECT 1 FROM ${matches.chats})`;
   const where = and(
     sql`u."deletedAt" IS NULL`,
-    id && sql`u.id=${id}`,
-    q.userId && sql`u.id=${q.userId}`,
-    q.role && sql`EXISTS (SELECT 1 FROM ${memberships} AND role.name=${q.role})`,
+    reference('u', id),
+    reference('u', q.userId),
+    q.role === 'customer_provider'
+      ? sql`EXISTS (SELECT 1 FROM ${memberships} AND role.name='customer') AND EXISTS (SELECT 1 FROM ${memberships} AND role.name='provider')`
+      : q.role && sql`EXISTS (SELECT 1 FROM ${memberships} AND role.name=${q.role})`,
     q.status && sql`u.status::text=${q.status}`,
     equalsText(q.city, userCity),
     dateRange(at, q),
     constrained,
     q.q &&
-      sql`${search(q.q, sql`concat_ws(' ',${userSearch},p."displayName",p.id)`)}
-    OR EXISTS (SELECT 1 FROM "ServiceRequest" ref WHERE ref.id=${q.q} AND ref."deletedAt" IS NULL AND ref."seekerUserId"=u.id)`,
+      sql`${search(q.q, sql`concat_ws(' ',${userSearch},p."displayName",p.id,p."publicCode" )`)}
+    OR EXISTS (SELECT 1 FROM "ServiceRequest" ref WHERE (ref.id=${q.q} OR ref."publicCode"=${q.q}) AND ref."deletedAt" IS NULL AND ref."seekerUserId"=u.id)`,
   );
   return {
     from: userRows,
-    key: sql`u.id`,
+    key: sql`u."publicCode"`,
     where,
     order,
-    project: sql`jsonb_build_object('id',u.id,'name',${userName},'email',u.email,'phoneNumber',u."phoneNumber",
+    project: sql`jsonb_build_object('id',u.id,'publicCode',u."publicCode",'providerCode',p."publicCode",'name',${userName},'email',u.email,'phoneNumber',u."phoneNumber",
  'isPrimaryAdmin',COALESCE(u.id=${scope.primaryAdminId}::text,FALSE),
  'adminAccessRequestStatus',(SELECT ar.status FROM "AdminAccessRequest" ar WHERE ar."userId"=u.id
  ORDER BY ar."createdAt" DESC,ar.id DESC LIMIT 1),

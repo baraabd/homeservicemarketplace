@@ -82,6 +82,8 @@ export interface DisputeEvent {
 }
 
 export interface DisputeSummary {
+  publicCode?: string;
+  bookingCode?: string;
   id: string;
   bookingId: string;
   openedById: string;

@@ -139,7 +139,9 @@ export function ReconciliationCase({
           {EXCEPTION_LABELS[lang][detail.kind]} · {detail.resolvedAt ? t.resolved : t.open}
         </p>
         <dl className="grid min-w-0 gap-3 sm:grid-cols-2">
-          <ReconciliationDetail label={t.exceptionId}>{detail.exceptionId}</ReconciliationDetail>
+          <ReconciliationDetail label={t.exceptionId}>
+            {detail.publicCode ?? detail.exceptionId}
+          </ReconciliationDetail>
           <ReconciliationDetail label={t.subject}>{detail.subjectId}</ReconciliationDetail>
           <ReconciliationDetail label={t.revision}>
             {detail.operation.revision.toLocaleString(lang)}

@@ -8,6 +8,7 @@ import type { PricingType } from '../../../seeker/bids/enums/pricing-type';
 // round-trip per row. Deliberately narrower than the seeker's
 // ServiceRequestDetail — never exposes seekerUserId or precise line1.
 export interface MyBidRequestRef {
+  publicCode?: string;
   id: string;
   category: { id: string; slug: string; labelEn: string; labelAr: string } | null;
   customServiceText: string | null;
@@ -22,6 +23,7 @@ export interface MyBidRequestRef {
 
 // One row as the Provider sees it on their My Bids screen.
 export interface MyBidSummary {
+  publicCode?: string;
   /** In-app messaging availability on reads. Opening and sending recheck current access. */
   canMessage?: boolean;
   messageUnavailableReason?: 'CUSTOMER_MESSAGE_REQUIRED';
@@ -44,6 +46,7 @@ export interface MyBidSummary {
 }
 
 export interface MyBidBookingRef {
+  publicCode?: string;
   execution?: CashExecution;
   id: string;
   status: BookingStatus;

@@ -178,7 +178,7 @@ export function ProviderBookingDetailScreen() {
           title={service}
           subtitle={
             <>
-              {c.reference}: <bdi dir="ltr">{b.id}</bdi>
+              {c.reference}: <bdi dir="ltr">{b.publicCode ?? b.id}</bdi>
             </>
           }
           actions={

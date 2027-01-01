@@ -94,6 +94,7 @@ function harness() {
         Promise.resolve({
           ...data,
           id: 'intent-a',
+          publicCode: 'T279Q5H7D',
           status: 'CREATED',
           createdAt: new Date('2026-10-01T00:00:00Z'),
         }),
@@ -306,6 +307,7 @@ describe('R24 money command boundary (contract components)', () => {
     const h = harness();
     const response = await h.service.createIntent('user-a', KEY, REQUEST);
     expect(response.total.amountMinor).toBe('9007199254740993');
+    expect(response.publicCode).toBe('T279Q5H7D');
     expect(h.db.moneyIntentBinding.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         paymentIntentId: 'intent-a',

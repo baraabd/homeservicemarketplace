@@ -35,6 +35,7 @@ export interface QuoteWireV1 {
 
 /** One provider purchase of one immutable plan version. Status from PAYMENT_INTENT_STATUSES. */
 export interface PaymentIntentWireV1 {
+  publicCode?: string;
   contractVersion: MoneyContractVersion;
   id: string;
   providerProfileId: string;
@@ -53,6 +54,7 @@ export type PaymentAttemptStatus = (typeof PAYMENT_ATTEMPT_STATUSES)[number];
 
 /** One try against a rail. Many attempts may exist; at most one succeeds. */
 export interface PaymentAttemptWireV1 {
+  publicCode?: string;
   contractVersion: MoneyContractVersion;
   id: string;
   paymentIntentId: string;
@@ -140,6 +142,7 @@ export interface RefundReservationCommandV1 {
 }
 
 export interface RefundWireV1 {
+  publicCode?: string;
   contractVersion: MoneyContractVersion;
   id: string;
   paymentConfirmationId: string;
@@ -179,6 +182,7 @@ export const RECONCILIATION_EXCEPTION_KINDS = [
 export type ReconciliationExceptionKind = (typeof RECONCILIATION_EXCEPTION_KINDS)[number];
 
 export interface ReconciliationExceptionWireV1 {
+  caseCode?: string;
   contractVersion: MoneyContractVersion;
   id: string;
   kind: ReconciliationExceptionKind;

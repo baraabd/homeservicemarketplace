@@ -1,4 +1,8 @@
-import type { ActivitySection } from '@homeservicemarketplace/contracts';
+import {
+  isValidEntityCode,
+  normalizeEntityCode,
+  type ActivitySection,
+} from '@homeservicemarketplace/contracts';
 import { useLocation, useNavigate } from 'react-router';
 
 export type ActivityKind = Exclude<ActivitySection, 'users'> | 'map';
@@ -24,7 +28,9 @@ export const areaPath = (area: ActivityArea) =>
 export function readActivityLocation(search: string) {
   const params = new URLSearchParams(search);
   const area = areas.find((key) => params.get('view') === key) ?? 'users';
-  const id = params.get('record');
+  const raw = params.get('record');
+  const normalized = normalizeEntityCode(raw ?? '');
+  const id = isValidEntityCode(normalized) ? normalized : raw;
   const tab = params.get('tab') || undefined;
   const profileTab = profileTabs.find((key) => key === tab);
   if (!id || !validId.test(id) || area === 'analytics' || area === 'audit') return { area };
@@ -40,15 +46,21 @@ export function useActivityNavigation() {
   const location = useLocation();
   const navigate = useNavigate();
   const page = readActivityLocation(location.search);
+  function stateForNext() {
+    return {
+      fromActivity: true,
+      previousArea: page.area,
+      previousProfile: !!page.userId,
+      previousDetail: page.detail?.kind,
+      depth: (location.state?.depth ?? 0) + 1,
+    };
+  }
   function open(kind: ActivityKind | 'users', id: string, tab?: string) {
     if (!validId.test(id)) return;
     const params = new URLSearchParams({ view: kind === 'map' ? 'requests' : kind, record: id });
     if (kind === 'map') params.set('tab', 'map');
     else if (tab) params.set('tab', tab);
-    navigate(
-      { pathname: '/admin/users', search: params.toString() },
-      { state: { fromActivity: true } },
-    );
+    navigate({ pathname: '/admin/users', search: params.toString() }, { state: stateForNext() });
   }
   function selectProfileTab(tab: ProfileTab) {
     if (!page.userId) return;
@@ -62,5 +74,5 @@ export function useActivityNavigation() {
     if (location.state?.fromActivity === true) navigate(-1);
     else navigate(areaPath(page.area), { replace: true });
   }
-  return { ...page, open, back, selectProfileTab };
+  return { ...page, open, back, selectProfileTab, stateForNext };
 }

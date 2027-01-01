@@ -59,34 +59,25 @@ describe('Provider activity', () => {
     expect(href).not.toContain('tab=activity');
   });
 
-  it('loads one conversation on explicit selection and removes its content on denial', async () => {
-    const createdAt = '2026-01-01T12:00:00Z';
+  it('routes a selected conversation to the audited desk without loading message text', async () => {
     mock.onGet(path + 'conversations').reply(200, {
-      ...empty,
-      items: [{ id: 'room', kind: 'conversations', messageCount: 1, createdAt }],
-    });
-    const room = path + 'conversations/room/messages';
-    mock.onGet(room).replyOnce(200, {
       ...empty,
       items: [
         {
-          id: 'message',
-          kind: 'messages',
-          body: 'Private message',
-          senderRole: 'PROVIDER',
-          createdAt,
+          id: 'room',
+          publicCode: 'C274M9K2X',
+          kind: 'conversations',
+          messageCount: 1,
+          createdAt: '2026-01-01T12:00:00Z',
         },
       ],
     });
-    mock.onGet(room).reply(403);
-    const client = setup(['bookings', 'conversations']);
+    setup(['bookings', 'conversations']);
     fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    const open = await screen.findByRole('button', { name: /View messages/ });
-    expect(mock.history.get.some((r) => r.url === room)).toBe(false);
+    const open = await screen.findByRole('link', { name: /View messages/ });
+    expect(open).toHaveAttribute('href', '/admin/users?view=chats&record=C274M9K2X');
     fireEvent.click(open);
-    expect(await screen.findByText('Private message')).toBeInTheDocument();
-    await client.invalidateQueries();
-    await waitFor(() => expect(screen.queryByText('Private message')).not.toBeInTheDocument());
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(mock.history.get.some((r) => r.url?.includes('/messages'))).toBe(false);
+    expect(screen.queryByText('room')).not.toBeInTheDocument();
   });
 });

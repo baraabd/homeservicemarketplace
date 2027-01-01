@@ -1,50 +1,128 @@
 import * as Tabs from '@radix-ui/react-tabs';
 import { BadgeCheck } from 'lucide-react';
-import type { ActivityBid, ActivityRequest } from '@homeservicemarketplace/contracts';
+import { useLocation, useSearchParams } from 'react-router';
+import type {
+  ActivityBid,
+  ActivityRequest,
+  ActivityDraft,
+  ActivityCase,
+} from '@homeservicemarketplace/contracts';
+import { linksConversation } from './request-model';
 import { activityLabel } from '../activity-labels';
+import { ActivityTable } from '../ActivityTable';
+import { PersonLink, Stamp, Status } from '../primitives';
 import { useDetail, useRelated } from './detail-data';
 import {
   Amount,
-  ChatLink,
   DisputeLink,
+  DisplayCode,
   Facts,
   Heading,
   Jump,
   Panel,
   Parties,
-  Person,
   RelationStatus,
   RequestActions,
-  Stamp,
-  State,
 } from './DetailPrimitives';
-import { BidLink, CompareBids, RequestMap, RequestTimeline } from './RequestViews';
+import { CompareBids, RequestMap, RequestTimeline } from './RequestViews';
 
-export function AcceptedBid({ bid, link = true }: { bid: ActivityBid; link?: boolean }) {
+export function AcceptedBid({
+  bid,
+  mode,
+  disputes = [],
+}: {
+  bid: ActivityBid;
+  mode: 'request' | 'bid' | 'case';
+  disputes?: ActivityCase[];
+}) {
   const { ar } = useDetail();
+  const booking = bid.booking?.bidId === bid.id ? bid.booking : null;
+  const acceptedAt = bid.acceptedAt ?? booking?.createdAt;
+  const icon = <BadgeCheck aria-hidden size={23} />;
   return (
-    <div className="ax-award">
-      <BadgeCheck aria-hidden size={24} />
-      <div>
-        <strong>
-          {ar ? 'اختار العميل عرض ' : 'The customer chose the bid from '}
-          <Person person={bid.provider} /> · <Amount bid={bid} />
-        </strong>
-        {bid.booking ? (
-          <div className="ax-line">
-            {ar ? 'الحجز' : 'Booking'} <bdi>{bid.booking.id}</bdi>{' '}
-            <State value={bid.booking.status} /> <Stamp date={bid.booking.createdAt} />
-          </div>
+    <div className="award">
+      {mode === 'request' ? <span className="stamp green">{icon}</span> : icon}
+      <div className="stack">
+        <b>
+          {mode === 'case' ? (
+            <>
+              {ar ? 'العرض المقبول' : 'Accepted bid'} · <Amount bid={bid} />
+            </>
+          ) : mode === 'bid' ? (
+            ar ? (
+              'وافق العميل على هذا العرض'
+            ) : (
+              'The customer accepted this bid'
+            )
+          ) : (
+            <>
+              {ar ? 'اختار العميل عرض ' : 'The customer chose the bid from '}
+              <bdi>{bid.provider.name}</bdi>
+              {ar ? ' بمبلغ ' : ' for '}
+              <Amount bid={bid} />
+            </>
+          )}
+        </b>
+        {mode === 'case' ? (
+          <p dir="auto">{bid.note || '—'}</p>
         ) : (
-          <p>{ar ? 'لا يوجد حجز مرتبط بهذا العرض.' : 'No booking is linked to this bid.'}</p>
+          <small>
+            {acceptedAt && (
+              <>
+                <Stamp value={acceptedAt} full={mode === 'bid'} /> ·{' '}
+              </>
+            )}
+            {booking ? (
+              <>
+                {ar ? 'الحجز' : 'Booking'} <DisplayCode item={booking} />
+              </>
+            ) : ar ? (
+              'بانتظار إنشاء الحجز'
+            ) : (
+              'Awaiting booking'
+            )}
+          </small>
         )}
       </div>
-      {link && (
-        <Jump kind="bids" id={bid.id}>
+      {mode === 'bid' ? (
+        disputes.map((item) => <DisputeLink item={item} key={item.id} />)
+      ) : (
+        <Jump kind="bids" id={bid.publicCode ?? bid.id} variant="btn small">
           {ar ? 'تفاصيل العرض' : 'Bid details'}
         </Jump>
       )}
     </div>
+  );
+}
+
+export function RequestFacts({ job }: { job: ActivityRequest | ActivityDraft }) {
+  const { ar } = useDetail();
+  const isDraft = 'updatedAt' in job;
+  return (
+    <Facts
+      items={[
+        [ar ? 'صاحب الطلب' : 'Requested by', <PersonLink person={job.client} />],
+        [
+          ar ? 'الخدمة والمدينة' : 'Service and city',
+          [job.service, job.city].filter(Boolean).join(' · '),
+        ],
+        isDraft
+          ? [ar ? 'حفظ المسودة' : 'Draft saved', <Stamp value={job.updatedAt} />]
+          : [ar ? 'تاريخ النشر' : 'Published', <Stamp value={job.createdAt} />],
+        isDraft
+          ? [ar ? 'حالة النشر' : 'Publication', ar ? 'غير منشور' : 'Not published']
+          : [
+              ar ? 'المهني المختار' : 'Selected professional',
+              job.winner ? (
+                <PersonLink person={job.winner.provider} sub={<DisplayCode item={job.winner} />} />
+              ) : ar ? (
+                'لم يُختَر مهني بعد'
+              ) : (
+                'No selection yet'
+              ),
+            ],
+      ]}
+    />
   );
 }
 
@@ -58,9 +136,11 @@ export function RequestScreen({
   tab?: string;
 }) {
   const { ar, summary } = useDetail();
-  const bids = useRelated('bids', job.id);
-  const chats = useRelated('chats', job.id);
-  const cases = useRelated('cases', job.id);
+  const [, setParams] = useSearchParams();
+  const location = useLocation();
+  const bids = useRelated('bids', job);
+  const chats = useRelated('chats', job);
+  const cases = useRelated('cases', job);
   const labels = {
     bids: ar ? 'العروض' : 'Bids',
     chats: ar ? 'المحادثات' : 'Conversations',
@@ -81,20 +161,21 @@ export function RequestScreen({
       <RelationStatus source={cases} label={labels.cases} />
     </>
   );
-  const details = <State value={job.status} />;
+  const title = job.title || job.service;
   if (map)
     return (
       <>
         <Heading
-          id={job.id}
           title={ar ? 'خريطة الطلب' : 'Request map'}
-          actions={<RequestActions id={job.id} hide="map" />}
+          actions={<RequestActions request={job} hide="map" />}
         >
-          {job.service} {details}
+          {title} · <DisplayCode item={job} />
         </Heading>
         <Panel>
           {progress}
-          {!bids.pending && !chats.pending && <RequestMap {...graph} />}
+          {!bids.pending && !chats.pending && !bids.failed && !chats.failed && (
+            <RequestMap {...graph} />
+          )}
         </Panel>
       </>
     );
@@ -105,63 +186,56 @@ export function RequestScreen({
     { key: 'timeline', label: ar ? 'التسلسل الزمني' : 'Timeline' },
     ...(summary.canReadCases ? [{ key: 'cases', label: labels.cases, count: cases.total }] : []),
   ];
+  const requested = new URLSearchParams(location.search).get('tab') ?? tab;
+  const active = tabs.find((t) => t.key === requested)?.key ?? 'bids';
   return (
     <>
       <Heading
-        id={job.id}
-        title={job.service}
-        actions={<RequestActions id={job.id} hide="requests" />}
+        title={title}
+        actions={
+          <>
+            {cases.items.map((item) => (
+              <DisputeLink key={item.id} item={item} />
+            ))}
+            <RequestActions request={job} hide="requests" />
+          </>
+        }
       >
-        {details}
+        <DisplayCode item={job} /> · <Status value={job.status} />
       </Heading>
       <Panel>
-        <Facts
-          items={[
-            [ar ? 'صاحب الطلب' : 'Requested by', <Person person={job.client} />],
-            [ar ? 'المدينة' : 'City', job.city],
-            [ar ? 'تاريخ النشر' : 'Published', <Stamp date={job.createdAt} />],
-            [
-              ar ? 'المهني المختار' : 'Selected professional',
-              job.winner ? (
-                <Person person={job.winner.provider} />
-              ) : ar ? (
-                'لم يُختَر مهني'
-              ) : (
-                'No selection'
-              ),
-            ],
-          ]}
-        />
-        {job.description && (
-          <p className="ax-text" dir="auto">
-            {job.description}
-          </p>
-        )}
-        {job.invited && (
-          <p>
-            {ar ? 'وُجّه الطلب إلى ' : 'Invited professional '}
-            <Person person={job.invited} />
-          </p>
-        )}
-        {job.winner && <AcceptedBid bid={job.winner} />}
+        <RequestFacts job={job} />
+        <div className="summary">
+          {job.description && <p dir="auto">{job.description}</p>}
+          {job.invited && (
+            <div>
+              {ar ? 'وُجّه الطلب إلى ' : 'Invited professional '}
+              <PersonLink person={job.invited} size="sm" sub={null} />
+            </div>
+          )}
+        </div>
+        {job.winner && <AcceptedBid bid={job.winner} mode="request" />}
       </Panel>
       <Tabs.Root
-        className="ar-card ax-tabs"
+        className="panel"
         dir={ar ? 'rtl' : 'ltr'}
-        defaultValue={tabs.some((t) => t.key === tab) ? tab : 'bids'}
+        value={active}
+        onValueChange={(selected) => {
+          const params = new URLSearchParams(location.search);
+          params.set('tab', selected);
+          setParams(params, { replace: true, state: location.state, preventScrollReset: true });
+        }}
       >
-        <Tabs.List aria-label={ar ? 'سجلات الطلب' : 'Request records'}>
+        <Tabs.List className="tabs" aria-label={ar ? 'سجلات الطلب' : 'Request records'}>
           {tabs.map((t) => (
-            <Tabs.Trigger key={t.key} value={t.key}>
+            <Tabs.Trigger key={t.key} value={t.key} className={t.key === active ? 'btn on' : 'btn'}>
               {t.label}
               {t.count != null && <span>{t.count}</span>}
             </Tabs.Trigger>
           ))}
         </Tabs.List>
         <Tabs.Content value="bids">
-          {graph.bids.map((b) => (
-            <BidLink key={b.id} bid={b} />
-          ))}
+          {!!graph.bids.length && <ActivityTable section="bids" rows={graph.bids} />}
           <RelationStatus
             label={labels.bids}
             source={bids}
@@ -175,9 +249,7 @@ export function RequestScreen({
           <CompareBids {...graph} />
         </Tabs.Content>
         <Tabs.Content value="chats">
-          {chats.items.map((c) => (
-            <ChatLink key={c.id} chat={c} />
-          ))}
+          {!!chats.items.length && <ActivityTable section="chats" rows={chats.items} />}
           <RelationStatus
             label={labels.chats}
             source={chats}
@@ -192,9 +264,7 @@ export function RequestScreen({
         </Tabs.Content>
         {summary.canReadCases && (
           <Tabs.Content value="cases">
-            {cases.items.map((d) => (
-              <DisputeLink key={d.id} item={d} />
-            ))}
+            {!!cases.items.length && <ActivityTable section="cases" rows={cases.items} />}
             <RelationStatus
               label={labels.cases}
               source={cases}
@@ -210,53 +280,50 @@ export function RequestScreen({
 export function BidScreen({ bid }: { bid: ActivityBid }) {
   const { ar, lang } = useDetail();
   const { provider, request } = bid;
-  const chats = useRelated('chats', request.id, provider.providerId);
-  const cases = useRelated('cases', request.id, provider.providerId);
-  const matching = chats.items.filter(
-    (c) =>
-      provider.providerId &&
-      c.provider.providerId === provider.providerId &&
-      (!c.bookingId || c.bookingId === bid.booking?.id),
+  const chats = useRelated('chats', request, provider);
+  const cases = useRelated('cases', request, provider);
+  const matching = chats.items.filter((room) => linksConversation(room, bid));
+  const disputes = cases.items.filter(
+    (d) => d.booking.bidId === bid.id && d.booking.id === bid.booking?.id,
   );
   return (
     <>
       <Heading
-        title={ar ? 'تفاصيل العرض' : 'Bid details'}
-        id={bid.id}
-        actions={<RequestActions id={request.id} />}
+        title={
+          <>
+            {ar ? 'تفاصيل العرض' : 'Bid details'} <DisplayCode item={bid} />
+          </>
+        }
+        actions={<RequestActions request={request} />}
       >
-        {request.service}
+        {request.title || request.service}
       </Heading>
       <Panel>
         <Parties client={request.client} provider={provider} />
         <Facts
           items={[
-            [ar ? 'القيمة' : 'Amount', <Amount bid={bid} />],
-            [ar ? 'التسعير' : 'Pricing', activityLabel(bid.pricingType, lang)],
-            [ar ? 'تاريخ التقديم' : 'Submitted', <Stamp date={bid.createdAt} />],
-            [ar ? 'حالة العرض' : 'Bid status', <State value={bid.status} />],
+            [
+              ar ? 'قيمة العرض' : 'Amount',
+              <b>
+                <Amount bid={bid} />
+              </b>,
+            ],
+            [ar ? 'طريقة التسعير' : 'Pricing', activityLabel(bid.pricingType, lang)],
+            [ar ? 'تقديم العرض' : 'Submitted', <Stamp value={bid.createdAt} />],
+            [ar ? 'قرار العرض' : 'Bid status', <Status value={bid.status} />],
           ]}
         />
-        {bid.note && (
-          <div>
-            <h2 className="ar-heading">{ar ? 'نص العرض' : 'Bid note'}</h2>
-            <p dir="auto" className="ax-text">
-              {bid.note}
-            </p>
-          </div>
+        <div className="pad bodytext">
+          <h2>{ar ? 'نص العرض' : 'Bid note'}</h2>
+          <p dir="auto">{bid.note || '—'}</p>
+        </div>
+        {(bid.status === 'ACCEPTED' || bid.booking?.bidId === bid.id) && (
+          <AcceptedBid bid={bid} mode="bid" disputes={disputes} />
         )}
-        {bid.status === 'ACCEPTED' && <AcceptedBid bid={bid} link={false} />}
-        {cases.items
-          .filter((d) => d.booking.bidId === bid.id)
-          .map((d) => (
-            <DisputeLink key={d.id} item={d} />
-          ))}
         <RelationStatus label={ar ? 'النزاعات' : 'Disputes'} source={cases} />
       </Panel>
       <Panel title={ar ? 'محادثات الطرفين حول الطلب' : 'Conversations between both parties'}>
-        {matching.map((c) => (
-          <ChatLink key={c.id} chat={c} />
-        ))}
+        {!!matching.length && <ActivityTable section="chats" rows={matching} />}
         <RelationStatus
           label={ar ? 'المحادثات' : 'Conversations'}
           source={{ ...chats, items: matching }}

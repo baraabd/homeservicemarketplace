@@ -9,7 +9,12 @@ interface Monitor {
   awaiting: number;
   held: number;
   autoClosed: number;
-  deadlines: { bookingId: string; autoCloseAt: string | null; held: boolean }[];
+  deadlines: {
+    bookingCode?: string;
+    bookingId: string;
+    autoCloseAt: string | null;
+    held: boolean;
+  }[];
 }
 
 export function CashJobsMonitor() {
@@ -69,7 +74,7 @@ export function CashJobsMonitor() {
           {data.deadlines.map((row) => (
             <div key={row.bookingId}>
               <dt>
-                <bdi>{row.bookingId}</bdi>
+                <bdi>{row.bookingCode ?? row.bookingId}</bdi>
               </dt>
               <dd>
                 {row.held ? (

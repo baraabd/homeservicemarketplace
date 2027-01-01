@@ -548,6 +548,7 @@ export class SupportService {
     };
     return {
       id: row.id,
+      publicCode: row.publicCode,
       ticketNumber: row.ticketNumber,
       revision: row.revision,
       subject: row.subject,

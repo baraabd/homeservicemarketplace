@@ -476,7 +476,7 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
                             >
                               <span>{EXCEPTION_LABELS[lang][item.kind]}</span>
                               <span className="max-w-full break-all font-mono text-xs">
-                                {item.id}
+                                {item.caseCode ?? item.id}
                               </span>
                               <span className="text-xs">
                                 {item.resolvedAt
@@ -580,7 +580,10 @@ export function FinancialOperationsView({ audience }: { audience: FinancialAudie
                 label={t.exception}
                 value={EXCEPTION_LABELS[lang][exception.data.exception.kind]}
               />
-              <Detail label={t.record} value={exception.data.exception.id} />
+              <Detail
+                label={t.record}
+                value={exception.data.exception.caseCode ?? exception.data.exception.id}
+              />
               <Detail
                 label={t.subject}
                 value={
@@ -735,7 +738,7 @@ function FinancialRecords({
       variant="outline"
       className={actionClass}
       onClick={(event) => onOpen(record, event.currentTarget)}
-      aria-label={t.details + ': ' + record.id}
+      aria-label={t.details + ': ' + (record.publicCode ?? record.id)}
     >
       {t.details}
     </Button>
@@ -763,7 +766,7 @@ function FinancialRecords({
             {items.map((record) => (
               <tr key={record.id} className="border-t border-border">
                 <th scope="row" className="max-w-48 break-all p-3 text-start font-mono text-xs">
-                  {record.id}
+                  {record.publicCode ?? record.id}
                 </th>
                 <td className="p-3">
                   <bdi>{formatMoneyMinor(record.amount, lang)}</bdi>
@@ -789,7 +792,7 @@ function FinancialRecords({
         {items.map((record) => (
           <li key={record.id}>
             <Card className="min-w-0 gap-3 p-4">
-              <h3 className="break-all font-mono text-xs">{record.id}</h3>
+              <h3 className="break-all font-mono text-xs">{record.publicCode ?? record.id}</h3>
               <dl className="grid gap-2">
                 <Detail label={t.amount} value={formatMoneyMinor(record.amount, lang)} />
                 <Detail label={t.amountMeaning} value={AMOUNT_LABELS[lang][record.amountMeaning]} />
@@ -830,8 +833,8 @@ function RecordDetails({ record, lang }: { record: FinancialRecordV1; lang: Fina
   const t = FINANCIAL_OPERATIONS_COPY[lang];
   return (
     <dl className="grid min-w-0 gap-4 sm:grid-cols-2">
-      <Detail label={t.record} value={record.id} />
-      <Detail label={t.provider} value={record.providerProfileId} />
+      <Detail label={t.record} value={record.publicCode ?? record.id} />
+      <Detail label={t.provider} value={record.providerCode ?? record.providerProfileId} />
       <Detail label={t.amount} value={formatMoneyMinor(record.amount, lang)} />
       <Detail label={t.amountMeaning} value={AMOUNT_LABELS[lang][record.amountMeaning]} />
       <Detail label={t.status} value={financialStatusLabel(record.status, lang)} />
@@ -839,12 +842,23 @@ function RecordDetails({ record, lang }: { record: FinancialRecordV1; lang: Fina
       {record.dispatchStatus && (
         <Detail label={t.dispatch} value={financialStatusLabel(record.dispatchStatus, lang)} />
       )}
-      {record.paymentIntentId && <Detail label={t.paymentIntent} value={record.paymentIntentId} />}
+      {record.paymentIntentId && (
+        <Detail
+          label={t.paymentIntent}
+          value={record.paymentIntentCode ?? record.paymentIntentId}
+        />
+      )}
       {record.paymentConfirmationId && (
-        <Detail label={t.confirmationId} value={record.paymentConfirmationId} />
+        <Detail
+          label={t.confirmationId}
+          value={record.paymentConfirmationCode ?? record.paymentConfirmationId}
+        />
       )}
       {record.ledgerTransactionId && (
-        <Detail label={t.posting} value={record.ledgerTransactionId} />
+        <Detail
+          label={t.posting}
+          value={record.ledgerTransactionCode ?? record.ledgerTransactionId}
+        />
       )}
       {record.period && (
         <>

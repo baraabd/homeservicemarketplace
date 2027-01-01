@@ -36,6 +36,7 @@ const summary: ActivitySummary = {
 const createdAt = '2026-09-10T09:00:00.000Z';
 const user: ActivityUser = {
   id: 'user-7',
+  publicCode: 'U274M9K2X',
   name: 'ليلى منصور',
   email: 'layla@example.com',
   phoneNumber: null,
@@ -50,6 +51,7 @@ const user: ActivityUser = {
 };
 const request = {
   id: 'request-12',
+  publicCode: 'R278K4M2P',
   service: 'Repairs',
   city: 'Aleppo',
   client: { id: user.id, name: user.name },
@@ -63,9 +65,16 @@ const job = {
   bidCount: 2,
   winner: { provider },
 };
-const draft = { ...request, id: 'draft-5', updatedAt: createdAt, status: 'DRAFT' };
+const draft = {
+  ...request,
+  id: 'draft-5',
+  publicCode: 'D279Q5H7D',
+  updatedAt: createdAt,
+  status: 'DRAFT',
+};
 const chat = {
   id: 'chat-17',
+  publicCode: 'C279Q5H7D',
   request,
   provider,
   association: 'ACCEPTED',
@@ -88,7 +97,7 @@ beforeEach(() => {
   http
     .onGet(directory)
     .reply(({ params }) => [200, { ...page([user]), total: 22, page: params.page }]);
-  http.onGet(path + 'users/' + user.id).reply(200, user);
+  http.onGet(path + 'users/' + user.publicCode).reply(200, user);
   http.onGet(path + 'requests').reply(200, page([job]));
   http.onGet(path + 'drafts').reply(200, page([draft]));
   http.onGet(path + 'bids').reply(200, page([]));
@@ -142,24 +151,27 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
   );
   expect(screen.getByTestId('location')).toBeEmptyDOMElement();
   await screen.findByRole('button', { name: user.name });
-  expect(screen.getByText('layla@example.com').closest('tr')).toBeTruthy();
-  expect(button(/إزالة.*نص البحث/)).toBeVisible();
+  expect(screen.getByText(user.publicCode!).closest('tr')).toBeTruthy();
+  expect(screen.queryByText(user.email!)).toBeNull();
+  expect(button(/إزالة.*المدينة/)).toBeVisible();
   fireEvent.click(await screen.findByRole('button', { name: user.name }));
   expect(await screen.findByRole('heading', { name: user.name })).toBeVisible();
   expect(await screen.findByText(provider.name)).toBeVisible();
-  expect(last('requests')).toEqual({ userId: user.id, limit: 20, page: 1 });
+  expect(last('requests')).toEqual({ userId: user.publicCode, limit: 20, page: 1 });
   fireEvent.click(button(/غير المنشورة/));
-  expect(await screen.findByText(draft.id)).toBeVisible();
-  expect(last('drafts').userId).toBe(user.id);
+  expect(await screen.findByText(draft.publicCode)).toBeVisible();
+  expect(last('drafts').userId).toBe(user.publicCode);
   fireEvent.click(button(/العروض المقبولة/));
   await waitFor(() =>
-    expect(last('bids')).toMatchObject({ activity: 'accepted', userId: user.id }),
+    expect(last('bids')).toMatchObject({ activity: 'accepted', userId: user.publicCode }),
   );
   fireEvent.click(button(/العروض المقدمة/));
-  await waitFor(() => expect(last('bids')).toEqual({ userId: user.id, page: 1, limit: 20 }));
+  await waitFor(() =>
+    expect(last('bids')).toEqual({ userId: user.publicCode, page: 1, limit: 20 }),
+  );
   fireEvent.click(button(/المحادثات/));
-  expect(await screen.findByText(chat.id)).toBeVisible();
-  expect(last('chats').userId).toBe(user.id);
+  expect(await screen.findByText(chat.publicCode)).toBeVisible();
+  expect(last('chats').userId).toBe(user.publicCode);
   expect(http.history.post).toHaveLength(0);
   fireEvent.click(button('رجوع'));
   await screen.findByRole('button', { name: user.name });
@@ -167,11 +179,11 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
   expect(last('users')).toMatchObject({ city: 'Aleppo', activity: 'published' });
 });
 
-it('validates ranges and keeps saved filters local to the section, with pagination reset', async () => {
+it('validates ranges and restores the original section of an in-memory saved search, with pagination reset', async () => {
   mount();
   await screen.findByRole('button', { name: user.name });
   fireEvent.click(button('Next'));
-  expect(await screen.findByText('2 / 2')).toBeVisible();
+  expect(await screen.findByText('Showing 21–21 of 22')).toBeVisible();
   fireEvent.click(button('Advanced filters'));
   input('From', '2026-06-02');
   input('To', '2026-06-01');
@@ -181,22 +193,33 @@ it('validates ranges and keeps saved filters local to the section, with paginati
   input('To', '2026-07-01');
   fireEvent.click(button('Apply filters'));
   await waitFor(() => expect(last('users')).toMatchObject({ page: 1, to: '2026-07-01' }));
-  fireEvent.click(button('Saved searches'));
+  fireEvent.click(button('Save current search'));
   input('Search name', 'June review');
   fireEvent.click(button('Save applied search'));
   expect(button('June review')).toBeVisible();
   fireEvent.click(button('Close'));
   fireEvent.click(button('Clear filters'));
-  await waitFor(() => expect(last('users')).toEqual({ view: 'activity', page: 1, limit: 20 }));
+  await waitFor(() => expect(last('users')).toEqual({ view: 'activity', page: 1, limit: 8 }));
   fireEvent.click(button('Saved searches'));
   fireEvent.click(button('June review'));
   await waitFor(() =>
     expect(last('users')).toMatchObject({ to: '2026-07-01', from: '2026-06-02' }),
   );
   fireEvent.click(screen.getByTestId('section-nav-bids'));
-  await screen.findByText('No matching records.');
+  await screen.findByText('No matching records');
   fireEvent.click(button('Saved searches'));
-  expect(within(screen.getByRole('dialog')).queryByText('June review')).toBeNull();
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'June review' }));
+  await waitFor(() =>
+    expect(last('users')).toMatchObject({ from: '2026-06-02', to: '2026-07-01' }),
+  );
+  expect(screen.getByTestId('section-nav-users')).toHaveAttribute('aria-current', 'page');
+});
+
+it('drills down to winning bids even when a booked bid has a stale status', async () => {
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /Accepted bids/ }));
+  await waitFor(() => expect(last('bids')).toMatchObject({ activity: 'accepted' }));
+  expect(last('bids')).not.toHaveProperty('status');
 });
 
 it('drills down from filtered analytics to the corresponding published requests', async () => {
@@ -206,7 +229,7 @@ it('drills down from filtered analytics to the corresponding published requests'
   fireEvent.click(button('Apply'));
   await waitFor(() => expect(last('summary')).toMatchObject({ from: '2026-09-01' }));
   fireEvent.click(await screen.findByRole('button', { name: /Aleppo/ }));
-  expect(await screen.findByText(request.id)).toBeVisible();
+  expect(await screen.findByText(request.publicCode)).toBeVisible();
   expect(last('requests')).toMatchObject({ city: 'Aleppo', from: '2026-09-01' });
 });
 
@@ -259,6 +282,36 @@ it('does not downgrade to a legacy directory when permissions are revoked', asyn
   expect(http.history.get.map((r) => r.url)).toEqual([path + 'summary']);
 });
 
+it('keeps focus and scroll on successive keyboard tab changes within the request', async () => {
+  http.onGet(path + 'requests/' + job.publicCode).reply(200, {
+    ...job,
+    winner: null,
+    bidCount: 0,
+    events: [],
+  });
+  http.onGet(path + 'cases').reply(200, page([]));
+  mount('?view=requests&record=' + job.publicCode);
+  const bids = await screen.findByRole('tab', { name: /Bids/ }, { timeout: 5000 });
+  const chats = screen.getByRole('tab', { name: /Conversations/ });
+  const timeline = screen.getByRole('tab', { name: 'Timeline' });
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  vi.stubGlobal('scrollY', 360);
+  try {
+    bids.focus();
+    fireEvent.keyDown(bids, { key: 'ArrowRight' });
+    await waitFor(() => expect(chats).toHaveAttribute('aria-selected', 'true'));
+    expect(chats).toHaveFocus();
+    fireEvent.keyDown(chats, { key: 'ArrowRight' });
+    await waitFor(() => expect(timeline).toHaveAttribute('aria-selected', 'true'));
+    expect(timeline).toHaveFocus();
+    expect(screen.getByTestId('location')).toHaveTextContent('tab=timeline');
+    expect(scroll).not.toHaveBeenCalled();
+  } finally {
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('allows request maps while rejecting malformed or irrelevant detail paths', () => {
   expect(readActivityLocation('?view=requests&record=job-1&tab=map').detail).toMatchObject({
     kind: 'map',
@@ -301,7 +354,7 @@ it('opens account controls separately and refreshes the activity directory after
 
 it('matches advanced bid criteria and removes a single filter without losing the others', async () => {
   mount('?view=bids');
-  await screen.findByText('No matching records.');
+  await screen.findByText('No matching records');
   input('Pricing', 'HOURLY');
   await waitFor(() => expect(last('bids')).toMatchObject({ unit: 'HOURLY' }));
   fireEvent.click(button('Advanced filters'));
@@ -320,6 +373,6 @@ it('matches advanced bid criteria and removes a single filter without losing the
   );
   fireEvent.click(button(/Remove.*Pricing/));
   await waitFor(() =>
-    expect(last('bids')).toEqual({ page: 1, limit: 20, min: 9.25, max: 12.5, pro: 'p1' }),
+    expect(last('bids')).toEqual({ page: 1, limit: 8, min: 9.25, max: 12.5, pro: 'p1' }),
   );
 });

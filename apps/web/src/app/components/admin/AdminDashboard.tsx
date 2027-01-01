@@ -37,9 +37,9 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, en: 'Dashboard', ar: 'لوحة التحكم' },
   { id: 'catalog', icon: LayoutGrid, en: 'Services', ar: 'إدارة الخدمات' },
   { id: 'users', icon: Users, en: 'User Control', ar: 'إدارة المستخدمين' },
+  { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
-  { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'programs', icon: Gift, en: 'Ambassadors & rewards', ar: 'السفراء والمكافآت' },
   { id: 'tracking', icon: ChartNoAxesCombined, en: 'Visit analytics', ar: 'تحليلات الزيارات' },
   { id: 'technical-errors', icon: Activity, en: 'Error monitor', ar: 'مراقبة الأخطاء' },
@@ -227,7 +227,7 @@ export function AdminDashboard() {
       >
         {isAr ? 'انتقل إلى المحتوى' : 'Skip to content'}
       </a>
-      <div className="flex min-h-screen">
+      <div data-admin-layout className="flex min-h-screen">
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col overflow-y-auto bg-slate-900 dark:bg-slate-950 lg:flex">
           {brand}
           {navigation()}

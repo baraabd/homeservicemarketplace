@@ -16,7 +16,7 @@ export function SupportTicketInfo({
     <div className="space-y-2 text-sm">
       <p className="flex flex-wrap gap-x-3 gap-y-1">
         <span className="font-semibold" data-testid="support-ticket-number">
-          {ar ? 'التذكرة' : 'Ticket'} <bdi>#{ticket.ticketNumber}</bdi>
+          {ar ? 'التذكرة' : 'Ticket'} <bdi>#{ticket.publicCode ?? ticket.ticketNumber}</bdi>
         </span>
         <span data-testid="support-ticket-status">{supportStatusLabel(ticket.status, ar)}</span>
       </p>

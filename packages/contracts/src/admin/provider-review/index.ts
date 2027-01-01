@@ -41,6 +41,7 @@ export interface AdminProviderReviewBlocker {
 /** Admin facts are independently named. A VERIFIED case is not a work-access answer. */
 export interface AdminProviderReview {
   provider: {
+    publicCode?: string;
     id: string;
     userId: string | null;
     displayName: string;
@@ -54,6 +55,7 @@ export interface AdminProviderReview {
   /** Opaque content revision. Echo it exactly; clients never derive one. */
   revision: string;
   submission: {
+    publicCode?: string;
     id: string;
     submittedAt: string;
     policyVersion: string;

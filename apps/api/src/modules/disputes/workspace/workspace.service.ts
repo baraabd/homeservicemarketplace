@@ -265,7 +265,7 @@ export class DisputeWorkspaceService {
         const originalVisible = actor.role === 'REVIEWER' || dispute.openedById === actorId;
         return {
           disputeId,
-          reference: disputeId,
+          reference: dispute.publicCode,
           state: w.state,
           revision: w.revision,
           role: actor.role,
@@ -572,7 +572,7 @@ export class DisputeWorkspaceService {
           seekerUserId: { not: actorId },
           providerUserId: { not: actorId },
         },
-        include: { dispute: { select: { priority: true } } },
+        include: { dispute: { select: { priority: true, publicCode: true } } },
         take: 41,
         orderBy: [{ resolutionDueAt: 'asc' }, { disputeId: 'asc' }],
         ...(query.cursor ? { cursor: { disputeId: query.cursor }, skip: 1 } : {}),
@@ -581,7 +581,7 @@ export class DisputeWorkspaceService {
         counts: { all, unassigned, overdue, appeals: appealCount },
         items: rows.slice(0, 40).map((w) => ({
           disputeId: w.disputeId,
-          reference: w.disputeId,
+          reference: w.dispute.publicCode,
           state: w.state,
           revision: w.revision,
           priority: w.dispute.priority,

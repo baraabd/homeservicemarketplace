@@ -1,4 +1,6 @@
 import { Controller, Get, Header, Injectable, Param, UseGuards } from '@nestjs/common';
+import { Transform } from 'class-transformer';
+import { normalizeEntityCode, isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { IsIn, Matches } from 'class-validator';
 import { JwtAuthGuard } from '../../iam/authentication/guards/jwt-auth.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
@@ -19,6 +21,11 @@ class RecordParams {
   @IsIn(Object.keys(marketplaceSelect))
   kind!: MarketplaceKind;
 
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value !== 'string' || value.length > 128) return value;
+    const code = normalizeEntityCode(value);
+    return isValidEntityCode(code) ? code : value;
+  })
   @Matches(/^[A-Za-z0-9_-]{1,128}$/)
   id!: string;
 }

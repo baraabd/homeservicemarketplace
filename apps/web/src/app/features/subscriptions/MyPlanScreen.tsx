@@ -469,7 +469,8 @@ function WebMyPlanScreen() {
                           )}
                         {purchased.map((item) => (
                           <option key={item.id} value={item.id}>
-                            {copy.purchaseReference}: {item.id} — {copy.states[item.status]}
+                            {copy.purchaseReference}: {item.publicCode ?? item.id} —{' '}
+                            {copy.states[item.status]}
                           </option>
                         ))}
                       </select>

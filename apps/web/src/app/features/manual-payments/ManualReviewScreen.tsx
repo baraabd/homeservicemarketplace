@@ -86,7 +86,7 @@ function ManualReviewQueue() {
                       to={`/admin/manual-payments/${encodeURIComponent(item.paymentIntentId)}`}
                     >
                       {t.openReview}
-                      <span className="mp-mono"> · {item.paymentIntentId}</span>
+                      <span className="mp-mono"> · {item.publicCode ?? item.paymentIntentId}</span>
                     </Link>
                   </li>
                 ))}

@@ -1,4 +1,8 @@
-import type { ListAdminProvidersQuery } from '@homeservicemarketplace/contracts';
+import {
+  isValidEntityCode,
+  normalizeEntityCode,
+  type ListAdminProvidersQuery,
+} from '@homeservicemarketplace/contracts';
 import type { Prisma, VerificationCaseState } from '@homeservicemarketplace/database';
 
 export type AdminProviderDirectoryFilters = Omit<
@@ -32,14 +36,26 @@ export function adminProviderWhere(
   args: AdminProviderDirectoryFilters,
 ): Prisma.ProviderProfileWhereInput {
   const and: Prisma.ProviderProfileWhereInput[] = [{ deletedAt: null }];
-  if (args.userId) and.push({ userId: args.userId });
-  if (args.query)
-    and.push({
-      OR: [
-        { displayName: { contains: args.query, mode: 'insensitive' } },
-        { user: { is: { email: { contains: args.query, mode: 'insensitive' } } } },
-      ],
-    });
+  if (args.userId) {
+    const code = normalizeEntityCode(args.userId);
+    and.push(
+      isValidEntityCode(code, 'user')
+        ? { user: { is: { publicCode: code } } }
+        : { userId: args.userId },
+    );
+  }
+  if (args.query) {
+    const code = normalizeEntityCode(args.query);
+    if (isValidEntityCode(code, 'providerProfile')) and.push({ publicCode: code });
+    else if (isValidEntityCode(code, 'user')) and.push({ user: { is: { publicCode: code } } });
+    else
+      and.push({
+        OR: [
+          { displayName: { contains: args.query, mode: 'insensitive' } },
+          { user: { is: { email: { contains: args.query, mode: 'insensitive' } } } },
+        ],
+      });
+  }
   if (args.country) and.push({ serviceAreaCountryCode: args.country.toUpperCase() });
   if (args.identityState)
     and.push(

@@ -38,6 +38,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
   return {
     serviceAreaCityId: null,
     id: 'pp-1',
+    publicCode: 'P268K4M2P',
     userId: null,
     displayName: 'Omar Al-Khalid',
     initials: 'OK',
@@ -105,6 +106,7 @@ function makeProvider(overrides: Partial<ProviderProfile> = {}): ProviderProfile
 function makeBid(overrides: Partial<Bid> = {}, provider = makeProvider()): BidWithProvider {
   return {
     id: 'bid-1',
+    publicCode: 'B268K4M2P',
     isPriorityRanked: false,
     requestId: 'req-1',
     providerId: provider.id,
@@ -130,6 +132,7 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
     currency: null,
     countryCode: null,
     id: 'req-1',
+    publicCode: 'R268K4M2P',
     seekerUserId: 'user-1',
     categoryId: null,
     targetProviderId: null,
@@ -448,6 +451,7 @@ describe('BidsService', () => {
     });
     const out = await makeService(m).listForRequest('user-1', 'req-1');
     expect(out.items[0].provider).toEqual({
+      publicCode: 'P268K4M2P',
       id: 'pp-1',
       displayName: 'Omar Al-Khalid',
       initials: 'OK',

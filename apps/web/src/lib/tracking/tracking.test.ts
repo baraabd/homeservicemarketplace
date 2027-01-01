@@ -116,6 +116,8 @@ describe('private campaign handling', () => {
     expect(outbound.href).not.toContain(session.anonymous_id);
   });
   it.each([
+    ['?ref=y27-%208k4m2p', '/explore/pro?ref=Y278K4M2P'],
+    ['?ref=r27-%208k4m2p', '/explore/pro'],
     ['?ref=1234abcd5678&token=private&returnTo=/admin#secret', '/explore/pro?ref=1234ABCD5678'],
     ['?ref=1234abcd5678&ref=111111111111', '/explore/pro'],
     ['?ref=abc%2F123', '/explore/pro'],

@@ -310,6 +310,7 @@ export class BookingsService {
 function toListItem(row: BookingWithRelations): BookingListItem {
   const snapshot = row.request.addressSnapshot as unknown as AddressSnapshot;
   return {
+    publicCode: row.publicCode,
     id: row.id,
     requestId: row.requestId,
     bidId: row.bidId,

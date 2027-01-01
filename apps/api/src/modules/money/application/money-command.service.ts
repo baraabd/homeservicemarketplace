@@ -221,6 +221,7 @@ function intentWire(row: MoneyPaymentIntent): PaymentIntentWireV1 {
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: row.id,
+    publicCode: row.publicCode,
     providerProfileId: row.providerProfileId,
     planVersionId: row.planVersionId,
     method: row.method,
@@ -236,6 +237,7 @@ function refundWire(row: MoneyRefund): RefundWireV1 {
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: row.id,
+    publicCode: row.publicCode,
     paymentConfirmationId: row.paymentConfirmationId,
     amount: toMoneyWire({ amountMinor: row.amountMinor, currency: row.currency }),
     status: row.status,
@@ -247,12 +249,14 @@ function accepted(
   commandId: string,
   resourceType: MoneyCommandAcceptedV1['resourceType'],
   resourceId: string,
+  resourceCode?: string,
 ): MoneyCommandAcceptedV1 {
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     commandId,
     resourceType,
     resourceId,
+    ...(resourceCode ? { resourceCode } : {}),
     status: 'ACCEPTED',
   };
 }
@@ -407,7 +411,7 @@ export class MoneyCommandService {
           },
         });
         return {
-          value: accepted(commandId, 'COLLECTION', attempt.id),
+          value: accepted(commandId, 'COLLECTION', attempt.id, attempt.publicCode),
           authority: {
             binding,
             amount: toMoneyWire({ amountMinor: intent.totalMinor, currency: intent.currency }),
@@ -445,7 +449,7 @@ export class MoneyCommandService {
         if (!this.collection.isConfigured(binding))
           throw unavailableMoneyPort('MONEY_COLLECTION_UNAVAILABLE');
         return {
-          value: accepted(commandId, 'COLLECTION', paymentAttemptId),
+          value: accepted(commandId, 'COLLECTION', paymentAttemptId, current.publicCode),
           authority: {
             binding,
             amount: toMoneyWire({ amountMinor: intent.totalMinor, currency: intent.currency }),
@@ -605,6 +609,7 @@ export class MoneyCommandService {
           value: {
             contractVersion: MONEY_CONTRACT_VERSION,
             id: row.id,
+            publicCode: row.publicCode,
             paymentConfirmationId: confirmation.id,
             amount: request.amount,
             reasonCode: row.reasonCode,
@@ -1667,7 +1672,7 @@ export class MoneyCommandService {
           });
         await this.enqueueRefund(refundId, commandId, tx);
         return {
-          value: accepted(commandId, 'REFUND', refund.id),
+          value: accepted(commandId, 'REFUND', refund.id, refund.publicCode),
           authority: {
             dispatchId: dispatch.id,
             binding,

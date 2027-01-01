@@ -6,7 +6,7 @@ import { adminUsersQueryKeys } from '@/lib/admin/admin-users-api';
 import { requestStatus } from '../../admin-provider-review/api';
 import { accessPath, privateOptions, useDetail } from './detail-data';
 
-export function useCaseReview(id?: string) {
+export function useCaseReview(id?: string, onDenied?: () => void) {
   const { viewer, summary } = useDetail();
   const client = useQueryClient();
   const key = [...adminUsersQueryKeys.root, 'activity', viewer, 'review', id];
@@ -46,7 +46,10 @@ export function useCaseReview(id?: string) {
     } catch (error) {
       if (!controller.signal.aborted) {
         setFailed(true);
-        if ([401, 403, 404].includes(requestStatus(error) ?? 0)) void query.refetch();
+        if ([401, 403, 404, 410].includes(requestStatus(error) ?? 0)) {
+          if (onDenied) onDenied();
+          else void query.refetch();
+        }
       }
       return false;
     } finally {

@@ -84,6 +84,7 @@ export interface SupportMessageView {
 }
 
 export interface SupportTicketSummaryView {
+  publicCode?: string;
   id: string;
   ticketNumber: number;
   revision: number;

@@ -85,12 +85,17 @@ async function resolveAudience(tx: PrismaTx, source: MarketplacePayload): Promis
     case 'published': {
       const request = await tx.serviceRequest.findFirst({
         where: { id: source.requestId, ...openRequest },
-        select: { seekerUserId: true },
+        select: { seekerUserId: true, publicCode: true },
       });
       if (!request) return null;
       return {
-        participants: [{ userId: request.seekerUserId, vars: { ...source, audience: 'customer' } }],
-        admin: { ...source, audience: 'admin' },
+        participants: [
+          {
+            userId: request.seekerUserId,
+            vars: { event, requestId: request.publicCode, audience: 'customer' },
+          },
+        ],
+        admin: { event, requestId: request.publicCode, audience: 'admin' },
       };
     }
     case 'bidReceived': {
@@ -100,10 +105,10 @@ async function resolveAudience(tx: PrismaTx, source: MarketplacePayload): Promis
           ...pendingOffer,
           request: openRequest,
         },
-        select: { requestId: true, request: { select: { seekerUserId: true } } },
+        select: { publicCode: true, request: { select: { seekerUserId: true, publicCode: true } } },
       });
       if (!bid) return null;
-      const vars = { ...source, requestId: bid.requestId };
+      const vars = { ...source, bidId: bid.publicCode, requestId: bid.request.publicCode };
       return {
         participants: [
           { userId: bid.request.seekerUserId, vars: { ...vars, audience: 'customer' } },
@@ -118,10 +123,19 @@ async function resolveAudience(tx: PrismaTx, source: MarketplacePayload): Promis
           ...acceptedBooking,
           request: { deletedAt: null },
         },
-        select: { seekerUserId: true, requestId: true, provider: { select: { userId: true } } },
+        select: {
+          seekerUserId: true,
+          publicCode: true,
+          request: { select: { publicCode: true } },
+          provider: { select: { userId: true } },
+        },
       });
       if (!booking) return null;
-      const vars = { ...source, requestId: booking.requestId };
+      const vars = {
+        ...source,
+        bookingId: booking.publicCode,
+        requestId: booking.request.publicCode,
+      };
       const participants: Participant[] = [
         { userId: booking.seekerUserId, vars: { ...vars, audience: 'customer' } },
       ];

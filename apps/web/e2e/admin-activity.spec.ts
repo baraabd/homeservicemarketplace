@@ -1,12 +1,20 @@
 import { expect, test } from '@playwright/test';
 import type {
   ActivityBid,
+  ActivityCase,
+  ActivityCaseReview,
   ActivityChat,
   ActivityRequest,
   ActivitySummary,
   ActivityUser,
 } from '@homeservicemarketplace/contracts';
-import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } from './fixtures';
+import {
+  ADMIN_USER_ROWS,
+  expectNoHorizontalPageOverflow,
+  seedLanguage,
+  signedInAdmin,
+  stubApi,
+} from './fixtures';
 
 // The journey runs against the same stubbed admin shell as admin-rtl.spec.ts.
 // Do not persist message contents in test screenshots, traces, or video.
@@ -36,6 +44,7 @@ const summary: ActivitySummary = {
 };
 const customer: ActivityUser = {
   id: 'customer-1',
+  publicCode: 'U274M9K2X',
   name: 'ليلى محمود',
   email: 'activity@example.com',
   phoneNumber: null,
@@ -48,15 +57,23 @@ const customer: ActivityUser = {
   adminAccessRequestStatus: null,
   counts: { requests: 1, drafts: 0, bids: 0, accepted: 0, chats: 1, cases: null },
 };
-const provider = { id: 'worker-1', providerId: 'provider-1', name: 'أحمد حسن' };
+const provider = {
+  id: 'worker-1',
+  publicCode: 'U277N2D5Q',
+  providerId: 'provider-1',
+  providerCode: 'P277N2D5Q',
+  name: 'أحمد حسن',
+};
 const request = {
   id: 'repair-1',
-  client: { id: customer.id, name: customer.name },
+  publicCode: 'R278K4M2P',
+  client: { id: customer.id, name: customer.name, publicCode: customer.publicCode },
   service: 'إصلاح المكيف',
   city: customer.city,
 };
 const bid: ActivityBid = {
   id: 'bid-1',
+  publicCode: 'B278K4M2P',
   request,
   provider,
   amount: 250000,
@@ -66,7 +83,13 @@ const bid: ActivityBid = {
   status: 'ACCEPTED',
   note: 'أجور الفحص فقط',
   createdAt: instant,
-  booking: { id: 'booking-1', bidId: 'bid-1', status: 'IN_PROGRESS', createdAt: instant },
+  booking: {
+    id: 'booking-1',
+    publicCode: 'K278K4M2P',
+    bidId: 'bid-1',
+    status: 'IN_PROGRESS',
+    createdAt: instant,
+  },
 };
 const job: ActivityRequest = {
   ...request,
@@ -80,6 +103,7 @@ const job: ActivityRequest = {
 };
 const room: ActivityChat = {
   id: 'thread-1',
+  publicCode: 'C278K4M2P',
   request,
   provider,
   bookingId: 'booking-1',
@@ -101,13 +125,13 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
     me: signedInAdmin(),
     extra: {
       '/activity/summary': summary,
-      '/activity/users/customer-1': customer,
+      ['/activity/users/' + customer.publicCode]: customer,
       '/admin/users?': pageOf(customer),
-      '/activity/requests/repair-1': job,
+      ['/activity/requests/' + job.publicCode]: job,
       '/activity/requests': pageOf(job),
-      '/activity/bids/bid-1': bid,
+      ['/activity/bids/' + bid.publicCode]: bid,
       '/activity/bids': pageOf(bid),
-      '/activity/chats/thread-1': room,
+      ['/activity/chats/' + room.publicCode]: room,
       '/activity/chats': pageOf(room),
     },
   });
@@ -144,24 +168,55 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
   const profileRequests = page.waitForRequest((req) =>
     new URL(req.url()).pathname.endsWith('/activity/requests'),
   );
-  await account.click();
-  expect(new URL((await profileRequests).url()).searchParams.get('userId')).toBe(customer.id);
-  await button(/إصلاح المكيف.*repair-1/).click();
-  await expect(page.getByText(/اختار العميل عرض/)).toContainText(provider.name);
+  await account.press('Enter');
+  expect(new URL((await profileRequests).url()).searchParams.get('userId')).toBe(
+    customer.publicCode,
+  );
+  await expect(page.getByRole('heading', { name: customer.name })).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
+  await button(/إصلاح المكيف.*R278K4M2P/).press('Space');
+  await expect(page).toHaveURL(/record=R278K4M2P/);
+  await expect(page.getByText(/اختار العميل عرض/)).toContainText(provider.name);
+  await expect(page.getByText(/اختار العميل عرض/)).toContainText('2,500 ل.س');
+  await expectNoHorizontalPageOverflow(page);
+  const tabs = page.getByRole('tablist', { name: 'سجلات الطلب' });
+  await tabs.getByRole('tab', { name: /العروض/ }).press('End');
+  await expect(tabs.getByRole('tab', { name: 'التسلسل الزمني' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.getByText('إنشاء الحجز')).toBeVisible();
+  await button('خريطة الطلب').click();
+  await expect(page.getByText('اختاره العميل')).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await button('رجوع').click();
+  await expect(tabs.getByRole('tab', { name: 'التسلسل الزمني' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await button('تفاصيل العرض').click();
+  await expect(page).toHaveURL(/record=B278K4M2P/);
   await expect(page.getByText(bid.note!)).toBeVisible();
-  await button(/أحمد حسن.*رسائل/).click();
+  await button(/ليلى محمود.*C278K4M2P/).click();
+  await expect(page).toHaveURL(/record=C278K4M2P/);
   await expect(page.getByText('الرسائل محمية')).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
   expect(calls).toEqual([]);
+  await button('تحديد سبب الاطلاع').press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'تسجيل سبب الاطلاع' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(button('تحديد سبب الاطلاع')).toBeFocused();
+  expect(calls).toEqual([]);
+  await button('تحديد سبب الاطلاع').press('Space');
   await expect(button('فتح للقراءة')).toBeDisabled();
   await page.getByRole('combobox', { name: 'سبب الاطلاع' }).selectOption('SUPPORT');
   await page.getByRole('textbox', { name: 'رقم تذكرة الدعم' }).fill('٢٥٩');
   await button('فتح للقراءة').click();
   await expect(page.getByText(privateText)).toBeVisible();
   await expectNoHorizontalPageOverflow(page);
-  await button('إخفاء المحتوى').click();
+  await button('إخفاء الرسائل').click();
   await expect(page.getByText(privateText)).toHaveCount(0);
   await expect
     .poll(() => calls)
@@ -175,10 +230,136 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
   const persisted = await page.evaluate(() =>
     JSON.stringify([location.href, history.state, localStorage, sessionStorage]),
   );
+  for (const key of [customer.id, job.id, bid.id, room.id]) expect(page.url()).not.toContain(key);
   expect(persisted).not.toContain(privateText);
   expect(persisted).not.toContain(grantId);
   await page.reload();
   await expect(page.getByText('الرسائل محمية')).toBeVisible({ timeout: 45000 });
   await expect(page.getByText(privateText)).toHaveCount(0);
   expect(calls).toHaveLength(2);
+});
+
+test('a narrow keyboard session can find an account and open its permission-aware drawer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await seedLanguage(page, 'ar');
+  const user = { ...customer, adminAccessRequestStatus: 'PENDING' };
+  await stubApi(page, {
+    me: { ...signedInAdmin(), isPrimaryAdmin: false },
+    users: [
+      {
+        ...ADMIN_USER_ROWS[0],
+        id: customer.id,
+        firstName: 'ليلى',
+        lastName: 'محمود',
+        email: customer.email,
+      },
+    ],
+    extra: {
+      '/activity/summary': summary,
+      '/admin/users?': pageOf(user),
+    },
+  });
+  await page.goto('/admin/users');
+  const search = page.getByPlaceholder('ابحث بالاسم، رقم الهاتف، البريد أو المعرّف');
+  await expect(search).toBeVisible({ timeout: 90000 });
+  await page.keyboard.press('Control+k');
+  const lookup = page.getByRole('dialog', { name: 'بحث برقم الطلب' });
+  await expect(lookup).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(lookup).toHaveCount(0);
+  const response = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === '/v1/admin/users' && url.searchParams.get('query') === customer.name;
+  });
+  await search.fill(customer.name);
+  await search.press('Enter');
+  expect((await response).status()).toBe(200);
+  const row = page.locator('tbody tr').filter({ hasText: customer.name });
+  await expect(row.getByTestId('cell-roles')).toContainText('عميل');
+  await expect(row.getByTestId('cell-account-status')).toContainText('نشط');
+  await expect(row.getByTestId('cell-admin-access')).toContainText('قيد المراجعة');
+  await expectNoHorizontalPageOverflow(page);
+  await row.getByTestId('cell-roles').press('Enter');
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText(/الأدوار للعرض فقط/)).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'إضافة دور مهني' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(search).toHaveValue(customer.name);
+  await row.getByTestId('cell-account-status').press('Space');
+  await expect(drawer.getByRole('button', { name: 'تعليق', exact: true })).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+});
+
+test('a pinned message is a reference and cannot bypass a fresh dispute check', async ({
+  page,
+}) => {
+  const dispute: ActivityCase = {
+    id: 'case-1',
+    publicCode: 'N278K4M2P',
+    request,
+    provider,
+    booking: bid.booking!,
+    status: 'OPEN',
+    priority: 'HIGH',
+    createdAt: instant,
+    reason: 'تكلفة قطعة إضافية',
+    description: null,
+  };
+  const review: ActivityCaseReview = {
+    canWrite: false,
+    notesAvailable: true,
+    notes: [],
+    pins: [
+      {
+        messageId: 'external-1',
+        conversationId: room.id,
+        conversationCode: room.publicCode,
+        authorName: 'المراجع',
+        createdAt: instant,
+      },
+    ],
+  };
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/activity/summary': { ...summary, canReadCases: true, openCases: 1 },
+      ['/activity/cases/' + dispute.publicCode]: dispute,
+      '/activity/cases': pageOf(dispute),
+      ['/activity/access/cases/' + dispute.id]: review,
+      ['/activity/chats/' + room.publicCode]: room,
+      '/activity/chats': pageOf(room),
+      ['/activity/bids/' + bid.id]: bid,
+      '/activity/bids': pageOf(bid),
+    },
+  });
+  const received: unknown[] = [];
+  const rawError = 'Synthetic private denial 1327';
+  await page.route('**/v1/admin/activity/access/chats/' + room.id, async (route) => {
+    received.push(route.request().postDataJSON());
+    await route.fulfill({ status: 403, json: { message: rawError } });
+  });
+  await page.goto('/admin/users?view=cases&record=' + dispute.publicCode);
+  await expect(page.getByText(dispute.reason)).toBeVisible();
+  await expect(page.getByText(bid.note!)).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await page.getByRole('button', { name: /مرجع محمي/ }).press('Enter');
+  await expect(page.getByText('الرسائل محمية')).toBeVisible();
+  expect(received).toEqual([]);
+  await page.getByRole('button', { name: 'تحديد سبب الاطلاع' }).click();
+  const dialog = page.getByRole('dialog', { name: 'تسجيل سبب الاطلاع' });
+  await dialog.getByRole('combobox', { name: 'سبب الاطلاع' }).selectOption('DISPUTE');
+  await expect(dialog.getByRole('textbox', { name: 'النزاع المرتبط بالحجز' })).toHaveValue(
+    dispute.publicCode!,
+  );
+  await dialog.getByRole('button', { name: 'فتح للقراءة' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('تعذّر منح الإذن');
+  await expect(page.getByText(rawError)).toHaveCount(0);
+  expect(received).toEqual([{ reason: 'DISPUTE', reference: dispute.publicCode }]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('الرسائل محمية')).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
 });

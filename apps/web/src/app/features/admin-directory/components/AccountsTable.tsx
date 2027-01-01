@@ -133,6 +133,11 @@ export function AccountsTable({
                       >
                         <bdi>{name}</bdi>
                       </button>
+                      {user.publicCode && (
+                        <bdi className="ar-muted text-xs" dir="ltr">
+                          {user.publicCode}
+                        </bdi>
+                      )}
                       <p className="ar-muted text-xs">
                         <bdi dir="ltr">{user.email ?? user.phoneNumber ?? '—'}</bdi>
                       </p>

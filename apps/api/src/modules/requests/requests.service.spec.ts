@@ -86,6 +86,7 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
     currency: null,
     countryCode: null,
     id: 'req-1',
+    publicCode: 'R268K4M2P',
     targetProviderId: null,
     seekerUserId: 'user-1',
     categoryId: 'cat-1',

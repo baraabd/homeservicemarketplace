@@ -1,120 +1,157 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { Bookmark, BookmarkPlus, Trash2, X } from 'lucide-react';
+import { Bookmark, BookmarkCheck, BookmarkPlus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { useLang } from '../../i18n/LanguageContext';
-import type { ReviewLanguage } from '../admin-provider-review/copy';
+import { Modal } from './primitives';
+import { useDetail } from './detail/detail-data';
+import { withoutEmptyFilters, type ActivitySearch } from './activity-filters';
 import type { ActivityQuery } from '@homeservicemarketplace/contracts';
-import type { ActivitySearch } from './activity-filters';
-
-export type SavedControls = {
-  scope: string;
-  saved: ActivitySearch[];
-  update: (searches: ActivitySearch[]) => void;
-};
+import type { ActivityArea } from './navigation';
+import { areaLabel } from './activity-labels';
 
 export function SavedSearches({
-  lang,
-  filters,
-  apply,
+  save,
   scope,
+  filters,
   saved,
+  apply,
   update,
-}: SavedControls & {
-  lang: ReviewLanguage;
+}: {
+  save?: boolean;
+  scope: ActivityArea;
   filters: ActivityQuery;
-  apply: (value: ActivityQuery) => void;
+  saved: ActivitySearch[];
+  apply: (scope: ActivityArea, filters: ActivityQuery) => void;
+  update: (value: ActivitySearch[]) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const { darkMode } = useLang();
-  const ar = lang === 'ar';
-  const title = ar ? 'البحث المحفوظ' : 'Saved searches';
-  const scoped = saved.filter((row) => row.scope === scope);
-  const hasFilters = Object.keys(filters).some((key) => key !== 'page');
+  const { lang, ar } = useDetail();
+  const [mode, setMode] = useState<'save' | 'list'>();
+  const [name, setName] = useState('');
+  const label = ar ? 'البحث المحفوظ' : 'Saved searches';
+  const add = ar ? 'حفظ البحث الحالي' : 'Save current search';
+  const close = () => {
+    setMode(undefined);
+    setName('');
+  };
+  const duplicate = saved.some((s) => s.name === name.trim());
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger type="button" className="ar-button" title={title} aria-label={title}>
-        <Bookmark aria-hidden size={18} />
-        {scoped.length > 0 && <span>{scoped.length}</span>}
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50" />
-        <Dialog.Content
-          className={(darkMode ? 'dark ' : '') + 'admin-review activity-dialog'}
-          dir={ar ? 'rtl' : 'ltr'}
-          lang={lang}
+    <>
+      {save ? (
+        <button
+          type="button"
+          className="btn only savebtn"
+          title={add}
+          aria-label={add}
+          onClick={() => setMode('save')}
         >
-          <div className="activity-dialog-header">
-            <Dialog.Title className="ar-heading">{title}</Dialog.Title>
-            <Dialog.Close className="ar-button" aria-label={ar ? 'إغلاق' : 'Close'}>
-              <X size={18} />
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className="ar-muted">
-            {ar
-              ? 'تُحفظ خيارات البحث المطبّقة لهذا القسم فقط حتى مغادرة إدارة المستخدمين.'
-              : 'Applied filters are saved for this section until you leave the user directory.'}
-          </Dialog.Description>
-          {hasFilters ? (
+          <BookmarkPlus size={18} />
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="btn savedbtn"
+          aria-label={label}
+          onClick={() => setMode('list')}
+        >
+          <Bookmark size={18} />
+          {label}
+          {!!saved.length && ' (' + saved.length + ')'}
+        </button>
+      )}
+      {mode && (
+        <Modal title={mode === 'save' ? (ar ? 'حفظ البحث' : 'Save search') : label} onClose={close}>
+          {mode === 'save' ? (
             <form
-              className="ar-stack"
-              onSubmit={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                const name = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-                if (!name) return;
-                const next = { scope, name, filters: { ...filters, page: 1 } };
-                update([next, ...saved.filter((row) => row.scope !== scope || row.name !== name)]);
-                event.currentTarget.reset();
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!name.trim() || duplicate) return;
+                update([
+                  ...saved,
+                  {
+                    name: name.trim(),
+                    scope,
+                    filters: withoutEmptyFilters({
+                      ...filters,
+                      page: undefined,
+                      cursor: undefined,
+                    }),
+                  },
+                ]);
+                setName('');
+                setMode('list');
               }}
             >
-              <label className="ad-filter-label">
-                <span>{ar ? 'اسم البحث' : 'Search name'}</span>
+              <label className="field">
+                {ar ? 'اسم البحث' : 'Search name'}
                 <input
-                  type="text"
-                  name="name"
-                  className="ar-input"
-                  pattern=".*\S.*"
-                  maxLength={54}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                   required
-                  autoComplete="off"
+                  maxLength={52}
+                  placeholder={ar ? 'مثل طلبات حلب دون عروض' : 'E.g. Unanswered requests'}
                 />
               </label>
-              <button className="ar-button ar-button-primary" type="submit">
-                <BookmarkPlus size={18} aria-hidden />
-                {ar ? 'حفظ البحث الحالي' : 'Save applied search'}
-              </button>
+              <p className="formsub">
+                {ar
+                  ? 'تُحفظ شروط البحث والترتيب في الذاكرة حتى مغادرة إدارة المستخدمين.'
+                  : 'Searches remain in memory until you leave the user directory.'}
+              </p>
+              {duplicate && (
+                <p role="alert">{ar ? 'هذا الاسم مستخدم بالفعل' : 'Name already in use'}</p>
+              )}
+              <div className="formfoot">
+                <button type="button" className="btn" onClick={close}>
+                  {ar ? 'إلغاء' : 'Cancel'}
+                </button>
+                <button type="submit" disabled={!name.trim() || duplicate} className="btn primary">
+                  {ar ? 'حفظ' : 'Save applied search'}
+                </button>
+              </div>
             </form>
           ) : (
-            <p>
-              {ar ? 'طبّق شروط البحث أولًا لتتمكن من حفظها.' : 'Apply filters first to save them.'}
-            </p>
+            <div className="stored">
+              {saved.length ? (
+                saved.map((row) => (
+                  <div className="between" key={row.name}>
+                    <button
+                      type="button"
+                      aria-label={row.name}
+                      className="btn plain"
+                      onClick={() => {
+                        apply(row.scope, row.filters);
+                        close();
+                      }}
+                    >
+                      <BookmarkCheck size={18} />
+                      <span className="stack">
+                        <b>{row.name}</b>
+                        <small>{areaLabel[row.scope][lang]}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn only plain"
+                      aria-label={(ar ? 'حذف ' : 'Delete ') + row.name}
+                      onClick={() => update(saved.filter((item) => item !== row))}
+                    >
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="empty">
+                  <span className="stamp gray">
+                    <Bookmark />
+                  </span>
+                  <b>{ar ? 'لا توجد عمليات بحث محفوظة' : 'No saved searches'}</b>
+                  <button type="button" className="btn" onClick={() => setMode('save')}>
+                    <BookmarkPlus size={18} />
+                    {add}
+                  </button>
+                </div>
+              )}
+            </div>
           )}
-          <ul>
-            {scoped.map((item) => (
-              <li key={item.name} className="activity-dialog-header">
-                <button
-                  type="button"
-                  className="ar-button"
-                  onClick={() => {
-                    apply(item.filters);
-                    setOpen(false);
-                  }}
-                >
-                  {item.name}
-                </button>
-                <button
-                  type="button"
-                  className="ar-button"
-                  aria-label={(ar ? 'حذف البحث ' : 'Delete search ') + item.name}
-                  onClick={() => update(saved.filter((row) => row !== item))}
-                >
-                  <Trash2 size={17} aria-hidden />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </Modal>
+      )}
+    </>
   );
 }

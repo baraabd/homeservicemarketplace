@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { ActivityRows, ActivitySummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '@/lib/auth-provider';
 import type { ReviewLanguage } from '../../admin-provider-review/copy';
 import { requestStatus } from '../../admin-provider-review/api';
+import { BackLink } from '../primitives';
 import type { ActivityKind } from '../navigation';
 import { DetailContext, useRecord } from './detail-data';
 import { Failed, Pending } from './DetailPrimitives';
@@ -42,7 +43,8 @@ export function ActivityDetail({ kind, id, lang, tab, summary }: Props) {
   if (!user || isDegraded || logoutState === 'pending') return null;
   return (
     <DetailContext.Provider value={{ lang, summary, viewer: user.id }}>
-      <div className="ad-detail ar-stack" key={user.id + ':' + kind + ':' + id}>
+      <BackLink />
+      <Fragment key={user.id + ':' + kind + ':' + id}>
         {kind === 'requests' || kind === 'map' ? (
           <RecordView kind="requests" id={id}>
             {(job) => <RequestScreen job={job} map={kind === 'map'} tab={tab} />}
@@ -66,7 +68,7 @@ export function ActivityDetail({ kind, id, lang, tab, summary }: Props) {
         ) : (
           <Failed forbidden />
         )}
-      </div>
+      </Fragment>
     </DetailContext.Provider>
   );
 }

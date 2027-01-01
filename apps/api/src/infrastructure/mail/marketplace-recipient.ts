@@ -1,3 +1,4 @@
+import { entityReference } from '../../shared/identity/entity-reference';
 import type { Prisma, PrismaTx } from '@homeservicemarketplace/database';
 
 import type { MarketplaceVars } from './templates/marketplace/definition';
@@ -70,6 +71,8 @@ function verifiedDestination(channel: 'email' | 'whatsapp', to: string): Prisma.
     : { email: to, emailVerifiedAt: { not: null } };
 }
 
+// Previously enqueued envelopes use internal keys. New ones contain public
+// codes and must pass exactly the same owner, status and relation checks.
 // A retry may happen after withdrawal or cancellation. Recheck the record
 // as well as the verified destination and current role before sending it.
 export async function mayDeliverMarketplace(
@@ -85,21 +88,22 @@ export async function mayDeliverMarketplace(
   });
   if (!account || vars.event === 'registered') return Boolean(account);
   const related: Prisma.ServiceRequestWhereInput = {
-    id: vars.requestId,
+    ...entityReference(vars.requestId),
     deletedAt: null,
     ...(vars.audience === 'customer' && { seekerUserId: userId }),
   };
   if (vars.event === 'bidAccepted') {
     related.bookings = {
       some: {
-        id: vars.bookingId,
+        ...entityReference(vars.bookingId),
         ...acceptedBooking,
         ...(vars.audience === 'provider' && { provider: { userId } }),
       },
     };
   } else {
     related.status = openRequest.status;
-    if (vars.event === 'bidReceived') related.bids = { some: { id: vars.bidId, ...pendingOffer } };
+    if (vars.event === 'bidReceived')
+      related.bids = { some: { ...entityReference(vars.bidId), ...pendingOffer } };
   }
   return Boolean(await db.serviceRequest.findFirst({ where: related, select: { id: true } }));
 }

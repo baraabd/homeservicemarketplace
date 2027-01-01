@@ -99,3 +99,15 @@ export {
 } from './editorial';
 
 export { guideArt, guideSource, guidePictureAfter } from './guide-art';
+
+export {
+  ENTITY_CODE_ALPHABET,
+  ENTITY_CODE_ATTEMPTS,
+  ENTITY_CODE_PREFIX,
+  ENTITY_CODE_TIME_ZONE,
+  extractTwoDigitYear,
+  generateEntityCode,
+  isValidEntityCode,
+  normalizeEntityCode,
+} from './entity-code';
+export type { EntityCodeKind } from './entity-code';

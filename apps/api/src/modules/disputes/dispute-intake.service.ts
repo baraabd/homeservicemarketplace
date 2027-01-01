@@ -52,6 +52,7 @@ export class DisputeIntakeService {
     const rows = await this.repository.listBookings(actorUserId, limit + 1, query.cursor);
     const items = rows.slice(0, limit).map((row) => ({
       id: row.id,
+      publicCode: row.publicCode,
       status: row.status,
       role: row.seekerUserId === actorUserId ? ('SEEKER' as const) : ('PROVIDER' as const),
       serviceLabelEn: row.request.category?.labelEn ?? null,
@@ -78,6 +79,7 @@ export class DisputeIntakeService {
     return {
       booking: {
         id: booking.id,
+        publicCode: booking.publicCode,
         status: booking.status,
         serviceLabelEn: booking.request.category?.labelEn ?? null,
         serviceLabelAr: booking.request.category?.labelAr ?? null,

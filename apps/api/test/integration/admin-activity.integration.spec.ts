@@ -1,4 +1,5 @@
 import type {
+  ActivityAccessAuditPage,
   ActivityCaseReview,
   ActivityChatRead,
   ActivityPage,
@@ -155,16 +156,85 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
       const drafts = await admin.request<ActivityPage<'drafts'>>(root + '/drafts' + byUser);
       expect(drafts.body.items.map((d) => d.id)).toEqual([draftId]);
       expect(JSON.stringify(drafts.body)).not.toContain(privateDraft);
-      const draftAccess = root + '/access/drafts/' + draftId;
-      const reason = { reason: 'SAFETY', reference: 'case-123' };
+      const draftAccess = root + '/access/drafts/' + drafts.body.items[0].publicCode;
+      const ticket = await db.supportTicket.create({
+        data: {
+          requesterUserId: users.seeker,
+          subject: 'Synthetic review ticket',
+          creationKey: 'review-' + users.seeker,
+        },
+      });
+      const reason = { reason: 'SAFETY', reference: ticket.publicCode };
+      const role = await db.role.findUniqueOrThrow({ where: { name: users.reviewer } });
+      const secondRole = await db.role.findUniqueOrThrow({ where: { name: users.independent } });
+      const grantPermission = async (key: string, roleId = role.id) => {
+        const permission = await db.permission.findUniqueOrThrow({ where: { key } });
+        const pair = { roleId, permissionId: permission.id };
+        await db.rolePermission.create({ data: pair });
+        return pair;
+      };
+      // The primary administrator also needs the separate, explicitly granted draft permission.
+      expect((await admin.request<ActivitySummary>(root + '/summary')).body.canReadDrafts).toBe(
+        false,
+      );
+      const denied = await admin.request(draftAccess, { method: 'POST', body: reason });
+      expect(denied.status).toBe(403);
+      expect(JSON.stringify(denied.body)).not.toContain(privateDraft);
+      const draftPermission = await grantPermission('request:drafts:read');
+      await grantPermission('request:drafts:read', secondRole.id);
+      expect((await second.request<ActivitySummary>(root + '/summary')).body.canReadDrafts).toBe(
+        false,
+      );
       expect((await second.request(draftAccess, { method: 'POST', body: reason })).status).toBe(
         403,
       );
       expect(
         (await admin.request(draftAccess, { method: 'POST', body: reason })).body.description,
       ).toEqual(privateDraft);
+      await db.supportTicket.update({
+        where: { id: ticket.id },
+        data: { closedAt: new Date(), status: 'CLOSED' },
+      });
+      expect((await admin.request(draftAccess, { method: 'POST', body: reason })).status).toBe(403);
+      expect(
+        (
+          await admin.request(draftAccess, {
+            method: 'POST',
+            body: { ...reason, reference: 'external-unverified' },
+          })
+        ).status,
+      ).toBe(403);
       const job = await admin.request<ActivityRequest>(root + '/requests/' + requestId);
       expect(job.body.winner?.id).toBe(booking.bidId);
+      expect(job.body.publicCode).toMatch(/^R[0-9]{2}[2-9A-HJKMNP-Z]{6}$/);
+      const spaced = (code: string) =>
+        encodeURIComponent(
+          code.slice(0, 1).toLowerCase() +
+            '-' +
+            code.slice(1, 3) +
+            ' ' +
+            code.slice(3).toLowerCase(),
+        );
+      expect(
+        (await admin.request<ActivityRequest>(root + '/requests/' + spaced(job.body.publicCode!)))
+          .body.id,
+      ).toBe(requestId);
+      const match = await admin.request<ActivityPage<'users'>>(
+        directory + '&query=' + spaced(profile.body.publicCode!),
+      );
+      expect(match.body.items.map((u) => u.id)).toEqual([users.seeker]);
+      const combined = root + '/requests' + byUser + '&group=all&limit=1';
+      const firstOrder = await admin.request<ActivityPage<'requests' | 'drafts'>>(combined);
+      expect(firstOrder.body.total).toBe(2);
+      expect(firstOrder.body.nextCursor).toBeTruthy();
+      const lastOrder = await admin.request<ActivityPage<'requests' | 'drafts'>>(
+        combined + '&cursor=' + firstOrder.body.nextCursor,
+      );
+      expect(lastOrder.body.nextCursor).toBeNull();
+      expect([firstOrder.body.items[0].id, lastOrder.body.items[0].id].sort()).toEqual(
+        [requestId, draftId].sort(),
+      );
+      expect(JSON.stringify([firstOrder.body, lastOrder.body])).not.toContain(privateDraft);
       expect(job.body.invited?.providerId).toBe(alternate.id);
       expect(job.body.bidCount).toBe(2);
       expect(JSON.stringify(job.body)).not.toContain('never display street');
@@ -202,15 +272,23 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
       expect(chats.body.total).toBe(2);
       expect(chats.body.items).toHaveLength(1);
       expect(JSON.stringify(chats.body)).not.toContain(hidden);
-      const grantPath = root + '/access/chats/' + room.id;
-      const open = { method: 'POST', body: { reason: 'DISPUTE', reference: dispute.id } };
-      expect((await admin.request(grantPath, open)).status).toBe(403);
-      const permission = await db.permission.findUniqueOrThrow({
-        where: { key: 'provider:messages:read' },
+      const grantPath = root + '/access/chats/' + spaced(room.publicCode);
+      const { publicCode: caseCode } = await db.dispute.findUniqueOrThrow({
+        where: { id: dispute.id },
       });
-      const role = await db.role.findUniqueOrThrow({ where: { name: users.reviewer } });
-      const permissionPair = { roleId: role.id, permissionId: permission.id };
-      await db.rolePermission.create({ data: permissionPair });
+      const open = { method: 'POST', body: { reason: 'DISPUTE', reference: caseCode } };
+      expect((await admin.request(grantPath, open)).status).toBe(403);
+      const permissionPair = await grantPermission('provider:messages:read');
+      expect((await admin.request(grantPath, open)).status).toBe(403);
+      expect((await admin.request<ActivitySummary>(root + '/summary')).body.canReadMessages).toBe(
+        false,
+      );
+      const customerPermission = await grantPermission('customer:messages:read');
+      expect((await admin.request<ActivitySummary>(root + '/summary')).body.canReadMessages).toBe(
+        true,
+      );
+      await db.rolePermission.deleteMany({ where: draftPermission });
+      expect((await admin.request(draftAccess, { method: 'POST', body: reason })).status).toBe(403);
       expect((await admin.request(grantPath, { ...open, csrf: false })).status).toBe(403);
       expect((await admin.request(root + '/access/chats/' + other.id, open)).status).toBe(403);
       const grant = await admin.request<ActivityChatRead>(grantPath, open);
@@ -227,7 +305,7 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
         message.id,
       ]);
       expect((await findMessage('%')).body.items).toEqual([]);
-      const access = root + '/access/cases/' + dispute.id;
+      const access = root + '/access/cases/' + spaced(caseCode);
       const pin = { conversationId: room.id, messageId: message.id, grantId, pinned: true };
       expect(
         (
@@ -242,6 +320,16 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
         body: pin,
       });
       expect(pinned.body.pins.map((p) => p.messageId)).toEqual([message.id]);
+      // Revocation must take effect on the existing grant, regardless of JWT/role caches.
+      await db.rolePermission.deleteMany({ where: customerPermission });
+      const revoked = await findMessage('synthetic');
+      expect(revoked.status).toBe(403);
+      expect(JSON.stringify(revoked.body)).not.toContain(hidden);
+      expect((await admin.request(access + '/pins', { method: 'POST', body: pin })).status).toBe(
+        403,
+      );
+      expect((await admin.request<ActivityCaseReview>(access)).body.pins).toEqual([]);
+      await db.rolePermission.create({ data: customerPermission });
       const note = await admin.request<ActivityCaseReview>(access + '/notes', {
         method: 'POST',
         body: { body: 'Test internal note' },
@@ -266,6 +354,20 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
           where: { conversationId: room.id, lastReadAt: { not: null } },
         }),
       ).toBe(0);
+      await grantPermission('audit:read');
+      const history = await admin.request<ActivityAccessAuditPage>(root + '/access/audit');
+      expect(history.status).toBe(200);
+      expect(history.body.items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ targetCode: room.publicCode, reference: caseCode }),
+          expect.objectContaining({
+            targetCode: drafts.body.items[0].publicCode,
+            reference: ticket.publicCode,
+          }),
+        ]),
+      );
+      for (const secret of [grantId, hidden, privateDraft, 'Test internal note'])
+        expect(JSON.stringify(history.body)).not.toContain(secret);
       const audits = await db.auditEvent.findMany({
         where: { userId: users.reviewer },
         select: { metadata: true },
@@ -273,6 +375,7 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
       for (const secret of [grantId, hidden, privateDraft, 'Test internal note'])
         expect(JSON.stringify(audits)).not.toContain(secret);
     } finally {
+      await db.supportTicket.deleteMany({ where: { requesterUserId: users.seeker } });
       await db.conversation.deleteMany({ where: { request: { seekerUserId: users.seeker } } });
       await db.requestIntakeDraft.deleteMany({ where: { userId: users.seeker } });
       await db.serviceRequest.updateMany({

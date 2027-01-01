@@ -1,3 +1,4 @@
+import { isValidEntityCode, normalizeEntityCode } from '@homeservicemarketplace/contracts';
 import { z } from 'zod';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../../shared/errors/app-error';
@@ -6,15 +7,16 @@ import type { AuthenticatedUser } from '../../iam/authentication/types/authentic
 import { hasCurrentAdminMembership } from '../../iam/authorization/current-admin';
 
 const base = ['user:read:any'];
-const chat = [...base, 'provider:messages:read'];
+const messagePermissions = ['provider:messages:read', 'customer:messages:read'];
 const review = [...base, WORKSPACE_PERMISSIONS.READ];
 const note = [...review, WORKSPACE_PERMISSIONS.REQUEST_INFORMATION];
 export const accessPermissions = {
   base,
-  chat,
+  chat: [...base, ...messagePermissions],
+  draft: [...base, 'request:drafts:read'],
   review,
   note,
-  pin: [...note, 'provider:messages:read'],
+  pin: [...note, ...messagePermissions],
   audit: [...base, 'audit:read'],
 };
 
@@ -24,11 +26,18 @@ const grantId = z.uuid();
 const open = z
   .strictObject({
     reason: z.enum(['DISPUTE', 'SUPPORT', 'SAFETY']),
-    reference: identifier,
+    reference: z
+      .string()
+      .max(128)
+      .transform((raw) => {
+        const code = normalizeEntityCode(raw);
+        return isValidEntityCode(code) ? code : raw;
+      })
+      .pipe(identifier),
   })
   .refine(
     ({ reason, reference }) =>
-      reference.length >= 3 || (reason === 'SUPPORT' && /^[1-9]\d?$/.test(reference)),
+      reference.length >= 3 || (reason !== 'DISPUTE' && /^[1-9]\d?$/.test(reference)),
   );
 export const accessInput = {
   open,
@@ -68,16 +77,24 @@ export function forbidden(): never {
 }
 
 export async function assertReviewer(tx: PrismaTx, actor: AuthenticatedUser, required: string[]) {
+  if (!actor.id || !actor.sessionId || !actor.jti || !actor.roles.includes('admin')) forbidden();
   // Serialize against changes to the actor before re-reading their live grants.
   await tx.$queryRaw(Prisma.sql`SELECT id FROM "User" WHERE id = ${actor.id} FOR SHARE`);
   if (!(await hasCurrentAdminMembership(tx, actor.id, required))) forbidden();
+  const now = new Date();
+  if (
+    actor.accessExpiresAtSeconds !== undefined &&
+    actor.accessExpiresAtSeconds * 1000 <= now.getTime()
+  )
+    forbidden();
   const live = await tx.session.findFirst({
     where: {
       id: actor.sessionId,
       userId: actor.id,
       currentJti: actor.jti,
       revokedAt: null,
-      expiresAt: { gt: new Date() },
+      expiresAt: { gt: now },
+      user: { OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }] },
     },
     select: { id: true },
   });

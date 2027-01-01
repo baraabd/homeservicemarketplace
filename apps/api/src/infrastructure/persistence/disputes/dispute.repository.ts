@@ -26,6 +26,8 @@ type DisputeStatus =
 type DisputePriority = 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
 
 export interface DisputeRow {
+  publicCode?: string;
+  booking?: { publicCode: string };
   id: string;
   bookingId: string;
   openedById: string;
@@ -81,6 +83,7 @@ export class DisputeRepository {
         ...(args.status ? { status: args.status } : {}),
         ...(args.priority ? { priority: args.priority } : {}),
       },
+      include: { booking: { select: { publicCode: true } } },
       take: args.take,
       ...(args.cursor ? { cursor: { id: args.cursor }, skip: 1 } : {}),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -90,6 +93,7 @@ export class DisputeRepository {
   findById(id: string, tx?: PrismaTx): Promise<DisputeRow | null> {
     return this.db(tx).dispute.findFirst({
       where: { id, deletedAt: null, workspace: { is: null } },
+      include: { booking: { select: { publicCode: true } } },
     });
   }
 

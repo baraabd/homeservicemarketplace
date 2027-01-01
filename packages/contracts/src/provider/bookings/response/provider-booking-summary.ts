@@ -27,6 +27,7 @@ export interface ProviderBookingServiceRef {
 // snapshot (line1 included) because acceptance has already happened —
 // the provider needs the precise location to perform the job.
 export interface ProviderBookingSummary {
+  publicCode?: string;
   execution?: CashExecution;
   id: string;
   requestId: string;

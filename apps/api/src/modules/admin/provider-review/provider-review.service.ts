@@ -85,6 +85,7 @@ export class AdminProviderReviewService {
     return {
       provider: {
         id: profile.id,
+        publicCode: profile.publicCode,
         userId: profile.userId,
         displayName: profile.displayName,
         email: profile.user?.email ?? null,
@@ -98,6 +99,7 @@ export class AdminProviderReviewService {
       submission: submission
         ? {
             id: submission.id,
+            publicCode: submission.publicCode,
             submittedAt: submission.submittedAt.toISOString(),
             policyVersion: submission.policyVersion,
             decision: submission.decision,

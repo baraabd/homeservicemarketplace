@@ -41,6 +41,7 @@ export function toProviderProfileSummary(
     icon: link.serviceCategory.icon,
   }));
   return {
+    publicCode: row.publicCode,
     id: row.id,
     displayName: row.displayName,
     initials: row.initials,

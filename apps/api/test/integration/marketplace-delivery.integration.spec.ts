@@ -87,7 +87,7 @@ suite('marketplace mail and WhatsApp on PostgreSQL', () => {
   });
 
   it('commits two independent intents per intended account and replays without duplicate sends', async () => {
-    await client.serviceRequest.create({
+    const { publicCode: requestCode } = await client.serviceRequest.create({
       data: {
         id: 'r1',
         seekerUserId: 'customer',
@@ -117,10 +117,14 @@ suite('marketplace mail and WhatsApp on PostgreSQL', () => {
     expect(await dispatcher.runOnce()).toBe(4);
     expect(smtp.lastSentTo('customer@example.test')?.html).toContain('<html lang="en" dir="ltr">');
     expect(smtp.lastSentTo('admin@example.test')?.html).toContain('<html lang="ar" dir="rtl">');
-    expect(smtp.lastSentTo('customer@example.test')?.html).toContain('/home/requests/r1');
-    expect(smtp.lastSentTo('admin@example.test')?.html).toContain('/admin/marketplace/requests/r1');
+    expect(smtp.lastSentTo('customer@example.test')?.html).toContain(
+      `/home/requests/${requestCode}`,
+    );
+    expect(smtp.lastSentTo('admin@example.test')?.html).toContain(
+      `/admin/marketplace/requests/${requestCode}`,
+    );
 
-    await client.bid.create({
+    const { publicCode: bidCode } = await client.bid.create({
       data: {
         id: 'b1',
         requestId: 'r1',
@@ -139,16 +143,20 @@ suite('marketplace mail and WhatsApp on PostgreSQL', () => {
     expect(await dispatcher.runOnce()).toBe(4);
     expect(whatsapp).toHaveBeenCalledWith(
       '+966500000000',
-      expect.objectContaining({ url: 'https://app.example.test/home/requests/r1/bids/b1' }),
+      expect.objectContaining({
+        url: `https://app.example.test/home/requests/${requestCode}/bids/${bidCode}`,
+      }),
     );
     expect(whatsapp).toHaveBeenCalledWith(
       '+966500000002',
-      expect.objectContaining({ url: 'https://app.example.test/admin/marketplace/bids/b1' }),
+      expect.objectContaining({
+        url: `https://app.example.test/admin/marketplace/bids/${bidCode}`,
+      }),
     );
     expect(smtp.lastSentTo('provider@example.test')).toBeUndefined();
 
     await client.bid.update({ where: { id: 'b1' }, data: { status: 'ACCEPTED' } });
-    await client.booking.create({
+    const { publicCode: bookingCode } = await client.booking.create({
       data: {
         id: 'k1',
         requestId: 'r1',
@@ -165,9 +173,15 @@ suite('marketplace mail and WhatsApp on PostgreSQL', () => {
     await processEvent(accepted);
     await processEvent(accepted);
     expect(await dispatcher.runOnce()).toBe(6);
-    expect(smtp.lastSentTo('provider@example.test')?.text).toContain('/provider/bookings/k1');
-    expect(smtp.lastSentTo('customer@example.test')?.text).toContain('/home/bookings/k1');
-    expect(smtp.lastSentTo('admin@example.test')?.text).toContain('/admin/marketplace/bookings/k1');
+    expect(smtp.lastSentTo('provider@example.test')?.text).toContain(
+      `/provider/bookings/${bookingCode}`,
+    );
+    expect(smtp.lastSentTo('customer@example.test')?.text).toContain(
+      `/home/bookings/${bookingCode}`,
+    );
+    expect(smtp.lastSentTo('admin@example.test')?.text).toContain(
+      `/admin/marketplace/bookings/${bookingCode}`,
+    );
     expect(smtp.outbox).toHaveLength(7);
     expect(whatsapp).toHaveBeenCalledTimes(7);
     expect(JSON.stringify([smtp.outbox, whatsapp.mock.calls])).not.toContain('private-note');
