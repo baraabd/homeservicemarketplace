@@ -35,8 +35,10 @@ concurrency:
 # docs/performance/post-r18/ANNUAL_CONTROLS_20261213.md.
 # MSW and Vitest coverage are identical in both controls and the candidate.
 # See docs/performance/post-r18/ADMIN_REVIEW_CONTROLS.md.
+# WebAuthn dependencies are identical across all three measured runtimes.
+# See docs/performance/post-r18/OWNER_PASSKEY_CONTROLS.md.
 env:
-  R27_BASELINE_SHA: 32e0e2e25a21f6487d987838217c089265498f9f
+  R27_BASELINE_SHA: 8da2f0ff8e767d30f8197039a1eba4607750684b
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
