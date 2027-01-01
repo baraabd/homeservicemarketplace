@@ -1,4 +1,5 @@
 import { lazy, useState } from 'react';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useParams } from 'react-router';
 import {
   BadgeCheck,
@@ -27,7 +28,12 @@ import type {
 import { STAFF_AREAS, validStaffRoles } from '../../../../../../packages/contracts/src/staff';
 import { LanguageProvider, LangToggle, useLang } from '../../i18n/LanguageContext';
 import { useAuth } from '../../../lib/auth-provider';
+import { getAuthConfiguration, type OtpChannel } from '../../../lib/auth-channel';
+import { extractAuthError } from '../../../lib/auth-error-code';
+import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
 import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
+import { AuthConfigurationGate } from '../../components/auth/AuthConfigurationGate';
+import { AuthConfigurationFeedback } from '../../components/auth/AuthChannelNotice';
 import { LoginScreen } from '../../components/auth/AuthScreens';
 import { BrandMark } from '../../components/BrandMark';
 import { AsyncBoundary } from '../../AsyncBoundary';
@@ -61,6 +67,29 @@ function StaffLogin() {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const { login, verifyOtp, resendOtp, logoutState } = useAuth();
+  const client = useQueryClient();
+  const refreshing = useIsFetching({ queryKey: AUTH_CONFIG_QUERY_KEY }) > 0;
+  const refresh = () => client.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
+
+  function refreshOnRejection(error: unknown): never {
+    if (extractAuthError(error).code === 'AUTH_OTP_INVALID') void refresh();
+    throw error;
+  }
+
+  // A staff challenge cannot outlive an administrator's channel change. Check
+  // before requesting a code, since login responses intentionally hide eligibility.
+  async function requestCode(identity: string, channel: OtpChannel) {
+    const policy = await client.fetchQuery({
+      queryKey: AUTH_CONFIG_QUERY_KEY,
+      queryFn: getAuthConfiguration,
+      staleTime: 0,
+      retry: false,
+      networkMode: 'always',
+    });
+    if (channel !== policy.otpChannel || (channel === 'whatsapp' && !policy.whatsappAvailable))
+      throw new Error('Staff sign-in policy changed');
+    return login(channel === 'whatsapp' ? { phoneNumber: identity } : { email: identity });
+  }
   return (
     <main className="st-login">
       <section>
@@ -72,20 +101,63 @@ function StaffLogin() {
           <h1>{ar ? 'بوابة الموظفين' : 'Staff sign-in'}</h1>
           <p>
             {ar
-              ? 'استخدم بريد العمل المرتبط بالدعوة. إدخال رمز التحقق لأول مرة يؤكد قبولك للدعوة.'
-              : 'Use the email address on your invitation. Verifying your code for the first time accepts the invitation.'}
+              ? 'استخدم بيانات العمل المسجّلة في دعوتك. تأكيد الرمز لأول مرة يعني قبول الدعوة.'
+              : 'Use the work contact on your invitation. Verifying your first code accepts the invitation.'}
           </p>
         </div>
-        <LoginScreen
-          embedded
-          technical="staff"
-          channel="email"
-          configuration={{ status: 'ready' }}
-          experience={AUTH_EXPERIENCES.admin}
-          onLogin={(email) => login({ email })}
-          onOtpVerify={verifyOtp}
-          onOtpResend={resendOtp}
-        />
+        <AuthConfigurationGate>
+          {(channel, whatsappAvailable, configuration) => {
+            if (configuration.status !== 'ready')
+              return (
+                <div className="st-pad">
+                  <AuthConfigurationFeedback configuration={configuration} tone="admin" />
+                </div>
+              );
+            const whatsapp = channel === 'whatsapp';
+            return (
+              <>
+                <div className="st-line px-6 pt-4" role="status">
+                  {whatsapp && !whatsappAvailable ? (
+                    <>
+                      <p className="st-fill">
+                        {ar
+                          ? 'التحقق عبر واتساب غير متاح مؤقتًا. أعد المحاولة أو تواصل مع المدير الرئيسي.'
+                          : 'WhatsApp verification is temporarily unavailable. Retry or contact your primary administrator.'}
+                      </p>
+                      <Refresh busy={refreshing} onClick={refresh} />
+                    </>
+                  ) : (
+                    <b>
+                      {whatsapp
+                        ? ar
+                          ? 'التحقق عبر واتساب'
+                          : 'Verify with WhatsApp'
+                        : ar
+                          ? 'التحقق عبر بريد العمل'
+                          : 'Verify with work email'}
+                    </b>
+                  )}
+                </div>
+                <LoginScreen
+                  key={channel}
+                  embedded
+                  technical="staff"
+                  channel={channel}
+                  whatsappAvailable={whatsappAvailable}
+                  configuration={{
+                    status: 'ready',
+                    connectionError: configuration.connectionError,
+                  }}
+                  experience={AUTH_EXPERIENCES.admin}
+                  onLogin={(identity) => requestCode(identity, channel)}
+                  onOtpVerify={(id, code) => verifyOtp(id, code).catch(refreshOnRejection)}
+                  onOtpResend={(id) => resendOtp(id).catch(refreshOnRejection)}
+                  onChannelChanged={refresh}
+                />
+              </>
+            );
+          }}
+        </AuthConfigurationGate>
         {logoutState === 'unconfirmed' && (
           <p role="alert" className="st-notice st-bad">
             {ar

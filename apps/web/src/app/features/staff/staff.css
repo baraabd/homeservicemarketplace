@@ -234,7 +234,7 @@
 .st-note bdi,
 .st-grants bdi,
 .st-matrix bdi,
-.st-user bdi {
+.st-user .st-contacts bdi {
   font-size: 12px;
   color: var(--st-soft);
 }
@@ -643,4 +643,47 @@
   .staff-ui .st-btn {
     transition: none;
   }
+}
+.st-contacts {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--st-soft);
+}
+.st-contact-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.st-contacts bdi {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.st-pill.st-signin {
+  color: var(--st-teal);
+  background: var(--st-foam);
+}
+.st-pill.st-missing {
+  color: var(--st-danger);
+  background: var(--st-blush);
+}
+.st-contact-error {
+  color: var(--st-danger);
+  font-size: 13px;
+}
+.st-field input[aria-invalid='true'] {
+  border-color: var(--st-danger);
+}
+.st-team-form .st-field :where(input, textarea, select) {
+  font-size: 16px;
+}
+.st-team-form .st-field small {
+  font-weight: 500;
+}
+.st-team-form .st-field label {
+  font-weight: inherit;
+}
+.st-team-form summary {
+  min-height: 44px;
 }

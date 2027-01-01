@@ -33,6 +33,8 @@ import { RoleRepository } from '../../../../infrastructure/persistence/iam/role.
 import { UserRepository } from '../../../../infrastructure/persistence/iam/user.repository';
 import { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../../shared/errors/app-error';
+import { duplicateContact } from '../../../../shared/identity/duplicate-contact';
+import { hasVerifiedAuthenticationContact } from '../../../../shared/identity/verified-contact';
 import { SecurityEventsBus } from '../../../../shared/security-events/security-events.bus';
 import {
   acceptStaffInvitation,
@@ -206,7 +208,7 @@ export class AuthenticationService {
     } catch (error) {
       // Do not convert an unrelated constraint violation or infrastructure
       // failure into an apparently successful delivery.
-      if (isDuplicateIdentity(error) || error instanceof OtpDeliverySuppressedError) return neutral;
+      if (duplicateContact(error) || error instanceof OtpDeliverySuppressedError) return neutral;
       throw error;
     } finally {
       await this.padAntiEnum(startedAt);
@@ -215,7 +217,7 @@ export class AuthenticationService {
 
   /** Re-evaluate the exact contact and account under the same lock on issue,
    * resend and verification. Only an empty, unprivileged pending signup may
-   * become a customer. Team accounts must prove their assigned email via OTP. */
+   * become a customer. Staff must prove the contact selected by the primary admin. */
   private async signInPurpose(user: User, contact: OtpDeliveryBinding, trx: PrismaTx) {
     if (
       !ownsContact(user, contact) ||
@@ -238,11 +240,17 @@ export class AuthenticationService {
       return 'REGISTRATION_OTP' as const;
     }
     if (!isInGoodStanding(user)) return null;
-    const staffEligible = await staffLoginEligible(trx, user.id, Boolean(user.emailVerifiedAt));
+    const staffEligible = await staffLoginEligible(
+      trx,
+      user.id,
+      hasVerifiedAuthenticationContact(user),
+    );
     if (staffEligible !== null) {
-      return staffEligible && contact.channel === 'email' && !user.phoneNumber
-        ? ('LOGIN_OTP' as const)
-        : null;
+      if (!staffEligible) return null;
+      // Check the current setting even for a previously verified contact. A channel
+      // change must not let an old challenge bypass the new staff sign-in policy.
+      const { otpChannel } = await this.channels.getPublicConfig(trx);
+      return contact.channel === otpChannel ? ('LOGIN_OTP' as const) : null;
     }
     if (hasVerifiedContact(user, contact)) return 'LOGIN_OTP' as const;
     if (contact.channel === 'email' && !user.phoneNumber) {
@@ -271,7 +279,9 @@ export class AuthenticationService {
         throw invalidOtp();
 
       const registering = consumed.purpose === 'REGISTRATION_OTP';
-      const firstProof = !hasVerifiedContact(user, contact);
+      // Proving a second assigned contact after a switch must not accept the invite twice.
+      const firstProof = !hasVerifiedAuthenticationContact(user);
+      const newContactProof = !hasVerifiedContact(user, contact);
       if (registering) {
         // Only a valid proof can reveal that signup is needed. A 409 rolls
         // back consumption, so completing signup needs the SAME live proof,
@@ -298,12 +308,12 @@ export class AuthenticationService {
           { type: 'USER_REGISTERED', userId: user.id, ...auditContext(ctx) },
           trx,
         );
-      } else if (!hasVerifiedContact(user, contact)) {
-        // signInPurpose admits only an administrator-provisioned team email.
+      } else if (newContactProof) {
+        // Only a team contact provisioned by the administrator can reach this branch.
         await trx.user.update({ where: { id: user.id }, data: verifiedContactData(contact) });
       }
 
-      if (!hasVerifiedContact(user, contact)) {
+      if (newContactProof) {
         await this.audit.record(
           {
             type: contact.channel === 'whatsapp' ? 'PHONE_VERIFIED' : 'EMAIL_VERIFIED',
@@ -671,7 +681,7 @@ export class AuthenticationService {
       });
       if ('rejection' in result) throw result.rejection;
     } catch (error) {
-      if (isDuplicateIdentity(error)) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
+      if (duplicateContact(error)) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
       throw error;
     }
   }
@@ -749,25 +759,6 @@ function fakeOtpEnvelope(contact?: OtpDeliveryBinding, prefix = ''): OtpChalleng
     codeLength: OTP_CODE_LENGTH,
     ...(contact ? { channel: contact.channel, maskedDestination: maskContact(contact) } : {}),
   };
-}
-
-function isDuplicateIdentity(error: unknown): boolean {
-  if (!error || typeof error !== 'object' || !('code' in error)) return false;
-  const constraints = ['User_email_key', 'user_email_lower_uniq', 'User_phoneNumber_key'];
-  if (error.code === '23505' && 'constraint' in error)
-    return typeof error.constraint === 'string' && constraints.includes(error.constraint);
-  if (
-    error.code !== 'P2002' ||
-    !('meta' in error) ||
-    !error.meta ||
-    typeof error.meta !== 'object' ||
-    !('target' in error.meta)
-  )
-    return false;
-  const target = error.meta.target;
-  return typeof target === 'string'
-    ? constraints.includes(target)
-    : Array.isArray(target) && target.length === 1 && ['email', 'phoneNumber'].includes(target[0]);
 }
 
 class OtpDeliverySuppressedError extends AppError {

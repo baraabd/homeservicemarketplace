@@ -44,6 +44,35 @@ describe('Staff account policy', () => {
     }
   });
 
+  it('normalizes international numbers and only accepts a mobile as a standalone addition', () => {
+    const phoneNumber = '٠٠٩٦٣ ٩٤٤-١٢٣-٤٥٦';
+    const addition = { action: 'add_phone', expectedVersion: 4, reason: input.reason, phoneNumber };
+    expect(parseInput(inviteSchema, { ...input, phoneNumber }).phoneNumber).toBe('+963944123456');
+    expect(parseInput(changeSchema, addition)).toEqual({
+      ...addition,
+      phoneNumber: '+963944123456',
+    });
+    for (const invalid of [
+      '',
+      '+963944',
+      '+963211234567',
+      '09 44123456',
+      '+1e234567890',
+      '+1234567890123456',
+    ]) {
+      expect(inviteSchema.safeParse({ ...input, phoneNumber: invalid }).success).toBe(false);
+      expect(changeSchema.safeParse({ ...addition, phoneNumber: invalid }).success).toBe(false);
+    }
+    for (const extra of [
+      { phoneNumber: undefined },
+      { roles: input.roles },
+      { expiresAt: null },
+      { email: input.email },
+    ]) {
+      expect(changeSchema.safeParse({ ...addition, ...extra }).success).toBe(false);
+    }
+  });
+
   it('keeps audit, security and finance duties separate and scopes dispute access', () => {
     for (const roles of [
       ['admin_assistant', 'support_agent'],

@@ -1,16 +1,25 @@
-import { useState, useRef, type FormEvent } from 'react';
+import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, ShieldCheck } from 'lucide-react';
-import type { StaffChangeInput, StaffMember, StaffRole } from '@homeservicemarketplace/contracts';
+import type {
+  StaffChangeInput,
+  StaffDirectory,
+  StaffMember,
+  StaffRole,
+} from '@homeservicemarketplace/contracts';
 import {
   STAFF_ROLES,
   effectiveStaffPermissions,
   validStaffRoles,
 } from '../../../../../../packages/contracts/src/staff';
+import { extractAuthError } from '../../../lib/auth-error-code';
+import { useAuth } from '../../../lib/auth-provider';
 import { useLang } from '../../i18n/LanguageContext';
 import { WorkSheet, StaffRoles, AccessList, Failure } from './shared';
-import { localTime, nameByAction, nameByRole } from './staff-copy';
+import { localTime, nameByAction, nameByRole, decisionNotice } from './staff-copy';
 import { saveDecision, type Decision } from './staff-api';
+import { ContactField, ContactSummary, SignInMethod } from './TeamContacts';
+import { checkTeamContacts } from './team-contact';
 
 export type TeamIntent =
   | { action: 'invite'; member?: undefined }
@@ -118,23 +127,37 @@ function dateInput(iso: string | null) {
 
 export default function TeamDecision({
   intent,
+  directory,
+  refresh,
   onClose,
   onDone,
 }: {
   intent: TeamIntent;
+  directory: StaffDirectory;
+  refresh: () => void;
   onClose: () => void;
   onDone: (member: StaffMember) => void;
 }) {
   const { action, member } = intent;
+  const { user } = useAuth();
+  const { otpChannel } = directory;
+  const invite = action === 'invite';
+  const addingPhone = action === 'add_phone';
+  const whatsapp = otpChannel === 'whatsapp';
   const ar = useLang().lang === 'ar';
   const [first, setFirst] = useState(member?.firstName ?? '');
   const [last, setLast] = useState(member?.lastName ?? '');
-  const [email, setEmail] = useState(member?.email ?? '');
+  const [address, setAddress] = useState(member?.email ?? '');
+  const [mobile, setMobile] = useState(member?.phoneNumber ?? '');
   const [roles, setRoles] = useState(member?.roles ?? []);
   const [reason, setReason] = useState('');
   const currentEnd = member?.expiresAt ?? null;
   const [end, setEnd] = useState(dateInput(currentEnd));
   const [review, setReview] = useState<Decision>();
+  const reviewPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (review) reviewPanel.current?.focus();
+  }, [review]);
   const inFlight = useRef(false);
   const change = useMutation({
     mutationFn: saveDecision,
@@ -142,11 +165,50 @@ export default function TeamDecision({
     retry: false,
     networkMode: 'always',
     onSuccess: onDone,
+    onError: (error) => {
+      const { code } = extractAuthError(error);
+      if (code === 'STAFF_EMAIL_IN_USE' || code === 'STAFF_PHONE_IN_USE') setReview(undefined);
+      if (code === 'AUTH_CHANNEL_CHANGED' || code === 'STAFF_PHONE_REQUIRED') {
+        setReview(undefined);
+        refresh();
+      }
+    },
     onSettled: () => {
       inFlight.current = false;
     },
   });
-  const assign = action === 'invite' || action === 'roles';
+  const { code } = extractAuthError(change.error);
+  const rejected = change.variables?.body;
+  const rejectedEmail =
+    code === 'STAFF_EMAIL_IN_USE' && rejected && 'email' in rejected ? rejected.email : undefined;
+  const rejectedPhone = code === 'STAFF_PHONE_IN_USE' ? rejected?.phoneNumber : undefined;
+  const phoneRequired = addingPhone || whatsapp || code === 'STAFF_PHONE_REQUIRED';
+  const { email, phoneNumber, emailError, phoneError, emailConflict, phoneConflict } =
+    checkTeamContacts(
+      user,
+      directory,
+      {
+        address,
+        mobile,
+        requirePhone: phoneRequired,
+        rejectedEmail,
+        rejectedPhone,
+      },
+      ar,
+    );
+  const staleChannel =
+    review && !('userId' in review) && review.body.expectedChannel !== otpChannel;
+  const channelChanged = code === 'AUTH_CHANNEL_CHANGED' || code === 'STAFF_PHONE_REQUIRED';
+  const waitingForChannel =
+    code === 'AUTH_CHANNEL_CHANGED' &&
+    rejected &&
+    'expectedChannel' in rejected &&
+    rejected.expectedChannel === otpChannel;
+  const staleMember =
+    member &&
+    (code === 'STAFF_ACCOUNT_CHANGED' ||
+      directory.members.find((m) => m.id === member.id)?.version !== member.version);
+  const assign = invite || action === 'roles';
   const access = assign || action === 'renew_invite' || action === 'restore';
   const changedEnd = end !== dateInput(currentEnd);
   const expiry = changedEnd ? (end ? new Date(end).toISOString() : null) : currentEnd;
@@ -157,14 +219,19 @@ export default function TeamDecision({
     roles.some((role) => !member.roles.includes(role));
   const [invalidTime, setInvalidTime] = useState(false);
   const title = nameByAction[action][ar ? 0 : 1];
+  const contactError = (invite && emailError) || ((invite || addingPhone) && phoneError);
   const eligible =
+    !contactError &&
+    (!invite || !!(first.trim() && last.trim())) &&
     changed &&
     (!assign || validStaffRoles(roles)) &&
     reason.trim().length >= 3 &&
-    (action !== 'invite' || !!(first.trim() && last.trim() && email.trim()));
+    !staleMember &&
+    !staleChannel &&
+    !waitingForChannel;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (inFlight.current || change.isError || !eligible) return;
+    if (inFlight.current || (review && change.isError) || !eligible) return;
     if (access && expiry && Date.parse(expiry) <= Date.now()) {
       setInvalidTime(true);
       setReview(undefined);
@@ -175,6 +242,7 @@ export default function TeamDecision({
       change.mutate(review);
       return;
     }
+    change.reset();
     const timing = access && changedEnd ? { expiresAt: expiry } : {};
     const note = reason.trim();
     if (action === 'invite') {
@@ -182,7 +250,9 @@ export default function TeamDecision({
         body: {
           firstName: first.trim(),
           lastName: last.trim(),
-          email: email.trim(),
+          email,
+          expectedChannel: otpChannel,
+          ...(phoneNumber && { phoneNumber }),
           reason: note,
           roles,
           ...timing,
@@ -196,6 +266,7 @@ export default function TeamDecision({
           expectedVersion: member.version,
           reason: note,
           ...(assign ? { roles } : {}),
+          ...(addingPhone && { phoneNumber }),
           ...timing,
         },
       });
@@ -214,19 +285,37 @@ export default function TeamDecision({
       busy={change.isPending}
       onClose={onClose}
     >
-      <form onSubmit={submit} className="st-form">
-        <div className="st-body st-stack">
+      <form onSubmit={submit} className="st-form st-team-form">
+        <div className="st-body st-stack" key={review ? 'review' : 'edit'}>
+          {staleMember && (
+            <div className="st-notice st-bad" role="alert">
+              {ar
+                ? 'تغيّر حساب الموظف. أغلق النافذة وحدّث القائمة قبل المتابعة.'
+                : 'The employee record changed. Close this panel and refresh before continuing.'}
+            </div>
+          )}
+          {(staleChannel || channelChanged) && (
+            <div className="st-notice st-bad" role="alert">
+              {ar
+                ? 'تغيّرت طريقة الدخول. راجع بيانات الاتصال قبل التأكيد.'
+                : 'The sign-in method changed. Review the contact details before confirming.'}
+            </div>
+          )}
           {review ? (
             <div
               className="st-stack"
+              ref={reviewPanel}
+              tabIndex={-1}
               role="group"
               aria-label={ar ? 'مراجعة القرار' : 'Review decision'}
             >
               <div className="st-inset">
-                <h3 dir="auto">
-                  {first} {last}
+                <h3>
+                  <bdi>
+                    {first} {last}
+                  </bdi>
                 </h3>
-                <bdi>{email}</bdi>
+                <ContactSummary email={email} phoneNumber={phoneNumber} channel={otpChannel} />
               </div>
               {action === 'roles' && member && (
                 <>
@@ -251,65 +340,39 @@ export default function TeamDecision({
                 <h3>{ar ? 'سبب القرار' : 'Reason'}</h3>
                 <p dir="auto">{reason}</p>
               </div>
-              <div className="st-notice">
-                {action === 'invite' || action === 'renew_invite'
-                  ? ar
-                    ? 'شارك رابط بوابة الموظفين مع الموظف بعد التأكيد. تنتهي الدعوة بعد ٧٢ ساعة أو مع انتهاء الوصول، أيهما أقرب.'
-                    : 'Share the staff portal link after confirmation. The invitation expires in 72 hours or at the access end date, whichever comes first.'
-                  : action === 'restore'
-                    ? ar
-                      ? 'يجب تسجيل الدخول مجددًا برمز تحقق.'
-                      : 'A new sign-in using a verification code is required.'
-                    : ar
-                      ? 'سيُسجّل القرار وتُنهي المنصة جلسات الموظف الحالية.'
-                      : 'The decision is logged and this employee’s active sessions will end.'}
-              </div>
-              {change.isError && <Failure error={change.error} />}
+              <div className="st-notice">{decisionNotice(action, ar)}</div>
+              {contactError && !staleMember && !staleChannel && (
+                <div className="st-notice st-bad" role="alert">
+                  {contactError}
+                </div>
+              )}
+              {change.isError && !staleMember && <Failure error={change.error} />}
             </div>
           ) : (
             <>
-              {action === 'invite' ? (
-                <>
-                  <div className="st-grid">
-                    <label className="st-field">
-                      {ar ? 'الاسم الأول' : 'First name'}
-                      <input
-                        required
-                        maxLength={80}
-                        value={first}
-                        dir="auto"
-                        onChange={(e) => setFirst(e.target.value)}
-                      />
-                    </label>
-                    <label className="st-field">
-                      {ar ? 'اسم العائلة' : 'Last name'}
-                      <input
-                        required
-                        maxLength={80}
-                        value={last}
-                        dir="auto"
-                        onChange={(e) => setLast(e.target.value)}
-                      />
-                    </label>
-                  </div>
+              {invite ? (
+                <div className="st-grid">
                   <label className="st-field">
-                    {ar ? 'بريد العمل' : 'Work email'}
+                    {ar ? 'الاسم الأول' : 'First name'}
                     <input
-                      type="email"
-                      dir="ltr"
-                      autoComplete="off"
                       required
-                      maxLength={254}
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      maxLength={80}
+                      value={first}
+                      dir="auto"
+                      onChange={(e) => setFirst(e.target.value)}
                     />
                   </label>
-                  <p>
-                    {ar
-                      ? 'استخدم بريدًا غير مسجّل. لن تُرسل دعوة تلقائية. يحصل الموظف على رمز تحقق عند دخوله من رابط البوابة.'
-                      : 'Use an unregistered address. No invitation email is sent. The employee receives a code when signing in at the portal.'}
-                  </p>
-                </>
+                  <label className="st-field">
+                    {ar ? 'اسم العائلة' : 'Last name'}
+                    <input
+                      required
+                      maxLength={80}
+                      value={last}
+                      dir="auto"
+                      onChange={(e) => setLast(e.target.value)}
+                    />
+                  </label>
+                </div>
               ) : (
                 <div className="st-inset">
                   <h3>
@@ -317,6 +380,29 @@ export default function TeamDecision({
                   </h3>
                   <StaffRoles roles={member?.roles ?? []} />
                 </div>
+              )}
+              {(invite || addingPhone) && (
+                <>
+                  <SignInMethod channel={otpChannel} invite={invite} />
+                  {invite && (
+                    <ContactField
+                      type="email"
+                      required
+                      value={address}
+                      onChange={setAddress}
+                      error={emailError}
+                      rejected={emailConflict}
+                    />
+                  )}
+                  <ContactField
+                    type="tel"
+                    required={phoneRequired}
+                    value={mobile}
+                    onChange={setMobile}
+                    error={phoneError}
+                    rejected={phoneConflict || code === 'STAFF_PHONE_REQUIRED'}
+                  />
+                </>
               )}
               {assign && <RolePicker roles={roles} onChange={setRoles} />}
               {access && (
@@ -366,20 +452,33 @@ export default function TeamDecision({
             type="button"
             disabled={change.isPending}
             onClick={() => {
-              if (review) {
+              if (staleMember) {
+                onClose();
+                refresh();
+              } else if (review) {
                 change.reset();
                 setReview(undefined);
               } else onClose();
             }}
           >
-            {review ? (ar ? 'تعديل' : 'Edit') : ar ? 'إلغاء' : 'Cancel'}
+            {staleMember
+              ? ar
+                ? 'إغلاق وتحديث'
+                : 'Close and refresh'
+              : review
+                ? ar
+                  ? 'تعديل'
+                  : 'Edit'
+                : ar
+                  ? 'إلغاء'
+                  : 'Cancel'}
           </button>
           <button
             className={
               'st-btn ' +
               (review && ['suspend', 'revoke_sessions'].includes(action) ? 'st-danger' : 'st-main')
             }
-            disabled={!eligible || change.isPending || change.isError}
+            disabled={!eligible || change.isPending || (!!review && change.isError)}
             type="submit"
           >
             {review ? (
@@ -387,13 +486,17 @@ export default function TeamDecision({
             ) : (
               <ArrowRight className="rtl:rotate-180" size={18} />
             )}
-            {review
+            {change.isPending
               ? ar
-                ? 'تأكيد القرار'
-                : 'Confirm decision'
-              : ar
-                ? 'مراجعة القرار'
-                : 'Review decision'}
+                ? 'جارٍ الحفظ…'
+                : 'Saving…'
+              : review
+                ? ar
+                  ? 'تأكيد القرار'
+                  : 'Confirm decision'
+                : ar
+                  ? 'مراجعة القرار'
+                  : 'Review decision'}
           </button>
         </footer>
       </form>

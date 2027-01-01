@@ -7,6 +7,7 @@ import {
   ListChecks,
   History,
   Monitor,
+  Phone,
   Search,
   UserRoundPlus,
   SlidersHorizontal,
@@ -16,10 +17,13 @@ import type { StaffDirectory, StaffMember } from '@homeservicemarketplace/contra
 import { STAFF_GRANTS, STAFF_ROLES } from '../../../../../../packages/contracts/src/staff';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { useAuth } from '../../../lib/auth-provider';
+import { toE164Phone } from '../../../lib/phone-identity';
+import { normalizeDecimalDigits } from '../../../lib/normalize-decimal-digits';
 import { useLang } from '../../i18n/LanguageContext';
 import { useTeam } from './staff-api';
 import { localTime, nameByRole, nameByAction, nameByStatus, permissionName } from './staff-copy';
 import { AccessList, StaffRoles, Waiting, NoRows, Refresh, Failure } from './shared';
+import { ContactSummary } from './TeamContacts';
 import TeamDecision, { type TeamIntent } from './TeamDecision';
 import './staff.css';
 
@@ -49,8 +53,8 @@ function PortalLink() {
         <b>{ar ? 'رابط دخول الموظفين' : 'Staff sign-in link'}</b>
         <p>
           {ar
-            ? 'شارك الرابط مع الموظف ليتحقق من بريده خلال ٧٢ ساعة.'
-            : 'Share this link so the employee can verify their email within 72 hours.'}
+            ? 'شارك الرابط مع الموظف ليطلب رمز التحقق قبل انتهاء الدعوة.'
+            : 'Share this link so the employee can request a code before the invitation expires.'}
         </p>
         <bdi dir="ltr" className="select-all">
           {link}
@@ -78,16 +82,19 @@ function DirectoryRow({
   member,
   open,
   sessions,
+  channel,
 }: {
   member: StaffMember;
   open: (intent: TeamIntent) => void;
   sessions: boolean;
+  channel: StaffDirectory['otpChannel'];
 }) {
   const ar = useLang().lang === 'ar';
   const active = member.status !== 'SUSPENDED';
   const actions: Exclude<TeamIntent['action'], 'invite'>[] = sessions
     ? ['revoke_sessions']
     : [
+        ...(!member.phoneNumber ? ['add_phone' as const] : []),
         'roles',
         ...(!member.acceptedAt && active ? ['renew_invite' as const] : []),
         active ? 'suspend' : 'restore',
@@ -100,8 +107,10 @@ function DirectoryRow({
           {member.lastName.charAt(0)}
         </span>
         <div className="st-fill">
-          <h3 dir="auto">{fullName(member)}</h3>
-          <bdi dir="ltr">{member.email}</bdi>
+          <h3>
+            <bdi>{fullName(member)}</bdi>
+          </h3>
+          <ContactSummary email={member.email} phoneNumber={member.phoneNumber} channel={channel} />
         </div>
         <span className={'st-pill status-' + member.status}>
           {nameByStatus[member.status][ar ? 0 : 1]}
@@ -128,6 +137,8 @@ function DirectoryRow({
           >
             {action === 'roles' ? (
               <SlidersHorizontal size={15} />
+            ) : action === 'add_phone' ? (
+              <Phone size={15} />
             ) : action === 'renew_invite' ? (
               <UserRoundPlus size={15} />
             ) : (
@@ -154,13 +165,21 @@ function SectionContent({
   const ar = useLang().lang === 'ar';
   const [filter, setFilter] = useState('');
   const [status, setStatus] = useState('');
+  const term = normalizeDecimalDigits(filter.trim().toLowerCase());
+  const phoneTerm = toE164Phone('SY', term);
   const matches = (...parts: string[]) =>
-    parts.join(' ').toLowerCase().includes(filter.trim().toLowerCase());
+    normalizeDecimalDigits(parts.join(' ').toLowerCase()).includes(term);
   const members = data.members.filter(
     (m) =>
       m.id !== ownerId &&
       (section === 'sessions' ? m.activeSessions > 0 : !status || m.status === status) &&
-      matches(fullName(m), m.email, ...m.roles.flatMap((r) => nameByRole[r] ?? [r])),
+      ((phoneTerm && m.phoneNumber?.startsWith(phoneTerm)) ||
+        matches(
+          fullName(m),
+          m.email,
+          m.phoneNumber ?? '',
+          ...m.roles.flatMap((r) => nameByRole[r] ?? [r]),
+        )),
   );
   const roles = STAFF_ROLES.filter((r) =>
     matches(r, ...nameByRole[r], ...STAFF_GRANTS[r].flatMap((p) => [p, permissionName(p, ar)])),
@@ -255,7 +274,13 @@ function SectionContent({
       ) : members.length ? (
         <ul className="st-members">
           {members.map((m) => (
-            <DirectoryRow member={m} key={m.id} open={open} sessions={section === 'sessions'} />
+            <DirectoryRow
+              member={m}
+              key={m.id}
+              channel={data.otpChannel}
+              open={open}
+              sessions={section === 'sessions'}
+            />
           ))}
         </ul>
       ) : (
@@ -370,6 +395,8 @@ function Directory({ id }: { id: string }) {
           {intent && (
             <TeamDecision
               intent={intent}
+              directory={data}
+              refresh={() => void list.refetch()}
               onClose={() => setIntent(undefined)}
               onDone={(member) => {
                 setDone(member);

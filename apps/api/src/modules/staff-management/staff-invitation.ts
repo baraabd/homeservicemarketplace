@@ -31,7 +31,7 @@ export async function staffLoginEligible(
   return invitation.acceptedAt ? verified : !verified && invitation.invitationExpiresAt > now;
 }
 
-/** Called only after proving the email OTP, in the same transaction as issuing the session. */
+/** Called only after the first OTP proof on the selected channel, in the same transaction as issuing the session. */
 export async function acceptStaffInvitation(tx: PrismaTx, userId: string) {
   const now = new Date();
   const { count } = await tx.staffAccount.updateMany({

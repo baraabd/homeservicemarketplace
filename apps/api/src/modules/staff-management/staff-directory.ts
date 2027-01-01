@@ -1,5 +1,6 @@
 import {
   isStaffRole,
+  type AuthOtpChannel,
   type StaffDirectory,
   type StaffMember,
 } from '@homeservicemarketplace/contracts';
@@ -18,6 +19,7 @@ export function memberSelect(now: Date) {
         firstName: true,
         lastName: true,
         email: true,
+        phoneNumber: true,
         status: true,
         isActive: true,
         userRoles: { select: { role: { select: { name: true } } } },
@@ -36,6 +38,7 @@ export function projectMember(row: MemberRow, now: Date): StaffMember {
   return {
     id: row.userId,
     email: user.email ?? '',
+    phoneNumber: user.phoneNumber,
     firstName: user.firstName,
     lastName: user.lastName,
     roles: user.userRoles
@@ -51,7 +54,7 @@ export function projectMember(row: MemberRow, now: Date): StaffMember {
   };
 }
 
-export async function directory(tx: PrismaTx): Promise<StaffDirectory> {
+export async function directory(tx: PrismaTx, otpChannel: AuthOtpChannel): Promise<StaffDirectory> {
   const now = new Date();
   const members = await tx.staffAccount.findMany({
     where: { user: { deletedAt: null } },
@@ -65,6 +68,7 @@ export async function directory(tx: PrismaTx): Promise<StaffDirectory> {
     take: 50,
   });
   return {
+    otpChannel,
     members: members.map((row) => projectMember(row, now)),
     audit: audit.map((row) => {
       const data = row.metadata as Prisma.JsonObject;
