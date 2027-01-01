@@ -32,6 +32,8 @@
   margin-bottom: 0.75rem;
 }
 .jr-head,
+.jr-heading,
+.jr-numbers,
 .jr-topics,
 .jr-pages,
 .jr-find,
@@ -45,6 +47,21 @@
 .jr-head {
   justify-content: space-between;
   margin-top: 2rem;
+}
+.jr-archive {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.8rem;
+  min-height: 44px;
+  color: #134683;
+  border-radius: 0.8rem;
+  background: #e6effc;
+  font-weight: 750;
+}
+.jr-archive:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25rem;
 }
 .jr-find {
   background: white;
@@ -79,7 +96,7 @@
   gap: 0.4rem;
 }
 .jr-topics button,
-.jr-pages button,
+.jr-pages :is(button, a, [aria-current]),
 .jr-notice button {
   font-size: 0.92rem;
   font-weight: 750;
@@ -92,7 +109,8 @@
 }
 .jr-topics [aria-pressed='true'],
 .jr-topics button:hover,
-.jr-pages button:enabled:hover,
+.jr-pages :is(button, a):hover,
+.jr-pages [aria-current],
 .jr-notice button:hover {
   background: #11355c;
   border-color: #11355c;
@@ -100,8 +118,20 @@
 }
 .jr-pages {
   justify-content: center;
-  margin-top: 1.2rem;
-  gap: 1rem;
+  margin-top: 1.5rem;
+}
+.jr-pages :is(button, a, [aria-current]) {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+}
+.jr-numbers {
+  justify-content: center;
+  gap: 0.35rem;
+}
+.jr-numbers :is(button, a, [aria-current]) {
+  padding-inline: 0.5rem;
+  font-variant-numeric: tabular-nums;
 }
 .jr-notice {
   display: flex;
@@ -281,6 +311,10 @@
   }
   .jr-list {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .jr-numbers {
+    flex-basis: 100%;
+    order: -1;
   }
   .jr-find {
     width: 100%;

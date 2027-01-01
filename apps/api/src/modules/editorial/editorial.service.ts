@@ -6,6 +6,7 @@ import {
   ARTICLE_SEARCH_LIMIT,
   ARTICLE_LIMITS,
   ARTICLE_PAGE_SIZE,
+  GUIDES_PER_PAGE,
   ARTICLE_SLUG,
   type ArticleSponsor,
   type ArticleDraft,
@@ -52,6 +53,12 @@ const pageSchema = z
   .default('1');
 
 const live = { publishedAt: { not: null } };
+const publicOrder: Prisma.EditorialArticleOrderByWithRelationInput[] = [
+  { publishedAt: 'desc' },
+  { slug: 'asc' },
+];
+// Keep the HTML archive bounded, splitting only between whole journal pages.
+const archiveSize = 14 * GUIDES_PER_PAGE;
 const missing = () => new AppError('NOT_FOUND', 'Guide unavailable.', 404);
 const stale = () =>
   new AppError('CONFLICT', 'Reload the guide and review the current revision.', 409);
@@ -340,17 +347,49 @@ export class EditorialService {
   // Never search a pending revision or send sponsor targets in list responses.
   async guides(page: unknown, filters: unknown = {}): Promise<ArticlePage<PublishedGuide>> {
     const { window, match, category, limit } = pagination(page, filters);
+    const where = {
+      ...live,
+      liveCategory: category,
+      ...(match && { OR: [{ liveTitle: match }, { liveSummary: match }] }),
+    };
+    const db = this.db.client;
+    const [rows, total] = await db.$transaction(
+      [
+        db.editorialArticle.findMany({
+          where,
+          orderBy: publicOrder,
+          select: publicFields,
+          skip: window.skip,
+          take: limit,
+        }),
+        db.editorialArticle.count({ where }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    return { items: rows.map(publicItem), more: window.skip + rows.length < total, total };
+  }
+
+  async archive(value?: string) {
+    const parsed = pageSchema.safeParse(value);
+    if (!parsed.success) throw missing();
+    const page = Number(parsed.data);
+    const skip = (page - 1) * archiveSize;
     const rows = await this.db.client.editorialArticle.findMany({
-      ...window,
-      where: {
-        ...live,
-        liveCategory: category,
-        ...(match && { OR: [{ liveTitle: match }, { liveSummary: match }] }),
-      },
-      orderBy: [{ publishedAt: 'desc' }, { slug: 'asc' }],
-      select: publicFields,
+      where: live,
+      orderBy: publicOrder,
+      skip,
+      take: archiveSize + 1,
+      select: { slug: true, liveTitle: true },
     });
-    return pageResult(rows.map(publicItem), limit);
+    if (page > 1 && !rows.length) throw missing();
+    return {
+      page,
+      skip,
+      more: rows.length > archiveSize,
+      items: rows
+        .slice(0, archiveSize)
+        .map((row) => ({ slug: slugSchema.parse(row.slug), title: row.liveTitle! })),
+    };
   }
 
   async guide(slug: string) {
@@ -366,12 +405,28 @@ export class EditorialService {
       },
     });
     if (!row) throw missing();
-    const related = await this.db.client.editorialArticle.findMany({
-      where: { ...live, slug: { not: slug }, liveCategory: row.liveCategory },
-      orderBy: [{ publishedAt: 'desc' }, { slug: 'asc' }],
-      select: publicFields,
-      take: 3,
-    });
+    // The same compound order as the archive keeps every article reachable,
+    // even when an entire category shares the same publication timestamp.
+    const articles = this.db.client.editorialArticle;
+    const [related, older] = await Promise.all([
+      articles.findMany({
+        where: { ...live, slug: { not: slug }, liveCategory: row.liveCategory },
+        orderBy: publicOrder,
+        select: publicFields,
+        take: 3,
+      }),
+      articles.findFirst({
+        where: {
+          ...live,
+          OR: [
+            { publishedAt: { lt: row.publishedAt! } },
+            { publishedAt: row.publishedAt!, slug: { gt: slug } },
+          ],
+        },
+        orderBy: publicOrder,
+        select: publicFields,
+      }),
+    ]);
     return {
       ...publicItem(row),
       body: row.liveBody!,
@@ -379,13 +434,14 @@ export class EditorialService {
       modifiedAt: row.modifiedAt!,
       sponsor: activeSponsor(row.liveSponsor, row.liveVersion, new Date()),
       related: related.map(publicItem),
+      older: older ? publicItem(older) : undefined,
     };
   }
 
   async sitemap() {
     return this.db.client.editorialArticle.findMany({
       where: live,
-      orderBy: [{ publishedAt: 'desc' }, { slug: 'asc' }],
+      orderBy: publicOrder,
       take: 50_000,
       select: { slug: true, modifiedAt: true },
     });

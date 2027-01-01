@@ -311,6 +311,7 @@ describe('Editorial HTTP authorization and documents', () => {
     review: jest.fn().mockResolvedValue({}),
     save: jest.fn().mockResolvedValue({}),
     guide: jest.fn().mockResolvedValue(published),
+    archive: jest.fn().mockResolvedValue({ page: 1, skip: 0, more: false, items: [published] }),
     sitemap: jest.fn().mockResolvedValue([published]),
   };
   const path = '/v1/admin/editorial/articles/offers';
@@ -392,6 +393,15 @@ describe('Editorial HTTP authorization and documents', () => {
       .expect('Content-Security-Policy', guidePolicy)
       .expect('Cache-Control', 'no-store');
     expect(html.text).toContain('<h1>' + content.title + '</h1>');
+    const archive = await http
+      .get('/v1/editorial/archive')
+      .expect(200)
+      .expect('Content-Type', /text\/html/)
+      .expect('Content-Security-Policy', guidePolicy)
+      .expect('Cache-Control', 'no-store');
+    expect(archive.text).toContain('href="/guides/offers"');
+    await http.get('/v1/editorial/archive/2').expect(200);
+    expect(service.archive).toHaveBeenLastCalledWith('2');
     const xml = await http
       .get('/v1/editorial/sitemap')
       .expect(200)

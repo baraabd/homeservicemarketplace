@@ -338,6 +338,10 @@ type LocalDocument = SearchPage & {
 export function localPages(ar: boolean): LocalDocument[] {
   const title = (heading: string) => heading + (ar ? ' | بأمرك' : ' | BAmrak');
   const index = ar ? 'دليل الخدمات المنزلية في سوريا' : 'Home services by city in Syria';
+  const journal = {
+    href: '/guides',
+    label: ar ? 'مقالات الخدمات المنزلية' : 'Home service articles',
+  };
   const pages: LocalDocument[] = [
     {
       path: '/cities',
@@ -390,6 +394,7 @@ export function localPages(ar: boolean): LocalDocument[] {
             href: '/services/' + item.slug,
             label: ar ? item.ar : item.en,
           })),
+          journal,
           { href: '/apps/customer', label: ar ? 'كيف أطلب خدمة؟' : 'How to request a service' },
           { href: '/#services', label: ar ? 'كل الخدمات' : 'All services' },
           { href: '/cities', label: index },
@@ -414,12 +419,13 @@ export function localPages(ar: boolean): LocalDocument[] {
         ],
         links: [
           { href: path, label: cityHeading },
-          { href: '/guides', label: ar ? 'دليل مقارنة العروض' : 'Guide to comparing quotes' },
+          journal,
           { href: '/services/' + guide.category, label: ar ? 'تفاصيل الخدمة' : 'Service details' },
           { href: '/cities', label: index },
         ],
       },
     );
   }
+  pages[0].links.push(journal);
   return pages;
 }

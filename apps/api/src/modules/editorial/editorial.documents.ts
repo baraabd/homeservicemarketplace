@@ -6,6 +6,7 @@ import {
   guideArt,
   guidePictureAfter,
   guideSource,
+  guideTopicLinks,
   isArticleSponsorUrl,
   type ArticleSponsor,
   type PublishedGuide,
@@ -15,7 +16,7 @@ import { readerStyle } from './editorial.reader-style';
 const site = 'https://bamrak.com';
 const path = (slug: string) => '/guides/' + encodeURIComponent(slug);
 const url = (slug: string) => site + path(slug);
-const escape = (text: string) =>
+export const escape = (text: string) =>
   text
     .replace(/&/gu, '&amp;')
     .replace(/</gu, '&lt;')
@@ -32,6 +33,7 @@ interface GuideDocument extends Omit<PublishedGuide, 'publishedAt'> {
   modifiedAt: Date;
   sponsor?: ArticleSponsor | null;
   related?: PublishedGuide[];
+  older?: PublishedGuide;
 }
 
 function sponsorship(ad: ArticleSponsor) {
@@ -69,6 +71,15 @@ function story(guide: GuideDocument, art: ReturnType<typeof guideArt>) {
     .join('\n');
 }
 
+function serviceLinks(slug: string) {
+  const links = guideTopicLinks(slug);
+  if (!links.length) return '';
+  const items = links.map(
+    ({ href, label }) => `<li><a href="${escape(href)}">${escape(label)}</a></li>`,
+  );
+  return `<section><h2>خدمات منزلية ذات صلة</h2><ul class="topics">${items.join('')}</ul></section>`;
+}
+
 function recommended(related: PublishedGuide[]) {
   if (!related.length) return '';
   return (
@@ -81,6 +92,11 @@ function recommended(related: PublishedGuide[]) {
       .join('') +
     '</ul></section>'
   );
+}
+
+function olderGuide({ slug, related, older }: GuideDocument) {
+  if (!older || older.slug === slug || related?.some((item) => item.slug === older.slug)) return '';
+  return `<a class="older" rel="prev" href="${escape(path(older.slug))}"><span>المقال الأقدم</span>${escape(older.title)}</a>`;
 }
 
 function guideAction({ slug, category }: GuideDocument) {
@@ -146,8 +162,10 @@ ${coverAlt ? `<meta property="og:image:alt" content="${coverAlt}">` : ''}
 <div class="story">${story(guide, art)}</div></article>
 <div class="actions"><a class="action" href="${action.href}">${action.label}</a>
 <a href="${escape(share)}" target="_blank" rel="noopener noreferrer nofollow">شارك عبر واتساب ↗</a></div>
+${serviceLinks(guide.slug)}
 ${recommended(guide.related ?? [])}
-</main><footer><a href="/guides">كل المقالات</a><a href="/legal/contact">للتواصل والإعلان</a></footer>
+${olderGuide(guide)}
+</main><footer><a href="/guides">المدوّنة</a><a href="/guides-archive">فهرس جميع المقالات</a><a href="/legal/contact">للتواصل والإعلان</a></footer>
 </body></html>`;
 }
 

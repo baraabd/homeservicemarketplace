@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, List, Search } from 'lucide-react';
 import type {
   ArticleCategory,
   ArticlePage,
@@ -11,17 +12,26 @@ import {
   ARTICLE_CATEGORY_LABELS,
   ARTICLE_SEARCH_LIMIT,
   ARTICLE_SLUG,
+  GUIDES_PER_PAGE,
   guideArt,
 } from '../../../../../../packages/contracts/src/editorial';
 import { api } from '../../../lib/api';
 import { nativeRuntime } from '../../../runtime/environment';
 import { useLang } from '../../i18n/LanguageContext';
+import { GuidePages } from './GuidePages';
+import { guideCategory, guideHref, guidePage } from './guide-navigation';
 import './journal.css';
 
+const publicOrigin = nativeRuntime ? 'https://bamrak.com' : '';
 const endpoint = '/v1/editorial/guides';
 const cover = (category: ArticleCategory) => '/bamrak/journal/' + category + '.webp';
 
-function useGuides(page: number, category?: ArticleCategory, q?: string, limit = 7) {
+function useGuides(
+  page: number,
+  category?: ArticleCategory,
+  q?: string,
+  limit: number = GUIDES_PER_PAGE,
+) {
   return useQuery({
     queryKey: ['published-guides', { page, category, q, limit }],
     queryFn: async ({ signal }) => {
@@ -44,7 +54,7 @@ function Card({ item, lead }: { item: PublishedGuide; lead: boolean }) {
   const date = item.publishedAt ? new Date(item.publishedAt) : null;
   if (!ARTICLE_SLUG.test(item.slug)) return null;
   const art = guideArt(item.slug);
-  const href = (nativeRuntime ? 'https://bamrak.com' : '') + '/guides/' + item.slug;
+  const href = publicOrigin + '/guides/' + item.slug;
   return (
     <article className={'jr-card' + (lead ? ' jr-main' : '')} lang="ar" dir="rtl">
       <img
@@ -124,34 +134,54 @@ export function LandingJournal() {
   );
 }
 
-interface Filters {
-  page: number;
-  category?: ArticleCategory;
-  q?: string;
-}
 export default function PublishedGuides() {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState<Filters>({ page: 1 });
-  const { page, category, q } = filters;
+  const location = useLocation();
+  const navigate = useNavigate();
+  const page = guidePage(location.search);
+  const category = guideCategory(location.search);
+  // A copied public URL must never contain a visitor's free-text search.
+  const stored: unknown = location.state?.guideSearch;
+  const q = typeof stored === 'string' ? stored : undefined;
+  const [draft, setDraft] = useState<{ key: string; text: string }>();
+  const search = draft?.key === location.key ? draft.text : (q ?? '');
   const articles = useGuides(page, category, q);
   const all = ar ? 'الكل' : 'All';
-  const selectPage = (next: number) => {
-    setFilters({ ...filters, page: next });
-    document.getElementById('journal-browse')?.focus();
-  };
+  function browse(next: number, topic?: ArticleCategory, query?: string) {
+    setDraft(undefined);
+    void navigate(guideHref(next, topic), { state: query ? { guideSearch: query } : null });
+  }
+  const previous = useRef(page);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (previous.current === page) return;
+    previous.current = page;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: 'start' });
+  }, [page]);
   return (
-    <section id="journal-browse" tabIndex={-1} aria-labelledby="journal-title">
+    <section id="journal-browse" aria-labelledby="journal-title">
       <div className="jr-head">
-        <h2 id="journal-title">{ar ? 'المقالات' : 'Articles'}</h2>
+        <div className="jr-heading">
+          <h2 id="journal-title" ref={heading} tabIndex={-1}>
+            {ar ? 'المقالات' : 'Articles'}
+            <span className="sr-only">
+              {(ar ? '، صفحة ' : ', page ') + page.toLocaleString(lang)}
+            </span>
+          </h2>
+          <a className="jr-archive" href={publicOrigin + '/guides-archive'}>
+            <List size={18} aria-hidden />
+            {ar ? 'فهرس المقالات' : 'Article index'}
+          </a>
+        </div>
         <form
           className="jr-find"
           role="search"
           aria-label={ar ? 'بحث في المدونة' : 'Blog search'}
           onSubmit={(e) => {
             e.preventDefault();
-            setFilters({ category, page: 1, q: search.trim() || undefined });
+            browse(1, category, search.trim());
           }}
         >
           <input
@@ -162,8 +192,8 @@ export default function PublishedGuides() {
             maxLength={ARTICLE_SEARCH_LIMIT}
             value={search}
             onChange={(e) => {
-              setSearch(e.target.value);
-              if (!e.target.value && q) setFilters({ category, page: 1 });
+              setDraft({ key: location.key, text: e.target.value });
+              if (!e.target.value && q) browse(1, category);
             }}
           />
           <button type="submit" aria-label={ar ? 'بحث' : 'Search'}>
@@ -177,7 +207,7 @@ export default function PublishedGuides() {
             type="button"
             aria-pressed={category === value}
             key={value ?? 'all'}
-            onClick={() => setFilters({ page: 1, q, category: value })}
+            onClick={() => browse(1, value, q)}
           >
             {value ? ARTICLE_CATEGORY_LABELS[value][lang] : all}
           </button>
@@ -201,13 +231,7 @@ export default function PublishedGuides() {
               {q || category || page > 1 ? (
                 <>
                   {ar ? 'لا توجد مقالات مطابقة.' : 'No matching articles.'}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFilters({ page: 1 });
-                      setSearch('');
-                    }}
-                  >
+                  <button type="button" onClick={() => browse(1)}>
                     {ar ? 'عرض الكل' : 'Clear filters'}
                   </button>
                 </>
@@ -220,23 +244,14 @@ export default function PublishedGuides() {
           ) : (
             <Cards items={articles.data.items} featured={page === 1 && !q && !category} />
           )}
-          {(page > 1 || articles.data.more) && (
-            <nav className="jr-pages" aria-label={ar ? 'صفحات المقالات' : 'Article pages'}>
-              <button type="button" disabled={page === 1} onClick={() => selectPage(page - 1)}>
-                {ar ? 'السابق' : 'Previous'}
-              </button>
-              <span aria-live="polite">
-                {ar ? 'صفحة ' : 'Page '}
-                {page.toLocaleString(lang)}
-              </span>
-              <button
-                type="button"
-                disabled={!articles.data.more}
-                onClick={() => selectPage(page + 1)}
-              >
-                {ar ? 'التالي' : 'Next'}
-              </button>
-            </nav>
+          {articles.data.items.length > 0 && (
+            <GuidePages
+              page={page}
+              category={category}
+              total={articles.data.total}
+              more={articles.data.more}
+              onSearchPage={q ? (next) => browse(next, category, q) : undefined}
+            />
           )}
         </>
       )}

@@ -7,6 +7,7 @@ export const ARTICLE_LIMITS = {
 
 export const ARTICLE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 export const ARTICLE_PAGE_SIZE = 20;
+export const GUIDES_PER_PAGE = 7;
 export const ARTICLE_SEARCH_LIMIT = 80;
 export const ARTICLE_CATEGORIES = [
   'maintenance',
@@ -115,6 +116,8 @@ export interface PublishedGuide {
 }
 
 export interface ArticlePage<T> {
+  /** Public collection size after applying category and search filters. */
+  total?: number;
   items: T[];
   more: boolean;
 }

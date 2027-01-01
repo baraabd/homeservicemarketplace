@@ -21,6 +21,7 @@ import { Roles } from '../iam/authorization/decorators/roles.decorator';
 import { CurrentAdminGuard } from '../iam/authorization/guards/current-admin.guard';
 import { PrimaryAdminGuard } from '../iam/authorization/guards/primary-admin.guard';
 import { RolesGuard } from '../iam/authorization/guards/roles.guard';
+import { archiveDocument } from './editorial.archive';
 import { guideDocument, guidePolicy, guideSitemap } from './editorial.documents';
 import { EditorialService } from './editorial.service';
 
@@ -86,6 +87,14 @@ export class PublishedGuideController {
   async document(@Param('slug') slug: string, @Res() response: Response) {
     const guide = await this.service.guide(slug);
     response.type('text/html').send(guideDocument(guide));
+  }
+
+  @Get(['archive', 'archive/:page'])
+  @PublicationThrottle()
+  @Header('Cache-Control', 'no-store')
+  @Header('Content-Security-Policy', guidePolicy)
+  async archive(@Param('page') page: string | undefined, @Res() response: Response) {
+    response.type('text/html').send(archiveDocument(await this.service.archive(page)));
   }
 
   @Get('sitemap')

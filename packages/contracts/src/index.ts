@@ -88,6 +88,7 @@ export type * from './editorial';
 export {
   ARTICLE_LIMITS,
   ARTICLE_PAGE_SIZE,
+  GUIDES_PER_PAGE,
   ARTICLE_SEARCH_LIMIT,
   ARTICLE_SLUG,
   ARTICLE_CATEGORIES,
@@ -99,6 +100,7 @@ export {
 } from './editorial';
 
 export { guideArt, guideSource, guidePictureAfter } from './guide-art';
+export { guideTopicLinks } from './guide-links';
 
 export {
   ENTITY_CODE_ALPHABET,

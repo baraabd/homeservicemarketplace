@@ -4,6 +4,8 @@ import type { ProxyOptions } from 'vite';
 export function publishingProxy(target: string | undefined): Record<string, ProxyOptions> {
   if (!target) return {};
   const rules = [
+    ['^/guides-archive/?$', '/v1/editorial/archive'],
+    ['^/guides-archive/([1-9][0-9]{0,4})/?$', '/v1/editorial/archive/$1'],
     ['^/guides/([a-z0-9-]+)/?$', '/v1/editorial/guides/$1'],
     ['^/professionals/([a-f0-9-]+)/?$', '/v1/public-profile/$1'],
     ['^/sitemap-guides[.]xml$', '/v1/editorial/sitemap'],

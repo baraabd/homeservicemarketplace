@@ -2,6 +2,7 @@ import { ORGANIC_TARGETS } from '@homeservicemarketplace/contracts';
 import { heroSizes, heroSrcSet } from './hero-image';
 import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
+import { publishingProxy } from '../../../../publishing-proxy';
 import { publicPages, searchAssets, publicHtml } from '../../../../search-build';
 import { SITE, searchHead, socialProfiles } from './search-identity';
 import { localPages } from './local/content';
@@ -11,6 +12,22 @@ const files = searchAssets(template);
 const pages = publicPages();
 
 describe('BAmrak static search documents', () => {
+  it('exposes the live archive before hydration and only proxies anonymous archive paths', () => {
+    expect(files['guides.html']).toContain('href="/guides-archive"');
+    const proxies = Object.entries(publishingProxy('https://api.example.com'));
+    const rewrite = (path: string) =>
+      proxies.find(([rule]) => new RegExp(rule).test(path))?.[1].rewrite?.(path);
+    expect(rewrite('/guides-archive?ignored=1')).toBe('/v1/editorial/archive');
+    expect(rewrite('/guides-archive/2/?ignored=1')).toBe('/v1/editorial/archive/2');
+    for (const path of [
+      '/guides-archive/01',
+      '/guides-archive/100000',
+      '/guides-archive/admin',
+      '/guides?page=2',
+    ])
+      expect(rewrite(path)).toBeUndefined();
+  });
+
   it('generates one XML location per unique, curated page without account or duplicate URLs', () => {
     const xml = files['sitemap.xml'];
     expect(files['robots.txt']).toContain('Sitemap: ' + SITE + '/sitemap.xml');

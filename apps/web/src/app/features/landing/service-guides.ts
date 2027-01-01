@@ -125,7 +125,10 @@ export function serviceGuide(slug: string, label: string, ar: boolean): SearchPa
     ],
     links: [
       { href: '/cities', label: ar ? 'دليل المدن' : 'City guides' },
-      { href: '/guides', label: ar ? 'مقارنة العروض' : 'Compare quotes' },
+      {
+        href: '/guides',
+        label: ar ? 'مدوّنة بأمرك ونصائح مقارنة العروض' : 'BAmrak blog and quote comparison tips',
+      },
       ...forService(slug, ar),
       { href: '/tools', label: ar ? 'كل الحاسبات المنزلية' : 'All home calculators' },
     ],
