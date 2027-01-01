@@ -9,7 +9,7 @@ import type { UserRepository } from '../../../../infrastructure/persistence/iam/
 import type { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import type { SecurityEventsBus } from '../../../../shared/security-events/security-events.bus';
 import type { AuditService } from '../../audit/audit.service';
-import { CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
+import { CURRENT_LEGAL_DOCUMENTS, STAFF_GRANTS } from '@homeservicemarketplace/contracts';
 import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { AuthenticationService } from './authentication.service';
 import type { LoginAttemptService } from './login-attempt.service';
@@ -44,7 +44,8 @@ function makeUser(overrides: Partial<User> = {}): User {
 }
 
 interface FakeTx {
-  staffAccount: { findUnique: jest.Mock };
+  staffAccount: { findUnique: jest.Mock; updateMany: jest.Mock };
+  auditEvent: { create: jest.Mock };
   outboxEvent: { createMany: jest.Mock };
   $queryRaw: jest.Mock;
   user: { update: jest.Mock; updateMany: jest.Mock };
@@ -111,7 +112,8 @@ function makeHarness() {
   } as unknown as jest.Mocked<LoginAttemptService>;
 
   const fakeTx: FakeTx = {
-    staffAccount: { findUnique: jest.fn().mockResolvedValue(null) },
+    staffAccount: { findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
+    auditEvent: { create: jest.fn() },
     outboxEvent: { createMany: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([{ ok: 1 }]),
     user: {
@@ -623,6 +625,106 @@ describe('OTP sign-in', () => {
     });
     expect(h.delivery.dispatch).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('Staff sign-in policy', () => {
+  function staffHarness() {
+    const h = makeHarness();
+    const role = {
+      name: 'admin_assistant',
+      isSystem: true,
+      deletedAt: null,
+      rolePermissions: STAFF_GRANTS.admin_assistant.map((key) => ({ permission: { key } })),
+    };
+    const account = {
+      acceptedAt: null as Date | null,
+      expiresAt: null,
+      invitationExpiresAt: new Date(Date.now() + 60_000),
+      user: { ...makeUser({ phoneNumber, emailVerifiedAt: null }), userRoles: [{ role }] },
+    };
+    h.users.findByEmail.mockResolvedValue(account.user);
+    h.users.findByPhoneNumber.mockResolvedValue(account.user);
+    h.users.findById.mockResolvedValue(account.user);
+    h.users.listRoles.mockResolvedValue(account.user.userRoles as never);
+    h.fakeTx.staffAccount.findUnique.mockResolvedValue(account);
+    h.fakeTx.staffAccount.updateMany.mockImplementation(({ data }) => {
+      account.acceptedAt = data.acceptedAt;
+      return { count: 1 };
+    });
+    h.fakeTx.user.update.mockImplementation(({ data }) => Object.assign(account.user, data));
+    jest.spyOn(h.delivery, 'dispatch').mockResolvedValue(undefined);
+    return { ...h, account };
+  }
+
+  it.each([
+    [phoneContact, emailContact],
+    [emailContact, phoneContact],
+  ])(
+    'accepts once via %j and verifies the other contact only after a policy change',
+    async (first, next) => {
+      const h = staffHarness();
+      for (const contact of [first, next]) {
+        h.channels.getChannel.mockResolvedValue(contact.channel);
+        const input = contact.channel === 'email' ? { email } : { phoneNumber };
+        await h.svc.login(input, ctx);
+        expect(h.delivery.enqueue).toHaveBeenLastCalledWith(
+          expect.objectContaining({ ...contact, purpose: 'LOGIN_OTP' }),
+          h.fakeTx,
+        );
+        const field = contact.channel === 'email' ? 'emailVerifiedAt' : 'phoneVerifiedAt';
+        expect(h.account.user[field]).toBeNull();
+        h.otp.verifyForLogin.mockResolvedValue({
+          consumed: { userId: h.account.user.id, purpose: 'LOGIN_OTP', ...contact },
+        });
+        const result = await h.svc.verifyOtp('challenge', '123456', ctx);
+        expect(result.roles).toEqual(['admin_assistant']);
+        expect(h.fakeTx.user.update).toHaveBeenLastCalledWith({
+          where: { id: h.account.user.id },
+          data: { [field]: expect.any(Date) },
+        });
+        expect(h.fakeTx.staffAccount.updateMany).toHaveBeenCalledTimes(1);
+        expect(h.fakeTx.auditEvent.create).toHaveBeenCalledTimes(1);
+      }
+      expect(h.sessions.createForLogin).toHaveBeenCalledTimes(2);
+      expect(h.users.assignRole).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not fall back to email for an existing employee without a phone', async () => {
+    const h = staffHarness();
+    h.account.acceptedAt = new Date();
+    h.account.user.emailVerifiedAt = new Date();
+    h.account.user.phoneNumber = null;
+    h.channels.getChannel.mockResolvedValue('whatsapp');
+    await h.svc.login({ email }, ctx);
+    expect(h.otp.issue).not.toHaveBeenCalled();
+    h.channels.getChannel.mockResolvedValue('email');
+    await h.svc.login({ email }, ctx);
+    expect(h.otp.issue).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([emailContact, phoneContact])(
+    'blocks %j after switching, including register, resend and verification',
+    async (contact) => {
+      const h = staffHarness();
+      h.account.acceptedAt = new Date();
+      h.account.user.emailVerifiedAt = new Date();
+      h.account.user.phoneVerifiedAt = new Date();
+      const input = contact.channel === 'email' ? { email } : { phoneNumber };
+      h.channels.getChannel.mockResolvedValue(contact.channel === 'email' ? 'whatsapp' : 'email');
+      await expect(h.svc.login(input, ctx)).resolves.toMatchObject({ channel: contact.channel });
+      await h.svc.register({ ...profile, ...input }, ctx);
+      expect(h.otp.issue).not.toHaveBeenCalled();
+      const consumed = { userId: h.account.user.id, purpose: 'LOGIN_OTP' as const, ...contact };
+      h.otp.verifyForLogin.mockResolvedValue({ consumed });
+      h.otp.resend.mockResolvedValue({ ...consumed, rawCode: '123456', expiresInSeconds: 300 });
+      const invalid = { response: { code: 'AUTH_OTP_INVALID' } };
+      await expect(h.svc.resendOtp('challenge', ctx)).rejects.toMatchObject(invalid);
+      await expect(h.svc.verifyOtp('challenge', '123456', ctx)).rejects.toMatchObject(invalid);
+      expect(h.delivery.enqueue).not.toHaveBeenCalled();
+      expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('Contact enrollment', () => {

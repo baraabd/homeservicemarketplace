@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -7,9 +8,11 @@ import {
 import type { StaffDirectory, StaffMember, StaffRole } from '@homeservicemarketplace/contracts';
 import { retryPublicCodeCollision, type PrismaTx } from '@homeservicemarketplace/database';
 import { AppConfigService } from '../../config/app-config.service';
+import { AuthChannelService } from '../../infrastructure/auth-channel/auth-channel.service';
 import { lockAuthAccount } from '../../infrastructure/persistence/iam/auth-account-lock';
 import { VerificationTokenRepository } from '../../infrastructure/persistence/iam/verification-token.repository';
 import { TransactionRunner } from '../../infrastructure/prisma/transaction.runner';
+import { duplicateContact } from '../../shared/identity/duplicate-contact';
 import { SecurityEventsBus } from '../../shared/security-events/security-events.bus';
 import { AdminAuditService } from '../admin/admin-audit.service';
 import { ROLE_EDITOR_PERMISSIONS } from '../admin/users/admin-user-role.policy';
@@ -27,7 +30,14 @@ export const TEAM_ADMIN_PERMISSIONS = [
   'permission:write',
 ] as const;
 const stale = () => new ConflictException({ code: 'STAFF_ACCOUNT_CHANGED' });
-const duplicate = () => new ConflictException({ code: 'ACCOUNT_ALREADY_EXISTS' });
+// Map only identity collisions, including a signup racing the invitation.
+function contactConflict(error: unknown): never {
+  const field = duplicateContact(error);
+  if (!field) throw error;
+  throw new ConflictException({
+    code: field === 'email' ? 'STAFF_EMAIL_IN_USE' : 'STAFF_PHONE_IN_USE',
+  });
+}
 
 @Injectable()
 export class StaffManagementService {
@@ -38,35 +48,57 @@ export class StaffManagementService {
     private readonly tokens: VerificationTokenRepository,
     private readonly security: SecurityEventsBus,
     private readonly audit: AdminAuditService,
+    private readonly channels: AuthChannelService,
   ) {}
 
   list(actor: string): Promise<StaffDirectory> {
     return this.tx.run(async (tx) => {
       await this.authorize(tx, actor);
-      return directory(tx);
+      const { otpChannel } = await this.channels.getPublicConfig(tx);
+      return directory(tx, otpChannel);
     });
   }
 
   async invite(actor: string, raw: unknown): Promise<{ member: StaffMember }> {
     const input = parseInput(inviteSchema, raw);
-    try {
-      return await retryPublicCodeCollision(
-        () =>
-          this.tx.run(async (tx) => {
-            await this.authorize(tx, actor);
-            // Never attach privileges to an existing identity, even an empty pending signup.
-            if (await tx.user.findUnique({ where: { email: input.email }, select: { id: true } }))
-              throw duplicate();
-            const now = new Date();
-            const expiresAt = accessEnd(input.expiresAt, null, now);
-            const user = await tx.user.create({
+    return retryPublicCodeCollision(
+      () =>
+        this.tx.run(async (tx) => {
+          await this.authorize(tx, actor);
+          const { otpChannel } = await this.channels.getPublicConfig(tx);
+          if (input.expectedChannel && otpChannel !== input.expectedChannel)
+            throw new ConflictException({ code: 'AUTH_CHANNEL_CHANGED' });
+          if (otpChannel === 'whatsapp' && !input.phoneNumber)
+            throw new BadRequestException({ code: 'STAFF_PHONE_REQUIRED' });
+          // Never attach privileges to another identity, even a pending signup.
+          const matches = await tx.user.findMany({
+            where: {
+              OR: [
+                { email: input.email },
+                ...(input.phoneNumber ? [{ phoneNumber: input.phoneNumber }] : []),
+              ],
+            },
+            select: { email: true },
+          });
+          if (matches.length)
+            throw new ConflictException({
+              code: matches.some(({ email }) => email === input.email)
+                ? 'STAFF_EMAIL_IN_USE'
+                : 'STAFF_PHONE_IN_USE',
+            });
+          const now = new Date();
+          const expiresAt = accessEnd(input.expiresAt, null, now);
+          const user = await tx.user
+            .create({
               data: {
                 email: input.email,
+                phoneNumber: input.phoneNumber ?? null,
                 firstName: input.firstName,
                 lastName: input.lastName,
                 status: 'ACTIVE',
                 isActive: true,
                 emailVerifiedAt: null,
+                phoneVerifiedAt: null,
                 customerRoleRevokedAt: now,
                 providerRoleRevokedAt: now,
                 staffAccount: {
@@ -78,24 +110,13 @@ export class StaffManagementService {
                 },
               },
               select: { id: true },
-            });
-            await this.setRoles(tx, user.id, input.roles);
-            return this.record(tx, actor, user.id, 'invite', input.reason, null, 0);
-          }),
-        'User',
-      );
-    } catch (error) {
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        error.code === 'P2002' &&
-        'meta' in error &&
-        (error.meta as { target?: string[] })?.target?.includes('email')
-      )
-        throw duplicate();
-      throw error;
-    }
+            })
+            .catch(contactConflict);
+          await this.setRoles(tx, user.id, input.roles);
+          return this.record(tx, actor, user.id, 'invite', input.reason, null, 0);
+        }),
+      'User',
+    );
   }
 
   async change(actor: string, id: string, raw: unknown): Promise<{ member: StaffMember }> {
@@ -119,8 +140,20 @@ export class StaffManagementService {
         (renew && (before.status === 'SUSPENDED' || existing.acceptedAt))
       )
         throw stale();
+      if (input.action === 'add_phone') {
+        // This is a one-time addition under the target account lock. A phone
+        // change would be a different decision and must not silently replace it.
+        if (existing.user.phoneNumber !== null) throw stale();
+        const updated = await tx.user
+          .updateMany({
+            where: { id, phoneNumber: null },
+            data: { phoneNumber: input.phoneNumber, phoneVerifiedAt: null },
+          })
+          .catch(contactConflict);
+        if (updated.count !== 1) throw stale();
+      }
       const expiresAt =
-        !suspend && input.action !== 'revoke_sessions'
+        input.action === 'roles' || renew || restore
           ? accessEnd(input.expiresAt, existing.expiresAt, now)
           : existing.expiresAt;
       if (input.action === 'roles') await this.setRoles(tx, id, input.roles);

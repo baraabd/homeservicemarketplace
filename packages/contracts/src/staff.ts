@@ -1,3 +1,5 @@
+import type { AuthOtpChannel } from './iam/response/auth-channel.response';
+
 /** Dedicated work accounts never inherit marketplace or administrator authority. */
 export const STAFF_ROLES = [
   'support_agent',
@@ -66,11 +68,17 @@ export function effectiveStaffPermissions(roles: readonly string[]): string[] {
     ? [...new Set(roles.filter(isStaffRole).flatMap((r) => STAFF_GRANTS[r]))].sort()
     : [];
 }
+// The invite and the login form must refer to the same international contact.
+export function isStaffPhoneNumber(value: string): boolean {
+  return value.startsWith('+963') ? /^\+9639\d{8}$/u.test(value) : /^\+[1-9]\d{6,14}$/u.test(value);
+}
+
 export interface StaffMember {
   id: string;
   firstName: string;
   lastName: string;
   email: string;
+  phoneNumber: string | null;
   roles: StaffRole[];
   version: number;
   status: 'INVITED' | 'ACTIVE' | 'SUSPENDED' | 'EXPIRED';
@@ -80,6 +88,7 @@ export interface StaffMember {
   activeSessions: number;
 }
 export interface StaffDirectory {
+  otpChannel: AuthOtpChannel;
   members: StaffMember[];
   audit: Array<{
     id: string;
@@ -94,12 +103,15 @@ export interface StaffInviteInput {
   firstName: string;
   lastName: string;
   email: string;
+  phoneNumber?: string;
+  expectedChannel?: AuthOtpChannel;
   roles: StaffRole[];
   expiresAt?: string | null;
   reason: string;
 }
 export interface StaffChangeInput {
-  action: 'roles' | 'suspend' | 'restore' | 'revoke_sessions' | 'renew_invite';
+  action: 'roles' | 'suspend' | 'restore' | 'revoke_sessions' | 'renew_invite' | 'add_phone';
+  phoneNumber?: string;
   expectedVersion: number;
   roles?: StaffRole[];
   expiresAt?: string | null;

@@ -7,6 +7,7 @@ import {
   type StaffRole,
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
+import { hasVerifiedAuthenticationContact } from '../../shared/identity/verified-contact';
 import { lockAuthAccount } from '../../infrastructure/persistence/iam/auth-account-lock';
 
 export const staffRoleSelect = {
@@ -52,6 +53,7 @@ export async function requireStaff(
           email: true,
           emailVerifiedAt: true,
           phoneNumber: true,
+          phoneVerifiedAt: true,
           userRoles: { select: { role: { select: staffRoleSelect } } },
         },
       },
@@ -63,8 +65,7 @@ export async function requireStaff(
     !account?.acceptedAt ||
     (account.expiresAt && account.expiresAt <= now) ||
     !user?.email ||
-    !user.emailVerifiedAt ||
-    user.phoneNumber ||
+    !hasVerifiedAuthenticationContact(user) ||
     user.deletedAt ||
     !user.isActive ||
     user.status !== 'ACTIVE' ||

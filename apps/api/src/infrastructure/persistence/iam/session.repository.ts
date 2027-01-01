@@ -102,8 +102,9 @@ export class SessionRepository {
       LEFT JOIN "StaffAccount" staff ON staff."userId" = u."id"
       WHERE s."id" = ANY(${ids}::text[])
         AND (staff."userId" IS NULL OR (
-          staff."acceptedAt" IS NOT NULL AND u."emailVerifiedAt" IS NOT NULL
-          AND u."email" IS NOT NULL AND u."phoneNumber" IS NULL
+          staff."acceptedAt" IS NOT NULL AND u."email" IS NOT NULL
+          AND (u."emailVerifiedAt" IS NOT NULL
+            OR (u."phoneNumber" IS NOT NULL AND u."phoneVerifiedAt" IS NOT NULL))
           AND (staff."expiresAt" IS NULL OR staff."expiresAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
           AND (u."lockedUntil" IS NULL OR u."lockedUntil" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
         ))
