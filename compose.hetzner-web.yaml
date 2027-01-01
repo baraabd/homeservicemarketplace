@@ -1,7 +1,7 @@
 # Pull only. The deploy/bamrak branch supplies literal digests for Coolify.
 services:
   web:
-    image: "ghcr.io/baraabd/bamrak-web@sha256:6e3d246e9a2c14b7d5a8357ff716ffe02af5413bac10b7659fb5eb14c49ad497"
+    image: "ghcr.io/baraabd/bamrak-web@sha256:b74ca2e51889634b7b1d6a210419db6c9592571bf96a4478a924f128c6ca5f69"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/live"]

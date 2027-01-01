@@ -3,7 +3,7 @@
 # Supply only runtime secrets via Coolify, never via Docker build arguments.
 services:
   tlsinit:
-    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:1563d8fcd7ab715c7efed788d00ed48e9803ed12652a5b61e1c746c50d3d1a48"
+    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:161106b3f6f8de5f1afb810489ef15b2b1723bf66408d640ec71812756e18771"
     networks: [bootstrap]
     restart: "no"
     exclude_from_hc: true
@@ -89,7 +89,7 @@ services:
         SQL
 
   migrate:
-    image: "ghcr.io/baraabd/bamrak-migrate@sha256:bb2d9183682194d4050273aa002bca668a75827758b02fd0b0ed8ff0433632cf"
+    image: "ghcr.io/baraabd/bamrak-migrate@sha256:8b7f0a296798e854530fb4ca0dd7a63c0a703fa489b2c94bd9238950eda7724b"
     restart: "no"
     exclude_from_hc: true
     volumes:
@@ -102,6 +102,8 @@ services:
       BAMRAK_SERVICE_CATALOG: "if-empty"
       BAMRAK_ONBOARDING_MARKETS: "SY"
       BAMRAK_IDENTITY_POLICY: "identity-v1"
+      # The migrator pins the same existing operator as the API. No new grant.
+      PRIMARY_ADMIN_USER_ID: "${PRIMARY_ADMIN_USER_ID:-}"
       DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt
 
   grants:
@@ -150,7 +152,7 @@ services:
   api:
     command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
     networks: [default, scanner]
-    image: "ghcr.io/baraabd/bamrak-api@sha256:5b83aef6865ef983f4a3bbde9e466d721600bcc182fb1178f8736d3b9a04ea9a"
+    image: "ghcr.io/baraabd/bamrak-api@sha256:71a3430f4fc01ca2f03867166770ce0300c001b05950ccf31a853197d2bb14b5"
     restart: unless-stopped
     depends_on:
       grants:
@@ -328,7 +330,7 @@ services:
 
 
   backup:
-    image: "ghcr.io/baraabd/bamrak-backup@sha256:d96821d0e6208a8c5a5d666d1f29b1c8c0aa3968b14ac5e02f751eebcfc8d814"
+    image: "ghcr.io/baraabd/bamrak-backup@sha256:ca52fc245e51f0dda9fee7abf0731852adca6ad2bdf9420e6f859e1ac0a94b3c"
     restart: unless-stopped
     depends_on:
       grants:
