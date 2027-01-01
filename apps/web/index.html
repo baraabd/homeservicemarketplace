@@ -9,6 +9,17 @@
       content="صِف ما يحتاجه منزلك، وتلقَّ عروض المهنيين وقارن بينها قبل تأكيد الحجز."
     />
     <link rel="icon" href="/bamrak/mark.svg" type="image/svg+xml" />
+    <!-- Vite inlines these first-paint styles before the application bundle arrives. -->
+    <style>
+      @import './src/styles/startup.css';
+    </style>
+    <noscript>
+      <style>
+        #startup-loading {
+          display: none;
+        }
+      </style>
+    </noscript>
   </head>
 
   <body>
@@ -24,8 +35,24 @@
         "
       >
         <div id="startup-loading" role="status">
-          <p lang="ar" dir="rtl">جارٍ تحميل التطبيق…</p>
-          <p>Loading the application…</p>
+          <span class="startup-label">
+            <span lang="ar" dir="rtl">جارٍ تحميل تطبيق بأمرك…</span>
+            <span lang="en" dir="ltr">Loading BAmrak…</span>
+          </span>
+          <img
+            class="startup-city"
+            src="/src/assets/startup-city.svg"
+            alt=""
+            width="400"
+            height="198"
+            fetchpriority="low"
+          />
+          <div class="startup-brand" aria-hidden="true">
+            <div class="startup-mark">
+              <img src="/bamrak/mark.svg" width="110" height="110" alt="" fetchpriority="high" />
+            </div>
+            <div class="startup-dots" dir="ltr"><i></i><i></i><i></i></div>
+          </div>
         </div>
         <div id="startup-error" hidden>
           <div role="alert">
