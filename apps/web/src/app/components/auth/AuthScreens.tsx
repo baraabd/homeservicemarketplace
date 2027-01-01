@@ -80,7 +80,9 @@ export function LoginScreen({
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
-  const [countryCode, setCountryCode] = useState('');
+  // Match staff invitations that accept local Syrian numbers, even when the
+  // employee's device suggests another country. International input still wins.
+  const [countryCode, setCountryCode] = useState(technical === 'staff' ? 'SY' : '');
   const [localNumber, setLocalNumber] = useState('');
   const selectedChannel = channel;
   const configurationReady = configuration.status === 'ready';

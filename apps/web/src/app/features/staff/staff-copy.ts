@@ -48,12 +48,30 @@ export const nameByStatus: Record<StaffMember['status'], Copy> = {
 };
 export const nameByAction: Record<StaffChangeInput['action'] | 'invite', Copy> = {
   invite: ['دعوة موظف', 'Invite employee'],
+  add_phone: ['إضافة رقم الموبايل', 'Add mobile number'],
   roles: ['تعديل الصلاحيات', 'Change access'],
   suspend: ['إيقاف الحساب', 'Suspend account'],
   restore: ['إعادة التفعيل', 'Restore access'],
   revoke_sessions: ['إنهاء الجلسات', 'Revoke sessions'],
   renew_invite: ['تجديد الدعوة', 'Renew invitation'],
 };
+export function decisionNotice(action: keyof typeof nameByAction, ar: boolean) {
+  if (action === 'add_phone')
+    return ar
+      ? 'تحقّق من الرقم قبل الحفظ. لا يمكن استبداله من هنا. ستنتهي جلسات الموظف وتُلغى رموز التحقق الحالية.'
+      : 'Check the number before saving. It cannot be replaced here. Current sessions and verification codes will be revoked.';
+  if (action === 'invite' || action === 'renew_invite')
+    return ar
+      ? 'شارك رابط بوابة الموظفين مع الموظف بعد التأكيد. تنتهي الدعوة بعد ٧٢ ساعة أو مع انتهاء الوصول، أيهما أقرب.'
+      : 'Share the staff portal link after confirmation. The invitation expires in 72 hours or at the access end date, whichever comes first.';
+  if (action === 'restore')
+    return ar
+      ? 'يجب تسجيل الدخول مجددًا برمز تحقق.'
+      : 'A new sign-in using a verification code is required.';
+  return ar
+    ? 'سيُسجّل القرار وتُنهي المنصة جلسات الموظف الحالية.'
+    : 'The decision is logged and this employee’s active sessions will end.';
+}
 export const workAction: Record<StaffAction, Copy> = {
   reply: ['رد على التذكرة', 'Reply to ticket'],
   ticket_context: ['طلب اطّلاع مؤقت', 'Request temporary access'],
@@ -114,6 +132,17 @@ export function staffError(error: unknown, ar: boolean) {
     return ar
       ? 'راجع الحقول والسبب. لا تُدرج بيانات اتصال أو رموز تحقق في السبب.'
       : 'Review the fields and reason. Keep contact details and codes out of the reason.';
+  if (status === 409) {
+    const { code } = extractAuthError(error);
+    if (code === 'STAFF_ROLE_UNAVAILABLE')
+      return ar
+        ? 'أحد الأدوار المحددة غير متاح حاليًا. عدّل الأدوار أو راجع إعدادات الصلاحيات.'
+        : 'A selected role is unavailable. Edit the roles or check the permission settings.';
+    if (code === 'ACCOUNT_ALREADY_EXISTS')
+      return ar
+        ? 'بيانات الاتصال مرتبطة بحساب قائم. عدّل الدعوة واستخدم بيانات مستقلة للموظف.'
+        : 'The contact details are already in use. Edit the invitation and use separate work details.';
+  }
   if (status === 409 || status === 404)
     return ar
       ? 'تغيّرت البيانات أو تعارضت مع سجل قائم. أغلق النافذة وحدّث القائمة قبل المحاولة مجددًا.'

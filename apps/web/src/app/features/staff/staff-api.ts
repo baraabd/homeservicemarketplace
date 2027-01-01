@@ -26,7 +26,12 @@ export function useTeam(id: string) {
   return useQuery({
     ...privateQuery,
     queryKey: ['staff-directory', id],
-    queryFn: async ({ signal }) => (await api.get<StaffDirectory>(teamUrl, { signal })).data,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<StaffDirectory>(teamUrl, { signal });
+      if (data.otpChannel !== 'email' && data.otpChannel !== 'whatsapp')
+        throw new Error('Staff sign-in method is unavailable');
+      return data;
+    },
   });
 }
 export type Decision = { userId: string; body: StaffChangeInput } | { body: StaffInviteInput };
