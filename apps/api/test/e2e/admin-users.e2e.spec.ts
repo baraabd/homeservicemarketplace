@@ -32,6 +32,7 @@ import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminActivityService } from '../../src/modules/admin/activity/activity.service';
+import { AdminAuditService } from '../../src/modules/admin/admin-audit.service';
 import { AdminUserRolesService } from '../../src/modules/admin/users/admin-user-roles.service';
 import { AdminUsersService } from '../../src/modules/admin/users/admin-users.service';
 import {
@@ -65,6 +66,7 @@ const adminUsersService = {
 };
 
 const activity = { list: jest.fn() };
+const audit = { record: jest.fn() };
 const memberships = {
   describe: jest.fn((_id: string, user: unknown) => user),
   change: jest.fn(),
@@ -124,6 +126,7 @@ async function bootApp(): Promise<INestApplication> {
         },
       },
       { provide: AdminUsersService, useValue: adminUsersService },
+      { provide: AdminAuditService, useValue: audit },
       { provide: AdminActivityService, useValue: activity },
       { provide: AdminUserRolesService, useValue: memberships },
       { provide: AppConfigService, useValue: config },
@@ -352,6 +355,46 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
     });
   });
 
+  describe('primary administrator target protection', () => {
+    it.each([
+      ['roles', 'changeRole'],
+      ['status', 'setStatus'],
+      ['suspend', 'suspend'],
+      ['restore', 'restore'],
+    ])(
+      'refuses and audits %s before dispatch without copying a request payload',
+      async (path, action) => {
+        fakeAuthedUser = { id: 'admin-2', sessionId: 's', jti: 'j', roles: ['admin'] };
+        const url = '/v1/admin/users/admin-1/' + path;
+        const client = request(app.getHttpServer());
+        const call = ['roles', 'status'].includes(path) ? client.patch(url) : client.post(url);
+        await call
+          .send({ reason: 'sensitive reason', role: 'admin', action: 'revoke' })
+          .expect(403);
+        expect(audit.record).toHaveBeenCalledTimes(1);
+        expect(audit.record).toHaveBeenCalledWith({
+          adminUserId: 'admin-2',
+          type: 'PRIMARY_ADMIN_CHANGE_DENIED',
+          metadata: { targetUserId: 'admin-1', action },
+        });
+        expect(memberships.change).not.toHaveBeenCalled();
+        expect(adminUsersService.setStatus).not.toHaveBeenCalled();
+        expect(adminUsersService.suspend).not.toHaveBeenCalled();
+        expect(adminUsersService.restore).not.toHaveBeenCalled();
+      },
+    );
+
+    it('never dispatches the mutation if persistence of a denial fails', async () => {
+      fakeAuthedUser = { id: 'admin-1', sessionId: 's', jti: 'j', roles: ['admin'] };
+      audit.record.mockRejectedValueOnce(new Error('synthetic audit failure'));
+      await request(app.getHttpServer())
+        .patch('/v1/admin/users/admin-1/roles')
+        .send({ role: 'admin', action: 'revoke', expectedRoles: ['admin'] })
+        .expect(500);
+      expect(memberships.change).not.toHaveBeenCalled();
+    });
+  });
+
   describe('PATCH roles', () => {
     const path = '/v1/admin/users/u-1/roles';
     const body = { role: 'provider', action: 'grant', expectedRoles: ['customer'] };
@@ -479,7 +522,8 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       expect(res.status).toBe(400);
     });
 
-    it('surfaces VALIDATION_ERROR when admin tries to disable self', async () => {
+    it('surfaces VALIDATION_ERROR when a secondary admin tries to disable self', async () => {
+      primaryAdminId = 'admin-2';
       adminUsersService.setStatus.mockRejectedValue(
         new AppError('VALIDATION_ERROR', 'Admins cannot disable their own account.', 400),
       );

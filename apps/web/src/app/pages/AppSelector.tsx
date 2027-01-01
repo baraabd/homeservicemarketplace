@@ -184,6 +184,7 @@ export function AppSelector() {
                   >
                     {ar ? 'الإدارة' : 'Administration'}
                   </Link>
+                  <Link to="/staff">{ar ? 'دخول الموظفين' : 'Staff sign-in'}</Link>
                   <Link to="/technical/login">
                     {ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}
                   </Link>

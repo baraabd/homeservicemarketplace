@@ -1,3 +1,4 @@
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import { AppConfigService } from '../../../config/app-config.service';
 import { assertPrimaryAdmin } from '../authorization/primary-admin';
 import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
@@ -106,7 +107,7 @@ export class AdminAccessService {
       isPending,
       // Nothing to request if they already hold the role, and no second
       // request while one is outstanding.
-      canSubmit: !hasAdminRole && !isPending,
+      canSubmit: !hasAdminRole && !isPending && !hasStaffRole(roleRows.map((row) => row.role.name)),
     };
   }
 
@@ -136,6 +137,13 @@ export class AdminAccessService {
       }
 
       const roleRows = await this.users.listRoles(userId, trx);
+      if (hasStaffRole(roleRows.map((row) => row.role.name))) {
+        throw new AppError(
+          'FORBIDDEN',
+          'Dedicated staff accounts cannot request administrator access.',
+          403,
+        );
+      }
       if (roleRows.some((r) => r.role.name === ADMIN_ROLE_NAME)) {
         throw new AppError('CONFLICT', 'This account already has admin access.', 409);
       }
@@ -279,6 +287,7 @@ export class AdminAccessService {
         existing.user &&
         existing.user.isActive &&
         !existing.user.deletedAt &&
+        !hasStaffRole(existing.user.userRoles.map((row) => row.role.name)) &&
         !existing.user.userRoles.some((row) => row.role.name === 'technical') &&
         existing.user.status === 'ACTIVE' &&
         hasVerifiedAuthenticationContact(existing.user);

@@ -18,6 +18,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { StaffAccess } from '../../iam/authentication/decorators/staff-access.decorator';
 import { CurrentAdminGuard } from '../../iam/authorization/guards/current-admin.guard';
 import { PermissionsGuard } from '../../iam/authorization/guards/permissions.guard';
 import { Permissions } from '../../iam/authorization/decorators/permissions.decorator';
@@ -137,6 +138,7 @@ export class DisputeWorkspaceController {
 }
 
 /** No role-only shortcut: every action resolves its individual permission afresh. */
+@StaffAccess()
 @Controller({ path: 'admin/dispute-workspaces', version: '1' })
 @UseGuards(JwtAuthGuard)
 @UseInterceptors(DisputePrivacyInterceptor)

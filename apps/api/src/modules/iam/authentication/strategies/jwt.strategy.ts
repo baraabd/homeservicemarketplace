@@ -1,3 +1,4 @@
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-jwt';
@@ -56,6 +57,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       userId: payload.sub,
       sessionId: payload.sid,
       jti: payload.jti,
+      ...(hasStaffRole(payload.roles) ? { staffRoles: payload.roles } : {}),
     });
     return {
       id: payload.sub,

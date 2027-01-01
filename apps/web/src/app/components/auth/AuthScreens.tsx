@@ -55,7 +55,7 @@ interface LoginProps {
   onOtpResend: (challengeId: string) => Promise<OtpResendResponse>;
   onChannelChanged?: () => Promise<void>;
   onSignUp?: (prefilledPhone?: string) => void;
-  technical?: boolean;
+  technical?: boolean | 'staff';
   banner?: string;
   // Sprint 5.1.1: experience-aware theming. Defaults to seeker so any
   // call site that hasn't been threaded yet keeps the historical orange
@@ -556,15 +556,19 @@ export function LoginScreen({
               fullWidth
               onClick={handleLogin}
             >
-              {technical
+              {technical === 'staff'
                 ? lang === 'ar'
-                  ? 'الدخول للفريق التقني'
-                  : 'Sign in to technical portal'
-                : selectedChannel === 'whatsapp'
+                  ? 'إرسال رمز التحقق'
+                  : 'Send verification code'
+                : technical
                   ? lang === 'ar'
-                    ? 'إرسال رمز التحقق'
-                    : 'Send verification code'
-                  : t('login')}
+                    ? 'الدخول للفريق التقني'
+                    : 'Sign in to technical portal'
+                  : selectedChannel === 'whatsapp'
+                    ? lang === 'ar'
+                      ? 'إرسال رمز التحقق'
+                      : 'Send verification code'
+                    : t('login')}
             </Button>
             <SwitchChannel
               channel={selectedChannel}

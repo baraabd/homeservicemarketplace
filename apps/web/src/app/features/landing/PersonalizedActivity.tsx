@@ -15,7 +15,7 @@ import { getProviderProfile } from '../../../lib/provider/provider-profile-api';
 import { getProviderCapabilities } from '../../../lib/provider/provider-verification-api';
 import { providerQueryKeys as provider } from '../../../lib/provider/query-keys';
 import { seekerQueryKeys as seeker } from '../../../lib/seeker/query-keys';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
+import { isDedicatedSession } from '../../../lib/staff-access';
 import { useLang } from '../../i18n/LanguageContext';
 import type { GuestApp } from '../explore/auth-link';
 import {
@@ -286,7 +286,7 @@ export default function PersonalizedActivity({ app }: { app: GuestApp }) {
     sessionExpired ||
     !user?.id ||
     user.status !== 'ACTIVE' ||
-    isTechnicalOnlySession(user.roles)
+    isDedicatedSession(user.roles)
   )
     return null;
   const pro = app === 'provider';

@@ -1,3 +1,4 @@
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import {
   type CallHandler,
   type ExecutionContext,
@@ -27,6 +28,7 @@ export class QueuedWriteSessionInterceptor implements NestInterceptor {
       return next.handle();
 
     const { id: userId, sessionId, jti, accessExpiresAtSeconds } = user;
+    const staffRoles = user.roles && hasStaffRole(user.roles) ? { staffRoles: user.roles } : {};
     const requireLiveToken = () => {
       if (
         !accessExpiresAtSeconds ||
@@ -38,7 +40,7 @@ export class QueuedWriteSessionInterceptor implements NestInterceptor {
     };
     const recheck = async () => {
       requireLiveToken();
-      await this.sessions.assertSessionActive({ userId, sessionId, jti });
+      await this.sessions.assertSessionActive({ userId, sessionId, jti, ...staffRoles });
       requireLiveToken();
     };
 

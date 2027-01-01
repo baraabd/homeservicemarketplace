@@ -154,12 +154,10 @@ async function receiptImage(
 type ReviewAction =
   | { decision: 'approve' | 'reject'; adminNote: string; expiresAt?: string }
   | {
-      decision: 'approve';
       transactionRef: string;
       amountUsd: number;
       paidAt: string;
       companyAccountVerified: true;
-      adminNote: string;
     }
   | { transactionRef: string; amountUsd: number };
 

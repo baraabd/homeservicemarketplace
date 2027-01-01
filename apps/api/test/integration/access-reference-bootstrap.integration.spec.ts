@@ -1,3 +1,4 @@
+import { STAFF_ROLES, STAFF_GRANTS } from '@homeservicemarketplace/contracts';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -5,6 +6,7 @@ import { initAccessReferences, type PrismaClient } from '@homeservicemarketplace
 
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
 
+const provisioned = STAFF_ROLES.filter((role) => !role.startsWith('dispute_'));
 const suite = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 jest.setTimeout(120_000);
 
@@ -48,13 +50,23 @@ suite('production access-reference bootstrap (isolated PostgreSQL)', () => {
   }
 
   it('makes a migrated empty database ready for signup without fixtures and preserves later grant revocations', async () => {
-    // This is the observed production gap: all migrations succeeded, but Role
-    // was empty. Execute the actual compiled deployment entry, not a test seed.
-    expect(await db.role.count()).toBe(0);
+    // The migration provisions only dedicated work roles. Signup still depends on the deploy entry.
+    expect(await db.role.count()).toBe(provisioned.length);
+    for (const name of provisioned) {
+      const grants = await db.rolePermission.findMany({
+        where: { role: { name } },
+        select: { permission: { select: { key: true } } },
+      });
+      expect(grants.map((row) => row.permission.key).sort()).toEqual(
+        [...STAFF_GRANTS[name]].sort(),
+      );
+    }
     const first = await deploy();
     expect(first.stdout).toContain('application-access-references');
     const roles = await db.role.findMany({ orderBy: { name: 'asc' } });
-    expect(roles.map((role) => role.name)).toEqual(['admin', 'customer', 'provider', 'technical']);
+    expect(roles.map((role) => role.name)).toEqual(
+      ['admin', 'customer', 'provider', 'technical', ...provisioned].sort(),
+    );
     expect(roles.every((role) => role.isSystem && !role.deletedAt)).toBe(true);
     for (const name of ['customer', 'provider']) {
       const grants = await db.rolePermission.findMany({
@@ -136,12 +148,12 @@ suite('production access-reference bootstrap (isolated PostgreSQL)', () => {
     const preview = await initAccessReferences(db);
     expect(preview.mode).toBe('preview');
     expect(preview.roles).toContainEqual({ name: 'customer', action: 'create' });
-    expect(await db.role.count()).toBe(1);
+    expect(await db.role.count()).toBe(provisioned.length + 1);
     expect(await db.permission.findMany({ orderBy: { key: 'asc' } })).toEqual(permissionsBefore);
 
     const applied = await initAccessReferences(db, { apply: true });
     expect(applied.blocked).toBe(false);
-    expect(await db.role.count()).toBe(4);
+    expect(await db.role.count()).toBe(provisioned.length + 4);
     expect(await db.rolePermission.count({ where: { roleId: admin.id } })).toBe(0);
     expect(await db.user.findMany()).toEqual([user]);
     expect(await db.userRole.count()).toBe(1);
@@ -158,10 +170,17 @@ suite('production access-reference bootstrap (isolated PostgreSQL)', () => {
         },
       });
       const permissionsBefore = await db.permission.findMany({ orderBy: { key: 'asc' } });
+      const rolesBefore = await db.role.findMany({ orderBy: { name: 'asc' } });
+      const grantsBefore = await db.rolePermission.findMany({
+        orderBy: [{ roleId: 'asc' }, { permissionId: 'asc' }],
+      });
       await expect(deploy()).rejects.toMatchObject({ code: 1 });
-      expect(await db.role.findMany()).toEqual([role]);
+      expect(rolesBefore).toContainEqual(role);
+      expect(await db.role.findMany({ orderBy: { name: 'asc' } })).toEqual(rolesBefore);
       expect(await db.permission.findMany({ orderBy: { key: 'asc' } })).toEqual(permissionsBefore);
-      expect(await db.rolePermission.count()).toBe(0);
+      expect(
+        await db.rolePermission.findMany({ orderBy: [{ roleId: 'asc' }, { permissionId: 'asc' }] }),
+      ).toEqual(grantsBefore);
       expect(await db.user.count()).toBe(0);
     },
   );

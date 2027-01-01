@@ -35,6 +35,8 @@ model PublicCodeClaim {
 }
 
 model User {
+  staffAccount                      StaffAccount?   @relation("StaffIdentity")
+  staffInvitations                  StaffAccount[]  @relation("StaffInviter")
   adminReviewNotes AdminReviewNote[]
   adminReviewPins AdminReviewPin[]
   programInvitation                 ProgramReferral?
@@ -160,6 +162,24 @@ model EditorialChange {
   createdAt DateTime @default(now())
 
   @@id([slug, version])
+}
+
+/// An invited workplace identity. It never doubles as a marketplace account.
+/// The initial proof deadline and subsequent access expiry are independent.
+model StaffAccount {
+  userId              String    @id
+  invitedById         String?
+  invitationExpiresAt DateTime
+  acceptedAt          DateTime?
+  expiresAt           DateTime?
+  version             Int       @default(1)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  user                User      @relation("StaffIdentity", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy           User?     @relation("StaffInviter", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([createdAt, userId])
+  @@index([invitedById])
 }
 
 model Role {
@@ -1504,6 +1524,11 @@ enum AuditEventType {
   ADMIN_REVIEW_RESTORED
   /// Authenticated staff request, recorded before handling. Not a decision.
   STAFF_REQUEST
+  STAFF_WORK_ACCESS
+  STAFF_WORK_ACTION
+  STAFF_WORK_DENIED
+  PRIMARY_ADMIN_PROTECTED
+  PRIMARY_ADMIN_CHANGE_DENIED
 }
 
 enum AddressType {

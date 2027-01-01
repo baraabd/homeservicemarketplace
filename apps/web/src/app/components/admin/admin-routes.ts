@@ -4,6 +4,7 @@ export const ADMIN_SECTIONS = [
   'dashboard',
   'users',
   'catalog',
+  'team',
   'providers',
   'reviews',
   'identity-cases',

@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
+import { authorizeAction } from '../staff-work/work-policy';
 import { Injectable } from '@nestjs/common';
 import type {
   AdminSupportSummaryResponse,
@@ -198,10 +200,15 @@ export class SupportService {
     }, SNAPSHOT);
   }
 
-  setAvailability(actorUserId: string, available: boolean): Promise<SupportAgentAvailabilityView> {
+  setAvailability(
+    actorUserId: string,
+    available: boolean,
+    worker?: AuthenticatedUser,
+  ): Promise<SupportAgentAvailabilityView> {
     if (typeof available !== 'boolean')
       throw new AppError('VALIDATION_ERROR', 'Availability must be a boolean.', 400);
     return this.tx.run(async (tx) => {
+      if (worker) await authorizeAction(tx, worker, 'availability');
       await this.repo.lockOperator(actorUserId, tx);
       await this.requireSupport(actorUserId, SUPPORT_RESPOND, tx);
       const previous = await this.repo.availability(actorUserId, tx);
@@ -296,16 +303,50 @@ export class SupportService {
     return this.detailMine(requesterUserId, ticketId);
   }
 
+  async mayInvite(tx: PrismaTx, operator: string, ticket: Parameters<typeof canInviteDispute>[0]) {
+    return canInviteDispute(ticket, operator) && this.rollout.accepts(tx, ticket.requesterUserId);
+  }
+  async workTicket(
+    worker: AuthenticatedUser,
+    ticketId: string,
+    expectedRevision: number,
+    action: 'claim' | 'release' | 'reply' | 'close' | 'escalate',
+    body?: string,
+  ) {
+    if (action === 'reply') {
+      await this.send(
+        worker.id,
+        ticketId,
+        {
+          body: body ?? '',
+          idempotencyKey: 'staff-reply-' + String(expectedRevision).padStart(10, '0'),
+        },
+        'SUPPORT',
+        { worker, expectedRevision },
+      );
+    } else {
+      await this.changeState(
+        worker.id,
+        ticketId,
+        action,
+        { expectedRevision, ...(action === 'close' ? { resolutionSummary: body } : {}) },
+        worker,
+      );
+    }
+  }
+
   private async send(
     authorUserId: string,
     ticketId: string,
     input: { body: string; idempotencyKey: string },
     role: 'REQUESTER' | 'SUPPORT',
+    staff?: { worker: AuthenticatedUser; expectedRevision: number },
   ): Promise<SendSupportMessageResponse> {
     const body = normalizeText(input.body, MESSAGE_MAX, 'A support message is required.');
     const key = normalizeKey(input.idempotencyKey);
     try {
       return await this.tx.run(async (tx) => {
+        if (staff) await authorizeAction(tx, staff.worker, 'reply', ticketId);
         if (role === 'SUPPORT') {
           await this.repo.lockOperator(authorUserId, tx);
         }
@@ -316,6 +357,10 @@ export class SupportService {
             ? await this.repo.findOwnedDetail(ticketId, authorUserId, tx)
             : await this.repo.findAdminDetail(ticketId, tx);
         if (!ticket) throw notFound();
+        if (staff) {
+          if (ticket.assignedToUserId !== authorUserId) throw notFound();
+          assertRevision(ticket, staff.expectedRevision);
+        }
         const existing = await this.repo.findMessageByKey(ticketId, authorUserId, key, tx);
         if (existing) return replayMessage(existing, body);
         if (ticket.status === 'CLOSED')
@@ -382,15 +427,27 @@ export class SupportService {
     ticketId: string,
     action: DeskAction,
     input: CloseSupportTicketRequest,
+    worker?: AuthenticatedUser,
   ): Promise<AdminSupportTicketDetailView> {
     const resolutionSummary = optionalText(input.resolutionSummary, MESSAGE_MAX);
     const reason = optionalText(input.reason, 1000);
     await this.tx.run(async (tx) => {
+      if (worker) {
+        if (
+          action !== 'claim' &&
+          action !== 'close' &&
+          action !== 'escalate' &&
+          action !== 'release'
+        )
+          throw notFound();
+        await authorizeAction(tx, worker, action, ticketId);
+      }
       await this.repo.lockOperator(actorUserId, tx);
       await this.repo.lock(ticketId, tx);
       await this.requireSupport(actorUserId, SUPPORT_RESPOND, tx);
       const ticket = await this.repo.findAdminDetail(ticketId, tx);
-      if (!ticket) throw notFound();
+      if (!ticket || (worker && action !== 'claim' && ticket.assignedToUserId !== actorUserId))
+        throw notFound();
       assertRevision(ticket, input.expectedRevision);
       const data: Prisma.SupportTicketUncheckedUpdateInput = {};
       let auditType: AuditEventType;
@@ -678,7 +735,17 @@ export class SupportService {
   }
 }
 
-function canInviteDispute(ticket: SupportTicket, operator: string) {
+export function canInviteDispute(
+  ticket: Pick<
+    SupportTicket,
+    | 'assignedToUserId'
+    | 'requesterUserId'
+    | 'status'
+    | 'escalationRequestedAt'
+    | 'escalatedDisputeId'
+  >,
+  operator: string,
+) {
   return (
     ticket.assignedToUserId === operator &&
     ticket.requesterUserId !== operator &&

@@ -8,6 +8,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router';
+import { isStaffSession } from '../../../lib/staff-access';
 import { LoginScreen } from '../../components/auth/AuthScreens';
 import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
 import { Activity, LogOut, Radio, ShieldCheck } from 'lucide-react';
@@ -49,6 +50,7 @@ function TechnicalLogin() {
         {ar ? 'جارٍ التحقق من الجلسة…' : 'Checking session…'}
       </p>
     );
+  if (isStaffSession(user?.roles)) return <Navigate to="/staff" replace />;
   if (user?.roles.includes('technical')) return <Navigate to={returnTo} replace />;
   return (
     <main className="tm-login tm-panel" dir={dir} lang={lang}>

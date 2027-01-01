@@ -16,6 +16,7 @@ export interface SessionWithUserStanding {
   userId: string;
   currentJti: string;
   clientKind: ClientKind;
+  staff?: boolean;
   revokedAt: Date | null;
   expiresAt: Date;
   user: {
@@ -93,11 +94,19 @@ export class SessionRepository {
   ): Promise<Array<SessionWithUserStanding | null>> {
     const rows = await this.db(tx).$queryRaw<SessionStandingRow[]>(Prisma.sql`
       SELECT s."id", s."userId", s."currentJti", s."clientKind", s."revokedAt", s."expiresAt",
+             (staff."userId" IS NOT NULL) AS staff,
              u."id" AS "standingUserId", u."status" AS "standingStatus",
              u."isActive" AS "standingIsActive", u."deletedAt" AS "standingDeletedAt"
       FROM "Session" s
       LEFT JOIN "User" u ON u."id" = s."userId"
+      LEFT JOIN "StaffAccount" staff ON staff."userId" = u."id"
       WHERE s."id" = ANY(${ids}::text[])
+        AND (staff."userId" IS NULL OR (
+          staff."acceptedAt" IS NOT NULL AND u."emailVerifiedAt" IS NOT NULL
+          AND u."email" IS NOT NULL AND u."phoneNumber" IS NULL
+          AND (staff."expiresAt" IS NULL OR staff."expiresAt" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+          AND (u."lockedUntil" IS NULL OR u."lockedUntil" <= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))
+        ))
     `);
     const byId = new Map(rows.map((row) => [row.id, row]));
     return ids.map((id) => {
@@ -108,6 +117,7 @@ export class SessionRepository {
         userId: row.userId,
         currentJti: row.currentJti,
         clientKind: row.clientKind,
+        ...(row.staff ? { staff: true } : {}),
         revokedAt: row.revokedAt,
         expiresAt: row.expiresAt,
         user:

@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ServiceCategorySummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../../lib/technical-access';
+import { isDedicatedSession } from '../../../../lib/staff-access';
 import { useIdentityState } from '../../../../lib/use-identity-state';
 import { useServiceCategories } from '../../../../lib/use-service-categories';
 import { ServiceArtwork } from '../../../components/home/ServiceArtwork';
@@ -24,7 +24,7 @@ function RequestPanel({ city, fixed, services, row, select }: RequestPanelProps)
   const { user, isLoading } = useAuth();
   const ar = useLang().lang === 'ar';
   const start = useStartRequest(Boolean(user));
-  const blocked = user?.customerRoleRevoked || isTechnicalOnlySession(user?.roles);
+  const blocked = user?.customerRoleRevoked || isDedicatedSession(user?.roles);
   const label = row ? serviceLabel(row, ar) : '';
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-3xl bg-amber-50 p-5">

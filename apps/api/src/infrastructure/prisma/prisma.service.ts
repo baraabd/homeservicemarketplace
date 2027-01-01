@@ -25,6 +25,20 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       onAttempt: (n) => this.logger.warn(`Postgres connect attempt ${n}/${attempts} failed`),
     });
 
+    // A standalone API restart must not promote a different operator by
+    // changing the environment without the migrator's reviewed transfer.
+    if (this.config.isProduction) {
+      const owner = this.config.get('PRIMARY_ADMIN_USER_ID') || null;
+      const [guard] = await this.client.$queryRaw<Array<{ state: string }>>`
+        SELECT public.primary_admin_guard_state(${owner}::text) AS state
+      `;
+      if (guard?.state !== (owner ? 'protected' : 'unconfigured')) {
+        throw new Error(
+          'Primary administrator protection mismatch. Check the release configuration.',
+        );
+      }
+    }
+
     this.ready = true;
     this.logger.log('Postgres connection established');
   }

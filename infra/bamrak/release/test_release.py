@@ -82,6 +82,15 @@ class ReleaseTests(unittest.TestCase):
                 self.assertNotIn("build", service)
             self.assertEqual(yaml.safe_load(files[filename]), original)
 
+    def test_owner_protection_uses_one_runtime_identity(self):
+        with patch.dict(os.environ, PRIMARY_ADMIN_USER_ID="synthetic-owner"):
+            backend = render(SHA, DIGESTS, ROOT)[FILES[0]]
+        self.assertNotIn("synthetic-owner", backend)
+        services = yaml.safe_load(backend)["services"]
+        refs = {name: spec["environment"]["PRIMARY_ADMIN_USER_ID"]
+                for name, spec in services.items() if "PRIMARY_ADMIN_USER_ID" in spec.get("environment", {})}
+        self.assertEqual(refs, {"api": "${PRIMARY_ADMIN_USER_ID:-}", "migrate": "${PRIMARY_ADMIN_USER_ID:-}"})
+
     def test_incomplete_unknown_or_untrusted_release(self):
         for digests in ({k: v for k, v in DIGESTS.items() if k != "tlsinit"},
                         dict(DIGESTS, extra=DIGESTS["api"]), dict(DIGESTS, web="latest"),

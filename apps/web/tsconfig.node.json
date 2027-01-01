@@ -16,6 +16,7 @@
     "mobile-apps.json",
     "src/lib/auth-cookie-names.ts",
     "../../packages/contracts/src/technical-routing.ts",
+    "../../packages/contracts/src/staff.ts",
     "../../packages/contracts/src/tracking.ts",
     "../../packages/contracts/src/tracking-transport.ts",
     "../../packages/contracts/src/technical-monitor.ts",

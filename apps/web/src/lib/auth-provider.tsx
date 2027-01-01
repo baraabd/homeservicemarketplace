@@ -1,6 +1,7 @@
 import { deviceLogoutPending, forgetSession } from '../runtime/session';
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
 import { attachCredentialFreeMonitoring } from './technical/technical-guest';
+import { isStaffSession } from './staff-access';
 import { isTechnicalOnlySession } from './technical-access';
 import { monitorQueryFailures } from './technical/technical-handled';
 import {
@@ -162,22 +163,24 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   });
 
   const technicalUser = isTechnicalOnlySession(user?.roles);
+  const staffUser = isStaffSession(user?.roles);
+  const isolated = technicalUser || staffUser;
   // Attach before child effects can fail their first request. A change of
   // identity disposes the previous observer and its pending diagnostics.
   useLayoutEffect(() => {
-    if (technicalUser) return;
+    if (isolated) return;
     const detachAuth = attachCredentialFreeMonitoring(user?.id ? 'authenticated' : 'guest');
     const detachApp = user?.id ? attachTechnicalMonitoring() : undefined;
     return () => {
       detachAuth();
       detachApp?.();
     };
-  }, [user?.id, technicalUser]);
+  }, [user?.id, isolated]);
 
   // Session creation already saves the chosen app language. Explicit
   // changes apply to future mail without waiting for another login.
   useEffect(() => {
-    if (!user?.id || technicalUser) return;
+    if (!user?.id || isolated) return;
     const scope = authRequestScope();
     let pending = Promise.resolve();
     const onLanguageChange = (event: Event) => {
@@ -194,7 +197,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
     };
     window.addEventListener('bamrak:language-changed', onLanguageChange);
     return () => window.removeEventListener('bamrak:language-changed', onLanguageChange);
-  }, [technicalUser, user?.id]);
+  }, [isolated, user?.id]);
 
   // Listen for the session-expired event from the 401 interceptor.
   // Flip the auth observer to null so the UI immediately reflects "logged
@@ -333,7 +336,7 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         logoutState,
       }}
     >
-      {user?.id && (
+      {user?.id && !staffUser && (
         <Suspense fallback={null}>
           <SessionRealtime userId={user.id} technicalOnly={technicalUser} />
         </Suspense>

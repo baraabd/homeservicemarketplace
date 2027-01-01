@@ -87,8 +87,8 @@ describe('Plan purchases in Finance', () => {
     manualReview: true,
   };
 
-  it('requires an exact company statement match and explicit confirmation before one-step approval', async () => {
-    mock.onPost(request + '/decision').reply(200, { status: 'approved' });
+  it('requires an exact company statement match and explicit confirmation before submitting the statement for independent approval', async () => {
+    mock.onPost(request + '/settlement').reply(201, { settlementRecorded: true });
     mount(manual);
     expect(screen.getByText('Providers awaiting activation')).toHaveTextContent('60');
     fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
@@ -97,8 +97,9 @@ describe('Plan purchases in Finance', () => {
     fireEvent.load(await screen.findByAltText('ShamCash transfer receipt'));
     expect(screen.queryByText('Read numbers from receipt')).toBeNull();
     expect(screen.queryByLabelText(/Last covered day/)).toBeNull();
-    const approve = screen.getByRole('button', {
-      name: 'Verify transfer and approve subscription',
+    expect(screen.queryByLabelText(/Note to provider/)).toBeNull();
+    const settle = screen.getByRole('button', {
+      name: 'Record received transfer',
     });
     const amount = screen.getByLabelText('Amount received in USD');
     const time = screen.getByLabelText(/Payment date and time/);
@@ -107,34 +108,59 @@ describe('Plan purchases in Finance', () => {
     fireEvent.change(amount, { target: { value: '79' } });
     fireEvent.change(time, { target: { value: '2026-11-30T12:23:54' } });
     fireEvent.click(verify);
-    expect(approve).toBeDisabled();
+    expect(settle).toBeDisabled();
     fireEvent.change(amount, { target: { value: '80' } });
     expect(verify).not.toBeChecked();
     fireEvent.change(ref, { target: { value: 'TX-146' } });
     fireEvent.click(verify);
-    expect(approve).toBeDisabled();
+    expect(settle).toBeDisabled();
     fireEvent.change(ref, { target: { value: 'TX-147' } });
     fireEvent.change(time, { target: { value: '2026-12-03T00:01' } });
     expect(screen.getByText(/Payment cannot be later/)).toBeVisible();
     fireEvent.click(verify);
-    expect(approve).toBeDisabled();
+    expect(settle).toBeDisabled();
     fireEvent.change(time, { target: { value: '2026-11-30T12:23:54' } });
     expect(verify).not.toBeChecked();
-    expect(approve).toBeDisabled();
+    expect(settle).toBeDisabled();
     fireEvent.click(verify);
-    expect(approve).toBeEnabled();
-    fireEvent.submit(approve.closest('form')!);
-    expect(await screen.findByText(/Transfer verified and subscription approved/)).toHaveFocus();
+    expect(settle).toBeEnabled();
+    fireEvent.submit(settle.closest('form')!);
+    expect(
+      await screen.findByText(/Transfer recorded. Activation requires a second reviewer/),
+    ).toHaveFocus();
     expect(mock.history.post).toHaveLength(1);
-    expect(mock.history.post[0].url).toBe(request + '/decision');
+    expect(mock.history.post[0].url).toBe(request + '/settlement');
     expect(JSON.parse(mock.history.post[0].data)).toEqual({
-      decision: 'approve',
       transactionRef: 'TX-147',
       amountUsd: 80,
       paidAt: new Date('2026-11-30T12:23:54').toISOString(),
       companyAccountVerified: true,
-      adminNote: '',
     });
+  });
+
+  it('prevents the statement recorder from also approving a manually inspected transfer', async () => {
+    mount({ ...manual, settlementRecorded: true, canApprove: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
+    fireEvent.load(await screen.findByAltText('ShamCash transfer receipt'));
+    expect(screen.getByText(/A second administrator must approve/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Approve payment/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Record received/ })).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('requires independent inspection after manual settlement and posts only the approval decision', async () => {
+    mock.onPost(request + '/decision').reply(200, { status: 'approved' });
+    mount({ ...manual, settlementRecorded: true, canApprove: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect receipt' }));
+    const approve = screen.getByRole('button', { name: /Approve payment/ });
+    expect(approve).toBeDisabled();
+    fireEvent.load(await screen.findByAltText('ShamCash transfer receipt'));
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I checked the receipt/ }));
+    fireEvent.click(approve);
+    expect(await screen.findByText(/Transfer verified and subscription approved/)).toHaveFocus();
+    expect(mock.history.post.map((req) => req.url)).toEqual([request + '/decision']);
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({ decision: 'approve', adminNote: '' });
   });
 
   it('lets a reviewer return a ShamCash receipt in Arabic without recording a transfer', async () => {

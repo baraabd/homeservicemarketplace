@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
+import { activeWorker } from '../staff-work/work-policy';
 import { Injectable, Inject, Optional } from '@nestjs/common';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { createHash, randomUUID } from 'node:crypto';
@@ -48,7 +50,7 @@ export interface StoredReceipt {
   declaredMimeType: string;
 }
 
-type ReceiptReadPurpose = 'preview' | 'analysis' | 'owner';
+type ReceiptReadPurpose = 'preview' | 'analysis' | 'owner' | AuthenticatedUser;
 
 function unavailable(reason: string) {
   return new AppError('DEPENDENCY_UNAVAILABLE', 'Private receipt processing is unavailable.', 503, {
@@ -177,7 +179,10 @@ export class ShamCashReceiptService {
 
   private async readable(tx: PrismaTx, userId: string, purpose: ReceiptReadPurpose, id: string) {
     const own = purpose === 'owner';
-    if (!own && !(await hasCurrentAdminMembership(tx, userId))) throw missingProof();
+    if (typeof purpose !== 'string') {
+      await activeWorker(tx, purpose, 'staff:finance:inspect');
+      if (purpose.id !== userId) throw missingProof();
+    } else if (!own && !(await hasCurrentAdminMembership(tx, userId))) throw missingProof();
     const receipt = await tx.moneyManualReceiptVersion.findFirst({
       where: {
         paymentIntentId: id,
@@ -187,7 +192,10 @@ export class ShamCashReceiptService {
           ...(own ? { providerProfile: { ...activeAnnualProvider, userId } } : {}),
           method: { in: [...annualRails] },
           binding: annualBindingScope(),
-          shamCashSubmission: { isNot: null },
+          shamCashSubmission:
+            typeof purpose === 'string'
+              ? { isNot: null }
+              : { status: 'pending_review', settlement: { recordedByUserId: { not: userId } } },
         },
         mediaAsset: {
           visibility: 'RESTRICTED',
@@ -238,6 +246,10 @@ export class ShamCashReceiptService {
       contentType: asset.detectedMimeType,
       sha256: asset.sha256,
     };
+  }
+
+  inspectStaff(worker: AuthenticatedUser, id: string) {
+    return this.read(worker.id, id, worker);
   }
 
   async inspect(reviewerUserId: string, id: string, purpose: 'preview' | 'analysis' = 'preview') {

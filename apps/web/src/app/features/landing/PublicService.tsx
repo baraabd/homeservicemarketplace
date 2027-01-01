@@ -1,7 +1,7 @@
 import { PrivacyChoices } from '../tracking/PrivacyChoices';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
+import { isDedicatedSession } from '../../../lib/staff-access';
 import { useServiceCategories } from '../../../lib/use-service-categories';
 import { useLang } from '../../i18n/LanguageContext';
 import { ServiceArtwork } from '../../components/home/ServiceArtwork';
@@ -48,8 +48,7 @@ export default function PublicService() {
               <button
                 className="bm-button bm-orange"
                 disabled={
-                  isLoading ||
-                  Boolean(user?.customerRoleRevoked || isTechnicalOnlySession(user?.roles))
+                  isLoading || Boolean(user?.customerRoleRevoked || isDedicatedSession(user?.roles))
                 }
                 onClick={() => start(label, row.id, '')}
               >

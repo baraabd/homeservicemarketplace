@@ -52,6 +52,19 @@ async function main(): Promise<void> {
       return;
     }
     await initializeOnboarding(db, process.env);
+    // The deploy identity owns the tables. The API has neither the migration
+    // credentials nor permission to install/remove database protections.
+    const owner = process.env.PRIMARY_ADMIN_USER_ID?.trim() || null;
+    const [{ state }] = await db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+        return tx.$queryRaw<Array<{ state: string }>>`
+        SELECT public.install_primary_admin_guard(${owner}::text) AS state
+      `;
+      },
+      { timeout: 15_000 },
+    );
+    console.log(JSON.stringify({ step: 'primary-admin-protection', state }));
   } finally {
     await db.$disconnect();
   }
@@ -60,7 +73,7 @@ async function main(): Promise<void> {
 if (require.main === module) {
   main().catch(() => {
     console.error(
-      'Database deployment failed. Review the migration, access and onboarding settings.',
+      'Database deployment failed. Review migration, access, onboarding and the primary administrator ID.',
     );
     process.exitCode = 1;
   });

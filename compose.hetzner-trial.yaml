@@ -102,6 +102,8 @@ services:
       BAMRAK_SERVICE_CATALOG: "if-empty"
       BAMRAK_ONBOARDING_MARKETS: "SY"
       BAMRAK_IDENTITY_POLICY: "identity-v1"
+      # The migrator pins the same existing operator as the API. No new grant.
+      PRIMARY_ADMIN_USER_ID: "${PRIMARY_ADMIN_USER_ID:-}"
       DATABASE_URL: postgresql://hsm_migrator:${SERVICE_PASSWORD_64_MIG}@pg:5432/bamrak?schema=public&sslmode=require&sslaccept=strict&sslcert=/trust/ca.crt
 
   grants:

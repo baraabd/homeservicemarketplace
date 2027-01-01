@@ -489,7 +489,7 @@ for (const lang of ['en', 'ar'] as const) {
     await fixture.check();
   });
 
-  test(`${lang}: admin without technical role sees denial from the submenu and direct links`, async ({
+  test(`${lang}: admin without technical role has no submenu and sees denial on direct links`, async ({
     page,
   }) => {
     const fixture = await prepare(page, lang, signedInAdmin());
@@ -498,8 +498,10 @@ for (const lang of ['en', 'ar'] as const) {
     const menu = page.getByRole('button', { name: /Open navigation|فتح القائمة/ });
     const mobile = await menu.isVisible();
     if (mobile) await menu.click();
-    await page.getByTestId(mobile ? 'mobile-nav-technical-errors' : 'nav-technical-errors').click();
-    await expect(page).toHaveURL(/\/admin\/technical-errors$/);
+    await expect(
+      page.getByTestId(mobile ? 'mobile-nav-technical-errors' : 'nav-technical-errors'),
+    ).toHaveCount(0);
+    await page.goto('/admin/technical-errors');
     const denial = page.getByRole('heading', {
       name: copy(lang, 'Access not authorized', 'غير مصرح لك بالدخول'),
     });

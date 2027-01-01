@@ -1,3 +1,4 @@
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { randomUUID } from 'node:crypto';
 import { deferOverlappingRewards } from '../programs/paid-overlap';
 import type { AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
@@ -35,7 +36,8 @@ import {
   proofInput,
   queueCursor,
   returnToBasicInput,
-  settlementInput,
+  adminSettlementInput,
+  statementInput,
   SHAMCASH_ADAPTER,
   COUNTRY_ADAPTER,
   selectedExpiry,
@@ -51,6 +53,7 @@ import {
   pendingReviewProblem,
   priceSnapshot,
   proofList,
+  receiptInspection,
   simulationTerm,
   STATEMENT_SOURCE,
   terms,
@@ -310,14 +313,38 @@ export class ShamCashService {
     );
   }
 
+  async staffSettlement(worker: AuthenticatedUser, id: string, input: unknown, reason: string) {
+    const received = parseInput(statementInput, input);
+    await this.transactions.run(async (tx) => {
+      const review = await pendingProof(tx, worker.id, id, { worker, action: 'settle', reason });
+      this.requireMode(review.binding);
+      if (review.proof.settlementId) throw conflict('ALREADY_REVIEWED');
+      await this.recordSettlement(
+        tx,
+        worker.id,
+        review,
+        { transactionRef: received.transactionRef, amountUsd: received.amountUsd },
+        new Date(received.paidAt),
+      );
+    }, LIMITS);
+    this.queueChanged(false);
+  }
+
   async settlement(userId: string, id: string, input: unknown) {
-    const received = parseInput(settlementInput, input);
+    const received = parseInput(adminSettlementInput, input);
     const changed = await this.transactions.run(async (tx) => {
       const review = await pendingProof(tx, userId, id);
       this.requireMode(review.binding);
-      // A manual ShamCash match must include the statement timestamp and a decision.
-      if (review.manual) throw conflict('PAYMENT_MISMATCH');
-      await this.recordSettlement(tx, userId, review, received);
+      // A manual ShamCash match only attaches a verified statement. Approval
+      // requires a separate actor and a second receipt inspection.
+      const paidAt = 'paidAt' in received ? new Date(received.paidAt) : undefined;
+      if (review.manual !== Boolean(paidAt)) throw conflict('PAYMENT_MISMATCH');
+      if (review.manual) {
+        if (!(await shamCashSchemaReady(tx))) throw reviewUnavailable();
+        if (review.proof.settlementId) throw conflict('ALREADY_REVIEWED');
+        await receiptInspection(tx, userId, review);
+      }
+      await this.recordSettlement(tx, userId, review, received, paidAt);
       return !review.proof.settlementId;
     }, LIMITS);
     if (changed) this.queueChanged(false);
@@ -327,7 +354,7 @@ export class ShamCashService {
   private async recordSettlement(
     tx: PrismaTx,
     userId: string,
-    { intent, proof, binding }: Review,
+    { intent, proof, binding, manual }: Review,
     received: { transactionRef: string; amountUsd: number },
     paidAt?: Date,
   ) {
@@ -360,6 +387,11 @@ export class ShamCashService {
       });
       if (
         !previous ||
+        // A replacement cannot be linked by a future approver under the
+        // original recorder's identity.
+        (manual &&
+          (settlement.recordedByUserId !== userId ||
+            settlement.policyVersion !== binding.configVersion)) ||
         (paidAt &&
           (settlement.evidenceSource !== STATEMENT_SOURCE ||
             settlement.occurredAt.getTime() !== paidAt.getTime())) ||
@@ -404,33 +436,38 @@ export class ShamCashService {
     return settlement.id;
   }
 
-  async decide(userId: string, id: string, input: unknown) {
+  async decide(
+    userId: string,
+    id: string,
+    input: unknown,
+    staff?: { worker: AuthenticatedUser; reason: string },
+  ) {
     const request = parseInput(decisionInput, input);
     const result = await this.transactions.run(async (tx) => {
-      const review = await pendingProof(tx, userId, id);
+      const review = await pendingProof(
+        tx,
+        userId,
+        id,
+        staff ? { ...staff, action: 'approve' } : undefined,
+      );
+      if (staff && (request.decision !== 'approve' || request.expiresAt || request.adminNote))
+        throw conflict('PAYMENT_MISMATCH');
       const { proof, receipt, ownerUserId } = review;
       if (review.manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
       const approve = request.decision === 'approve';
       if (approve) this.requireMode(review.binding);
-      const inspection = await tx.moneyManualReceiptInspection.findFirst({
-        where: { receiptId: receipt.id, reviewerUserId: userId, sha256: proof.receiptDigest },
-        orderBy: { createdAt: 'desc' },
-      });
-      if (!inspection) throw conflict('INSPECTION_REQUIRED');
-      let settlementId = proof.settlementId;
-      if ('companyAccountVerified' in request) {
-        if (!review.manual || settlementId) throw conflict('PAYMENT_MISMATCH');
-        // One locked transaction covers statement, inspection, posting and activation.
-        settlementId = await this.recordSettlement(
-          tx,
-          userId,
-          review,
-          request,
-          new Date(request.paidAt),
-        );
-      } else if (
+      const inspection = await receiptInspection(tx, userId, review);
+      const settlementId = proof.settlementId;
+      if (
         approve &&
-        (review.manual || !proof.settlement || proof.settlement.recordedByUserId === userId)
+        (!settlementId ||
+          !proof.settlement ||
+          proof.settlement.recordedByUserId === userId ||
+          (review.manual &&
+            (proof.settlement.evidenceSource !== STATEMENT_SOURCE ||
+              proof.settlement.policyVersion !== review.binding.configVersion ||
+              proof.settlement.referenceCanonical !== proof.transactionRef ||
+              proof.settlement.occurredAt > proof.createdAt)))
       ) {
         throw conflict('INDEPENDENT_SETTLEMENT_REQUIRED');
       }

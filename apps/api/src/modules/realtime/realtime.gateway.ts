@@ -1,3 +1,4 @@
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import {
   ArgumentsHost,
   Catch,
@@ -336,7 +337,8 @@ export class RealtimeGateway
     const identity = await this.identities.resolve(claims.sub);
     // Current technical-only membership stays in the isolated console. Dual
     // administrators still need fresh permissions before joining admin rooms.
-    if (isTechnicalWithoutAdmin(identity.roles)) throw new Error('Forbidden technical session');
+    if (hasStaffRole(claims.roles ?? []) || isIsolatedSession(identity.roles))
+      throw new Error('Forbidden isolated session');
     const transport = realtimeTransport(this.server);
     if (!transport?.isReady()) return this.reject(client, 'REALTIME_UNAVAILABLE');
     if (!(await transport.reserve(claims.sub, client.id))) {
@@ -935,8 +937,7 @@ export class RealtimeGateway
               const identity = needsGrants ? await this.identities.resolve(data.userId) : null;
               const { roles } = identity ?? (await this.identities.resolve(data.userId, 'roles'));
               if (!this.isCurrent(client)) return;
-              if (isTechnicalWithoutAdmin(roles))
-                return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
+              if (isIsolatedSession(roles)) return this.reject(client, 'AUTH_INVALID_CREDENTIALS');
               if (!identity) return;
               if (!hasAdminAccess(identity.roles, identity.permissions))
                 await client.leave(ADMIN_ROOM);
@@ -961,8 +962,8 @@ export class RealtimeGateway
   }
 }
 
-function isTechnicalWithoutAdmin(roles: readonly string[]): boolean {
-  return roles.includes('technical') && !roles.includes('admin');
+function isIsolatedSession(roles: readonly string[]): boolean {
+  return hasStaffRole(roles) || (roles.includes('technical') && !roles.includes('admin'));
 }
 
 // The conversation publisher sends message content only to the thread.

@@ -4,6 +4,7 @@ import { getIntendedApp } from './intended-app';
 import { resolvePostAuthDestination } from './auth-destination';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from './auth-return-to';
 import { lazyPage } from '../app/lazy-page';
+import { isStaffSession } from './staff-access';
 import { isTechnicalOnlySession } from './technical-access';
 
 // The denial view is needed only after RequireAdmin has refused dashboard access.
@@ -63,6 +64,7 @@ export function RequireAuth() {
   const location = useLocation();
 
   if (isLoading) return <AuthLoadingScreen />;
+  if (isStaffSession(user?.roles)) return <Navigate to="/staff" replace />;
   if (!isAuthenticated) {
     const returnTo = fullTarget(location.pathname, location.search, location.hash);
     if (sessionExpired && /^\/provider\/onboarding(?:\/|$)/u.test(location.pathname)) {
@@ -81,6 +83,7 @@ export function RequireTechnical() {
   const { isAuthenticated, isLoading, user } = useAuth();
   const location = useLocation();
   if (isLoading) return <AuthLoadingScreen />;
+  if (isStaffSession(user?.roles)) return <Navigate to="/staff" replace />;
   if (!isAuthenticated) {
     return (
       <Navigate
@@ -108,6 +111,7 @@ export function GuestOnly() {
   const location = useLocation();
 
   if (isLoading) return <AuthLoadingScreen />;
+  if (isStaffSession(user?.roles)) return <Navigate to="/staff" replace />;
   if (isAuthenticated) {
     const stateReturnTo = (location.state as { returnTo?: string } | null)?.returnTo;
     const queryReturnTo = new URLSearchParams(location.search).get('returnTo');
@@ -144,6 +148,7 @@ export function RequireAdmin() {
   const location = useLocation();
 
   if (isLoading) return <AuthLoadingScreen />;
+  if (isStaffSession(user?.roles)) return <Navigate to="/staff" replace />;
   if (!isAuthenticated) {
     const returnTo = fullTarget(location.pathname, location.search, location.hash);
     // state.app='admin' so /login resolves the Admin theme on the

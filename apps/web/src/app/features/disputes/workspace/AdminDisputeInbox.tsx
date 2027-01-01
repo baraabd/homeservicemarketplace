@@ -27,7 +27,7 @@ function savedFilter() {
     return { state: '', mine: false };
   }
 }
-export function AdminDisputeInbox() {
+export function AdminDisputeInbox({ staff = false }: { staff?: boolean } = {}) {
   const { lang, dir, darkMode } = useLang(),
     t = WORKSPACE_COPY[lang];
   const [legacy, setLegacy] = useState(false);
@@ -40,7 +40,7 @@ export function AdminDisputeInbox() {
       data-testid="admin-dispute-inbox"
     >
       {access.isSuccess && access.data.canRead === true ? (
-        <ReviewQueue />
+        <ReviewQueue staff={staff} />
       ) : (
         <>
           <h1>{t.queue}</h1>
@@ -61,17 +61,21 @@ export function AdminDisputeInbox() {
           )}
         </>
       )}
-      <ActivationCheck />
-      <details
-        className="case-card cw-disclosure"
-        onToggle={(e) => setLegacy(e.currentTarget.open)}
-      >
-        <summary>{t.legacy}</summary>
-        <div>
-          <p className="case-muted">{t.legacyHint}</p>
-          {legacy && <DisputeSection lang={lang} />}
-        </div>
-      </details>
+      {!staff && (
+        <>
+          <ActivationCheck />
+          <details
+            className="case-card cw-disclosure"
+            onToggle={(e) => setLegacy(e.currentTarget.open)}
+          >
+            <summary>{t.legacy}</summary>
+            <div>
+              <p className="case-muted">{t.legacyHint}</p>
+              {legacy && <DisputeSection lang={lang} />}
+            </div>
+          </details>
+        </>
+      )}
     </div>
   );
 }
@@ -140,7 +144,7 @@ function ActivationCheck() {
   );
 }
 
-function ReviewQueue() {
+function ReviewQueue({ staff }: { staff: boolean }) {
   const { lang } = useLang();
   const t = WORKSPACE_COPY[lang];
   const [filter, setFilter] = useState(savedFilter);
@@ -256,7 +260,7 @@ function ReviewQueue() {
               </div>
               <Link
                 className="case-button"
-                to={`/admin/disputes/${encodeURIComponent(row.disputeId)}`}
+                to={`/${staff ? 'staff' : 'admin'}/disputes/${encodeURIComponent(row.disputeId)}`}
               >
                 {t.open}
               </Link>

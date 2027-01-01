@@ -1,3 +1,4 @@
+import { nameByRole } from '../staff/staff-copy';
 import type { AdminRoleChange } from '@homeservicemarketplace/contracts';
 import { extractAuthError } from '../../../lib/auth-errors';
 
@@ -6,10 +7,7 @@ const ROLE_LABELS: Record<string, { en: string; ar: string }> = {
   provider: { en: 'Provider', ar: 'مهني' },
   customer: { en: 'Customer', ar: 'عميل' },
   seeker: { en: 'Customer', ar: 'عميل' },
-  dispute_reader: { en: 'Dispute reader', ar: 'قارئ النزاعات' },
-  dispute_reviewer: { en: 'Dispute reviewer', ar: 'مراجع النزاعات' },
-  dispute_appeals: { en: 'Appeal reviewer', ar: 'مراجع الاعتراضات' },
-  dispute_evidence: { en: 'Dispute evidence viewer', ar: 'مُطّلع على أدلة النزاعات' },
+  ...Object.fromEntries(Object.entries(nameByRole).map(([role, [ar, en]]) => [role, { ar, en }])),
   technical: { en: 'Technical', ar: 'تقني' },
 };
 

@@ -18,6 +18,7 @@ import {
   AnnualCatalogAdminController,
   AnnualCatalogProviderController,
 } from '../../src/modules/annual-plans/annual-catalog.controller';
+import { ShamCashService } from '../../src/modules/annual-plans/shamcash.service';
 import { AnnualSandboxService } from '../../src/modules/annual-plans/annual-sandbox.service';
 import {
   readAnnualPlan,
@@ -116,7 +117,10 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
           req.user = {
             id,
             clientKind: 'WEB',
-            roles: [providers.includes(id) ? 'provider' : 'admin'],
+            roles:
+              id === recorder
+                ? ['admin', 'provider']
+                : [providers.includes(id) ? 'provider' : 'admin'],
           };
           req.authTransport = 'cookie';
           return Boolean(id);
@@ -182,6 +186,10 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
           userRoles: { create: { role: { connect: { name } } } },
         },
       });
+      if (id === recorder)
+        await db.prisma.userRole.create({
+          data: { user: { connect: { id } }, role: { connect: { name: 'provider' } } },
+        });
       if (provider) {
         await db.prisma.providerProfile.create({
           data: {
@@ -667,7 +675,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     }
   }, 30000);
 
-  it('reconciles ShamCash against one inspected statement and protects owner history without a scanner', async () => {
+  it('requires a separate inspection and independent approval of manual ShamCash statements', async () => {
     const env = jest.replaceProperty(process, 'env', {
       ...process.env,
       APP_ENV: 'test',
@@ -806,36 +814,116 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       expect(JSON.stringify(pending)).not.toContain('financial-receipts/');
       const paidAt = new Date(Date.now() - 120000).toISOString();
       const match = {
-        decision: 'approve',
         amountUsd: gold.annualPriceUsd,
         transactionRef,
         paidAt,
         companyAccountVerified: true,
       };
-      const approve = (patch: Record<string, unknown> = {}) =>
+      const settle = (patch: Record<string, unknown> = {}) =>
+        api
+          .post(path + '/settlement')
+          .set(actor(recorder))
+          .send({ ...match, ...patch });
+      const approve = (user = reviewer, patch: Record<string, unknown> = {}) =>
         api
           .post(path + '/decision')
-          .set(actor(reviewer))
-          .send({ ...match, ...patch });
-      await approve().expect(409);
-      await api
-        .get(path + '/receipt')
-        .set(actor(reviewer))
-        .expect(200);
-      await approve({ companyAccountVerified: false }).expect(400);
-      await approve({ paidAt: new Date(Date.now() + 3600000).toISOString() }).expect(409);
-      await approve({ amountUsd: 0.01 }).expect(409);
-      await approve({ transactionRef: 'OTHER' }).expect(409);
+          .set(actor(user))
+          .send({ decision: 'approve', ...patch });
+      const inspect = (user: string) =>
+        api
+          .get(path + '/receipt')
+          .set(actor(user))
+          .expect(200);
+      const pendingFor = async (user: string) =>
+        (await api.get(queue).set(actor(user)).expect(200)).body.proofs.find(
+          (row: { id: string }) => row.id === id,
+        );
+      expect((await settle().expect(409)).body.error.details.reason).toBe('INSPECTION_REQUIRED');
+      await inspect(recorder);
+      // The former one-step payload is invalid on either command, even for
+      // an administrator who inspected the proof and has a second role.
+      await approve(recorder, match).expect(400);
+      await settle({ decision: 'approve' }).expect(400);
+      await settle({ companyAccountVerified: false }).expect(400);
+      await settle({ paidAt: new Date(Date.now() + 3600000).toISOString() }).expect(409);
+      await settle({ amountUsd: 0.01 }).expect(409);
+      await settle({ transactionRef: 'OTHER' }).expect(409);
       await api
         .post(path + '/settlement')
-        .set(actor(reviewer))
+        .set(actor(recorder))
         .send({ amountUsd: gold.annualPriceUsd, transactionRef })
         .expect(409);
+      expect((await approve(recorder).expect(409)).body.error.details.reason).toBe(
+        'INDEPENDENT_SETTLEMENT_REQUIRED',
+      );
       expect(
         await db.prisma.moneyManualSettlement.count({
           where: { referenceCanonical: transactionRef },
         }),
       ).toBe(0);
+      const matches = await Promise.all([settle(), settle()]);
+      expect(matches.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(matches.find((r) => r.status === 201)!.body).toEqual({ settlementRecorded: true });
+      expect(await pendingFor(recorder)).toMatchObject({
+        status: 'pending_review',
+        manualApproval: false,
+        canApprove: false,
+        settlementRecorded: true,
+        paidAt,
+      });
+      expect(await pendingFor(reviewer)).toMatchObject({
+        status: 'pending_review',
+        manualApproval: false,
+        canApprove: true,
+        settlementRecorded: true,
+        paidAt,
+      });
+      expect((await approve(recorder).expect(409)).body.error.details.reason).toBe(
+        'INDEPENDENT_SETTLEMENT_REQUIRED',
+      );
+      expect((await approve().expect(409)).body.error.details.reason).toBe('INSPECTION_REQUIRED');
+      // A valid recorded statement plus the recorder's own inspection must
+      // also fail at the database boundary, outside the HTTP controller.
+      const inspection = await db.prisma.moneyManualReceiptInspection.findFirstOrThrow({
+        where: { reviewerUserId: recorder, receipt: { paymentIntentId: id } },
+      });
+      const settlement = await db.prisma.moneyManualSettlement.findFirstOrThrow({
+        where: { referenceCanonical: transactionRef, recordedByUserId: recorder },
+      });
+      await expect(
+        db.prisma.moneyManualReviewDecision.create({
+          data: {
+            paymentIntentId: id,
+            receiptId: inspection.receiptId,
+            inspectionId: inspection.id,
+            reviewerUserId: recorder,
+            action: 'APPROVED',
+            settlementId: settlement.id,
+            expectedVersion: 1,
+            providerMessage: 'Invalid self-review',
+            idempotencyKey: 'test-same-recorder',
+            requestDigest: '0'.repeat(64),
+          },
+        }),
+      ).rejects.toThrow('Manual approval requires independently recorded matching settlement');
+      expect(
+        await db.prisma.moneyPaymentIntent.findUniqueOrThrow({
+          where: { id },
+          select: {
+            status: true,
+            manualDecisions: true,
+            confirmation: true,
+            manualSettlementClaim: true,
+          },
+        }),
+      ).toEqual({
+        status: 'PROCESSING',
+        manualDecisions: [],
+        confirmation: null,
+        manualSettlementClaim: null,
+      });
+      await inspect(reviewer);
+      await approve(reviewer, match).expect(400);
       const competing = await Promise.all([approve(), approve()]);
       expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
       // The one successful response must correspond to one inspected decision,
@@ -888,15 +976,61 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       const nextRef = 'S-CASH-78';
       const second = (await upload(nextRef, nextImage).expect(201)).body.id;
       const route = queue + '/' + second;
+      // A staff accountant may match the company statement. An administrator
+      // still has to inspect this new receipt before approving the renewal.
+      const accountant = 'manual-accountant';
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 600000);
+      const worker = await db.prisma.user.create({
+        data: {
+          id: accountant,
+          firstName: 'Synthetic',
+          lastName: 'Staff',
+          status: 'ACTIVE',
+          email: accountant + '@example.invalid',
+          emailVerifiedAt: now,
+          staffAccount: { create: { acceptedAt: now, invitationExpiresAt: expiresAt } },
+          sessions: {
+            create: {
+              familyId: accountant,
+              currentJti: accountant,
+              tokenHash: accountant,
+              ipAddress: '127.0.0.1',
+              userAgent: 'test',
+              clientKind: 'WEB',
+              expiresAt,
+            },
+          },
+        },
+        select: { sessions: { select: { id: true } } },
+      });
+      await db.prisma.userRole.create({
+        data: { user: { connect: { id: accountant } }, role: { connect: { name: 'accountant' } } },
+      });
+      await manual
+        .get(ShamCashService)
+        .staffSettlement(
+          {
+            id: accountant,
+            roles: ['accountant'],
+            sessionId: worker.sessions[0]!.id,
+            jti: accountant,
+          },
+          second,
+          { ...match, transactionRef: nextRef },
+          'Verified statement',
+        );
+      const renew = () =>
+        api
+          .post(route + '/decision')
+          .set(actor(recorder))
+          .send({ decision: 'approve' });
+      await renew().expect(409);
       await api
         .get(route + '/receipt')
         .set(actor(recorder))
         .expect(200);
-      await api
-        .post(route + '/decision')
-        .set(actor(recorder))
-        .send({ ...match, transactionRef: nextRef })
-        .expect(200);
+      await renew().expect(200);
       const renewed = (await api.get(history).set(owner).expect(200)).body;
       expect(renewed.next.startsAt).toBe(approved.current.expiresAt);
       expect(renewed.proofs).toHaveLength(2);

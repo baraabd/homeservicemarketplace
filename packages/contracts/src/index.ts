@@ -111,3 +111,5 @@ export {
   normalizeEntityCode,
 } from './entity-code';
 export type { EntityCodeKind } from './entity-code';
+
+export * from './staff';

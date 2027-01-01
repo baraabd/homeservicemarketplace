@@ -1,4 +1,5 @@
 import { useAdminSignOut } from './useAdminSignOut';
+import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { BrandMark } from '../BrandMark';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -21,6 +22,7 @@ import {
   Users,
   X,
   LayoutGrid,
+  UsersRound,
 } from 'lucide-react';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import { useAuthIdentity } from '../../../lib/use-auth-identity';
@@ -38,6 +40,7 @@ const NAV_ITEMS = [
   { id: 'dashboard', icon: LayoutDashboard, en: 'Dashboard', ar: 'لوحة التحكم' },
   { id: 'catalog', icon: LayoutGrid, en: 'Services', ar: 'إدارة الخدمات' },
   { id: 'users', icon: Users, en: 'User Control', ar: 'إدارة المستخدمين' },
+  { id: 'team', icon: UsersRound, en: 'Team & permissions', ar: 'الفريق والصلاحيات' },
   { id: 'support', icon: LifeBuoy, en: 'Support & disputes', ar: 'الدعم والنزاعات' },
   { id: 'providers', icon: BriefcaseBusiness, en: 'Providers', ar: 'إدارة المهنيين' },
   { id: 'financials', icon: DollarSign, en: 'Financials', ar: 'الماليات' },
@@ -83,7 +86,8 @@ export function AdminDashboard() {
   const showTechnicalStats = technicalAccess && !technicalStats.isError;
   const navigationItems = NAV_ITEMS.filter(
     (item) =>
-      (item.id !== 'realtime' || technicalAccess) &&
+      (item.id !== 'team' || isPrimaryAdmin(user)) &&
+      ((item.id !== 'realtime' && item.id !== 'technical-errors') || technicalAccess) &&
       ((item.id !== 'tracking' && item.id !== 'programs') || adminAccess),
   );
   const active = navigationItems.find((item) => item.id === activeSection);
@@ -231,6 +235,11 @@ export function AdminDashboard() {
                 <p data-testid="admin-sidebar-email" className="truncate text-xs text-slate-400">
                   {email || roleLabel}
                 </p>
+                {isPrimaryAdmin(user) && (
+                  <p className="text-xs font-bold text-amber-300">
+                    {isAr ? 'المسؤول الرئيسي' : 'Primary administrator'}
+                  </p>
+                )}
               </div>
               <button
                 type="button"

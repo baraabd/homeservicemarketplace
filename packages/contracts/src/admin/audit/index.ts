@@ -53,6 +53,8 @@ export type AdminAuditCategory = (typeof ADMIN_AUDIT_CATEGORIES)[number];
 // Group by persisted event type before paging. A read of a financial page
 // is an access event; a recorded settlement is a finance event.
 export function adminAuditCategory(type: string): AdminAuditCategory {
+  if (type === 'STAFF_WORK_ACCESS') return 'ACCESS';
+  if (type === 'STAFF_WORK_DENIED' || type.startsWith('PRIMARY_ADMIN_')) return 'SECURITY';
   if (type === 'STAFF_REQUEST' || type.endsWith('_VIEWED') || type.endsWith('_READ'))
     return 'ACCESS';
   if (type.startsWith('MONEY_')) return 'FINANCE';

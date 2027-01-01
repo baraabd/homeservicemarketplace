@@ -1,6 +1,8 @@
 import type { ClientKind } from '@homeservicemarketplace/database';
-import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 
+import { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
+import { staffClaimsMatch } from '../../../staff-management/require-staff';
 import { SessionRepository } from '../../../../infrastructure/persistence/iam/session.repository';
 import { isActiveSession, isIdentifier, type SessionIdentity } from '../helpers/session-policy';
 
@@ -61,7 +63,10 @@ import { isActiveSession, isIdentifier, type SessionIdentity } from '../helpers/
 export class SessionValidationService {
   private readonly logger = new Logger(SessionValidationService.name);
 
-  constructor(private readonly sessions: SessionRepository) {}
+  constructor(
+    private readonly sessions: SessionRepository,
+    @Optional() private readonly tx?: TransactionRunner,
+  ) {}
 
   /**
    * Return the stored client kind only for a live session held by a user in
@@ -71,7 +76,9 @@ export class SessionValidationService {
    * able to tell "that session was revoked" from "that session never existed"
    * from "that account is suspended" — each distinction is an oracle.
    */
-  async assertSessionActive(params: SessionIdentity): Promise<ClientKind> {
+  async assertSessionActive(
+    params: SessionIdentity & { staffRoles?: readonly string[] },
+  ): Promise<ClientKind> {
     const { userId, sessionId, jti } = params;
 
     if (!isIdentifier(userId) || !isIdentifier(sessionId) || !isIdentifier(jti)) {
@@ -88,6 +95,26 @@ export class SessionValidationService {
     }
 
     if (!session || !isActiveSession(session, params)) throw unauthorized();
+    // Dedicated staff access requires a current, accepted account and an exact
+    // grant set on every route, including the optional session probe. A mismatched
+    // account marker and JWT can never fall through to ordinary-user handling.
+    if (session.staff || params.staffRoles) {
+      const { staffRoles } = params;
+      if (!session.staff || !staffRoles || !this.tx) throw unauthorized();
+      try {
+        const current = await this.tx.run(async (tx) => {
+          if (!(await staffClaimsMatch(tx, userId, staffRoles))) return false;
+          // Recheck after acquiring the account lock in case a change won the race.
+          return isActiveSession(
+            await this.sessions.findByIdWithUserStanding(sessionId, tx),
+            params,
+          );
+        });
+        if (!current) throw unauthorized();
+      } catch {
+        throw unauthorized();
+      }
+    }
     return session.clientKind;
   }
 }

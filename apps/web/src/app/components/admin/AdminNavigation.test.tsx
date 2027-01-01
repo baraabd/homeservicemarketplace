@@ -100,9 +100,9 @@ describe('Admin navigation scroll and focus', () => {
     expect(screen.queryByTestId('admin-technical-active-count')).toBeNull();
     expect(screen.queryByText('3 critical technical incidents need attention')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Review incidents' })).toBeNull();
-    expect(screen.getByTestId('nav-technical-errors')).toBeVisible();
+    expect(screen.queryByTestId('nav-technical-errors')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
-    expect(screen.getByTestId('mobile-nav-technical-errors')).toBeVisible();
+    expect(screen.queryByTestId('mobile-nav-technical-errors')).toBeNull();
     expect(screen.queryByTestId('mobile-nav-realtime')).toBeNull();
     expect(screen.queryByTestId('mobile-technical-active-count')).toBeNull();
   });

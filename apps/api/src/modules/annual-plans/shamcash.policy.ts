@@ -70,13 +70,11 @@ export const settlementInput = z
   .strict();
 export const statementInput = z.strictObject({
   ...settlementInput.shape,
-  decision: z.literal('approve'),
   companyAccountVerified: z.literal(true),
   paidAt: z.iso.datetime(),
-  adminNote: adminNote.default(''),
 });
+export const adminSettlementInput = z.union([statementInput, settlementInput]);
 export const decisionInput = z.union([
-  statementInput,
   z.strictObject({
     decision: z.literal('approve'),
     adminNote: adminNote.default(''),

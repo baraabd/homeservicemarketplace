@@ -170,7 +170,20 @@ export class SupportRepository {
           deletedAt: null,
           status: 'ACTIVE',
           isActive: true,
-          userRoles: { some: { role: { name: 'admin', deletedAt: null } } },
+          OR: [
+            { userRoles: { some: { role: { name: 'admin', deletedAt: null } } } },
+            {
+              staffAccount: {
+                acceptedAt: { not: null },
+                OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+              },
+              emailVerifiedAt: { not: null },
+              OR: [{ lockedUntil: null }, { lockedUntil: { lte: now } }],
+              userRoles: {
+                some: { role: { name: 'support_agent', isSystem: true, deletedAt: null } },
+              },
+            },
+          ],
           AND: ['support:read', 'support:respond'].map((key) => ({
             userRoles: {
               some: {

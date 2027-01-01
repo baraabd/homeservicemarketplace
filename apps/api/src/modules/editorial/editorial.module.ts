@@ -8,6 +8,7 @@ import { EditorialService } from './editorial.service';
 @Module({
   imports: [AuthenticationModule, AuthorizationModule],
   controllers: [EditorialAdminController, PublishedGuideController],
+  exports: [EditorialService],
   providers: [CurrentAdminGuard, EditorialService],
 })
 export class EditorialModule {}
