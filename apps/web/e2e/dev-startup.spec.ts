@@ -68,6 +68,58 @@ test('cold entry renders and all three application choices reach their login', a
   expect(identityStatuses.every((status) => status === 200)).toBe(true);
 });
 
+test('the branded splash follows system preferences until React mounts', async ({ page }) => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const bootstrap = '**/src/bootstrap.tsx*';
+  await page.route(bootstrap, async (route) => {
+    await pending;
+    await route.continue();
+  });
+
+  const splash = page.locator('#startup-loading');
+  const animations = () => splash.evaluate((el) => el.getAnimations({ subtree: true }).length);
+  try {
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+    await Promise.all([
+      page.waitForRequest(bootstrap),
+      page.goto('/', { waitUntil: 'domcontentloaded' }),
+    ]);
+    await expect(splash).toHaveRole('status');
+    await expect(splash.locator('.startup-label')).toHaveCSS('width', '1px');
+    const announcement = await splash.ariaSnapshot();
+    expect(announcement).toContain('تحميل');
+    expect(announcement).toContain('Loading');
+    const city = splash.locator('.startup-city');
+    await expect(city).toBeVisible();
+    await city.evaluate((img: HTMLImageElement) => img.decode());
+    await expect(splash.locator('.startup-dots i')).toHaveCount(3);
+    await expect.poll(animations).toBeGreaterThan(0);
+
+    const light = await splash.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await expect(splash).not.toHaveCSS('background-color', light);
+    await expect.poll(animations).toBe(0);
+
+    const mark = splash.locator('img[src="/bamrak/mark.svg"]');
+    await expect(mark).toBeVisible();
+    await mark.evaluate((img: HTMLImageElement) => img.decode());
+    const box = (await mark.boundingBox())!;
+    const viewport = page.viewportSize()!;
+    expect(box.width).toBeGreaterThanOrEqual(Math.min(viewport.width * 0.4, 200));
+    expect(Math.abs(box.x + box.width / 2 - viewport.width / 2)).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height / 2 - viewport.height / 2)).toBeLessThan(
+      viewport.height * 0.1,
+    );
+  } finally {
+    release();
+  }
+  await expect(page.getByTestId('app-card-seeker')).toBeVisible();
+  await expect(splash).toHaveCount(0);
+});
+
 test('module failure shows recovery and Retry loads the application', async ({ page }) => {
   await page.route('**/src/bootstrap.tsx*', (route) => route.abort());
   await page.goto('/');
