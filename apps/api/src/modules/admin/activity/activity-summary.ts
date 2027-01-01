@@ -31,3 +31,35 @@ export function summarySql(q: ActivityQuery, scope: ReviewScope) {
  (SELECT service AS label,count(*) AS count FROM selected WHERE service<>'' GROUP BY service ORDER BY count DESC,service LIMIT 20) x),'[]'::jsonb) AS services
  FROM selected`;
 }
+
+// Eleven successive three-day buckets, ending on today's Damascus calendar day.
+// Generate missing buckets in SQL so sparse data never shifts the time axis.
+export function trendSql(scope: ReviewScope) {
+  const time = sql`(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Damascus')::date`;
+  const days = sql`(${time} - 32)`;
+  const bucket = (date: ReturnType<typeof sql>) =>
+    sql`(((${date} AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Damascus')::date - ${days}) / 3)`;
+  const inWindow = (
+    date: ReturnType<typeof sql>,
+  ) => sql`${date} >= (${days}::timestamp AT TIME ZONE 'Asia/Damascus' AT TIME ZONE 'UTC')
+   AND ${date} < ((${time} + 1)::timestamp AT TIME ZONE 'Asia/Damascus' AT TIME ZONE 'UTC')`;
+  const used = sql`coalesce(s.last_used,u."createdAt")`;
+  const created = sql`r."createdAt"`;
+  const opened = sql`d."createdAt"`;
+  const counts = (
+    name: string,
+  ) => sql`(SELECT array_agg(coalesce(t.n,0) ORDER BY i) FROM generate_series(0,10) i LEFT JOIN
+  (SELECT n,bucket FROM totals WHERE kind=${name}) t ON i=t.bucket)`;
+  return sql`WITH totals AS (
+   SELECT 'users' AS kind, ${bucket(used)} AS bucket, count(*)::int n FROM "User" u
+     LEFT JOIN (SELECT "userId", max("lastUsedAt") last_used FROM "Session" GROUP BY "userId") s ON s."userId"=u.id
+     WHERE u."deletedAt" IS NULL AND ${inWindow(used)} GROUP BY 2
+   UNION ALL SELECT 'requests',${bucket(created)},count(*)::int FROM ${requestRows}
+     WHERE r."deletedAt" IS NULL AND ${inWindow(created)} GROUP BY 2
+   UNION ALL SELECT 'accepted',${bucket(created)},count(*)::int FROM ${requestRows}
+     WHERE r."deletedAt" IS NULL AND ${inWindow(created)} AND ${hasWinner} GROUP BY 2
+   UNION ALL SELECT 'cases',${bucket(opened)},count(*)::int FROM ${caseRows}
+     WHERE ${visibleCase(scope)} AND ${openCase} AND ${inWindow(opened)} GROUP BY 2
+ ) SELECT ${counts('users')} AS users,${counts('requests')} AS requests,
+    ${counts('accepted')} AS accepted,${scope.canReadCases ? counts('cases') : sql`NULL`} AS cases`;
+}

@@ -1,6 +1,17 @@
-import { isValidEntityCode } from '@homeservicemarketplace/contracts';
-import type { ReactNode } from 'react';
-import { CalendarDays, ClipboardList, HandCoins, MessageSquare, Scale } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
+import {
+  CalendarDays,
+  CircleCheck,
+  ClipboardList,
+  FileText,
+  HandCoins,
+  LockKeyhole,
+  MessageSquare,
+  MessagesSquare,
+  Network,
+  Scale,
+  type LucideIcon,
+} from 'lucide-react';
 import type {
   ActivityBid,
   ActivityChat,
@@ -8,11 +19,12 @@ import type {
   ActivityRequest,
 } from '@homeservicemarketplace/contracts';
 import { formatAmount } from '@/lib/money/format-amount';
-import { ReviewBadge, ReviewBanner } from '../../admin-provider-review/components/ReviewPrimitives';
+import { PersonLink, Stamp, Status } from '../primitives';
 import { activityLabel } from '../activity-labels';
+import type { ActivityKind } from '../navigation';
 import { useDetail } from './detail-data';
-import { Amount, ChatLink, DisputeLink, Jump, Person, Stamp, State } from './DetailPrimitives';
-import { comparisonGroups, difference, providerBranches } from './request-model';
+import { Amount, DisplayCode, DisputeLink, Jump } from './DetailPrimitives';
+import { comparisonGroups, difference, linksConversation, providerBranches } from './request-model';
 
 interface RequestGraph {
   job: ActivityRequest;
@@ -21,87 +33,107 @@ interface RequestGraph {
   cases: ActivityCase[];
 }
 
-export function BidLink({ bid }: { bid: ActivityBid }) {
-  const { ar } = useDetail();
-  return (
-    <Jump kind="bids" id={bid.id} variant="ax-node">
-      <HandCoins aria-hidden size={19} />
-      <span>
-        <bdi>{bid.provider.name}</bdi> · <Amount bid={bid} />
-        <small>
-          <Stamp date={bid.createdAt} />
-        </small>
-        <small>{ar ? 'العرض' : 'Bid'}</small>
-      </span>
-      <State value={bid.status} />
-    </Jump>
-  );
-}
-
 export function RequestMap({ job, bids, chats, cases }: RequestGraph) {
   const { ar } = useDetail();
   const branches = providerBranches(job, bids, chats, cases);
   return (
-    <div className="ax-map">
-      <div className="ax-origin">
-        <Person person={job.client} />
-        <Jump
-          kind="requests"
-          id={isValidEntityCode(job.publicCode, 'serviceRequest') ? job.publicCode : job.id}
-        >
-          <ClipboardList size={18} aria-hidden />
-          {job.service}
-          <State value={job.status} />
+    <div className="flow">
+      <div className="origin">
+        <PersonLink person={job.client} sub={ar ? 'العميل' : 'Customer'} />
+        <span aria-hidden />
+        <Jump kind="requests" id={job.publicCode ?? job.id} variant="node">
+          <ClipboardList size={19} aria-hidden />
+          {job.title || job.service}
+          <Status value={job.status} />
         </Jump>
       </div>
       {branches.length ? (
-        <div className="ax-grid">
+        <div className="branches" style={{ '--n': Math.min(branches.length, 3) } as CSSProperties}>
           {branches.map((branch, index) => (
             <section
-              className={'ax-branch' + (branch.selected ? ' ax-selected' : '')}
+              className={'branch' + (branch.selected ? ' selected' : '')}
               key={branch.provider.providerId ?? index}
             >
-              <div className="ax-between">
-                <Person person={branch.provider} />
-                {branch.selected ? (
-                  <ReviewBadge tone="success">
-                    {ar ? 'اختاره العميل' : 'Chosen by customer'}
-                  </ReviewBadge>
-                ) : branch.invited ? (
-                  <ReviewBadge>{ar ? 'تلقّى دعوة' : 'Invited'}</ReviewBadge>
-                ) : null}
+              <PersonLink
+                person={branch.provider}
+                sub={
+                  branch.selected
+                    ? ar
+                      ? 'اختاره العميل'
+                      : 'Chosen by customer'
+                    : branch.invited
+                      ? ar
+                        ? 'تلقّى دعوة'
+                        : 'Invited'
+                      : branch.bids.length
+                        ? ar
+                          ? 'قدّم عرضًا'
+                          : 'Submitted a bid'
+                        : ar
+                          ? 'استفسار'
+                          : 'Inquiry'
+                }
+              />
+              <div className="nodes">
+                {branch.bids.map((bid) => (
+                  <Jump kind="bids" key={bid.id} id={bid.publicCode ?? bid.id} variant="node">
+                    <HandCoins aria-hidden size={19} />
+                    <span className="stack">
+                      <b>
+                        <Amount bid={bid} />
+                      </b>
+                      <small>
+                        <DisplayCode item={bid} />
+                      </small>
+                    </span>
+                    <Status value={bid.status} />
+                  </Jump>
+                ))}
+                {branch.chats.map((chat) => (
+                  <Jump kind="chats" key={chat.id} id={chat.publicCode ?? chat.id} variant="node">
+                    <MessagesSquare aria-hidden size={19} />
+                    <span className="stack">
+                      <b>
+                        {chat.messageCount} · {ar ? 'سجل الرسائل' : 'Message history'}
+                      </b>
+                      <small>
+                        <DisplayCode item={chat} />
+                      </small>
+                    </span>
+                    <LockKeyhole size={16} aria-hidden />
+                  </Jump>
+                ))}
+                {branch.bids.map(
+                  (bid) =>
+                    bid.booking?.bidId === bid.id && (
+                      <Jump
+                        key={bid.booking.id}
+                        kind="bids"
+                        id={bid.publicCode ?? bid.id}
+                        variant="node"
+                      >
+                        <CalendarDays size={19} aria-hidden />
+                        {ar ? 'الحجز' : 'Booking'} <DisplayCode item={bid.booking} />
+                      </Jump>
+                    ),
+                )}
+                {branch.cases.map((d) => (
+                  <DisputeLink key={d.id} item={d} />
+                ))}
               </div>
-              {branch.bids.map((b) => (
-                <BidLink key={b.id} bid={b} />
-              ))}
-              {branch.chats.map((c) => (
-                <ChatLink key={c.id} chat={c} />
-              ))}
-              {branch.bids.map(
-                (b) =>
-                  b.booking && (
-                    <Jump key={b.booking.id} kind="bids" id={b.id} variant="ax-node">
-                      <CalendarDays size={18} aria-hidden />
-                      <span>
-                        {ar ? 'الحجز' : 'Booking'}
-                        <small>
-                          <Stamp date={b.booking.createdAt} />
-                        </small>
-                      </span>
-                      <State value={b.booking.status} />
-                    </Jump>
-                  ),
-              )}
-              {branch.cases.map((d) => (
-                <DisputeLink key={d.id} item={d} />
-              ))}
             </section>
           ))}
         </div>
       ) : (
-        <p className="ax-empty">
-          {ar ? 'لا توجد عروض أو محادثات بعد.' : 'No bids or conversations yet.'}
-        </p>
+        <div className="empty">
+          <span className="stamp gray">
+            <Network aria-hidden size={24} />
+          </span>
+          <b>{ar ? 'لا توجد عروض أو محادثات بعد.' : 'No bids or conversations yet.'}</b>
+          <Jump kind="requests" id={job.publicCode ?? job.id}>
+            {ar ? 'تفاصيل الطلب' : 'Request details'}
+          </Jump>
+        </div>
       )}
     </div>
   );
@@ -109,81 +141,83 @@ export function RequestMap({ job, bids, chats, cases }: RequestGraph) {
 
 function BidDelta({ bid, winner }: { bid: ActivityBid; winner: ActivityBid | null }) {
   const { ar, lang } = useDetail();
-  if (winner?.id === bid.id)
-    return <ReviewBadge tone="success">{ar ? 'اختاره العميل' : 'Chosen by customer'}</ReviewBadge>;
+  if (winner?.id === bid.id) return ar ? 'اختاره العميل' : 'Chosen by customer';
   const delta = difference(bid, winner);
   if (delta === null) return null;
-  if (!delta) return <span>{ar ? 'يساوي العرض المقبول' : 'Same as accepted bid'}</span>;
+  if (!delta) return ar ? 'يساوي العرض المقبول' : 'Same as accepted bid';
   return (
-    <span>
+    <>
       {delta > 0
         ? ar
-          ? 'أعلى من العرض المقبول بمقدار '
+          ? 'أعلى من العرض المقبول بـ '
           : 'Above accepted bid by '
         : ar
-          ? 'أقل من العرض المقبول بمقدار '
+          ? 'أقل من العرض المقبول بـ '
           : 'Below accepted bid by '}
-      <bdi>{formatAmount(Math.abs(delta), bid.currency, bid.amountScale, lang)}</bdi>
-    </span>
+      <bdi>{formatAmount(Math.abs(delta), bid.currency, bid.amountScale, lang, 'review')}</bdi>
+    </>
   );
 }
 
 export function CompareBids({ job, bids, chats }: Omit<RequestGraph, 'cases'>) {
-  const { lang, ar } = useDetail();
+  const { ar } = useDetail();
   return (
-    <div className="ar-stack">
+    <div className="comparisons pad">
       {comparisonGroups(bids).map(({ key, rows }) => (
-        <section className="ax-stack" key={key}>
-          <h3 className="ar-heading">
-            {activityLabel(rows[0].pricingType, lang)} · <bdi>{rows[0].currency}</bdi>
+        <section key={key}>
+          <h3>
+            {rows[0].pricingType === 'FIXED'
+              ? ar
+                ? 'عروض بسعر ثابت'
+                : 'Fixed-price bids'
+              : ar
+                ? 'عروض بالساعة'
+                : 'Hourly bids'}
           </h3>
           {rows[0].amountScale == null && (
-            <ReviewBanner tone="warning">
+            <div className="banner">
               {ar
                 ? 'وحدة هذه المبالغ القديمة غير مؤكدة. لا يمكن احتساب فرق السعر.'
                 : 'Legacy units are unverified. Price differences are unavailable.'}
-            </ReviewBanner>
+            </div>
           )}
-          <div className="ax-grid">
+          <div className="comparegrid">
             {rows.map((b) => {
-              const related = chats.filter(
-                (c) =>
-                  c.provider.providerId &&
-                  c.provider.providerId === b.provider.providerId &&
-                  (!c.bookingId || c.bookingId === b.booking?.id),
-              );
+              const related = chats.filter((room) => linksConversation(room, b));
               return (
-                <article
-                  className={'ax-branch' + (b.id === job.winner?.id ? ' ax-selected' : '')}
+                <section
+                  className={'quote' + (b.id === job.winner?.id ? ' selected' : '')}
                   key={b.id}
                 >
-                  <div className="ax-between">
-                    <Person person={b.provider} />
-                    <State value={b.status} />
+                  <div className="between wrap">
+                    <PersonLink person={b.provider} size="sm" />
+                    <Status value={b.status} />
                   </div>
-                  <strong className="ax-amount">
-                    <Amount bid={b} />
-                  </strong>
-                  <BidDelta bid={b} winner={job.winner} />
-                  {b.note && (
-                    <p dir="auto" className="ax-text">
-                      {b.note}
-                    </p>
-                  )}
-                  <Stamp date={b.createdAt} />
-                  <div className="ax-line">
-                    <Jump kind="bids" id={b.id}>
+                  <div className="stack">
+                    <strong>
+                      <Amount bid={b} />
+                    </strong>
+                    <small>
+                      <BidDelta bid={b} winner={job.winner} />
+                    </small>
+                  </div>
+                  <p dir="auto">{b.note || '—'}</p>
+                  <small>
+                    <Stamp value={b.createdAt} full />
+                  </small>
+                  <div className="flex wrap">
+                    <Jump kind="bids" id={b.publicCode ?? b.id} variant="btn small">
                       {ar ? 'تفاصيل العرض' : 'Bid details'}
                     </Jump>
-                    {related.map((c, i) => (
-                      <Jump key={c.id} kind="chats" id={c.id}>
-                        <MessageSquare size={16} aria-hidden />
+                    {related.map((c) => (
+                      <Jump key={c.id} kind="chats" id={c.publicCode ?? c.id} variant="btn small">
+                        <MessageSquare size={17} aria-hidden />
                         {ar ? 'المحادثة' : 'Chat'}
-                        {related.length > 1 && <bdi>{i + 1}</bdi>}
+                        {related.length > 1 && <DisplayCode item={c} />}
                       </Jump>
                     ))}
                   </div>
-                </article>
+                </section>
               );
             })}
           </div>
@@ -193,88 +227,117 @@ export function CompareBids({ job, bids, chats }: Omit<RequestGraph, 'cases'>) {
   );
 }
 
+interface TimelineEvent {
+  date: string;
+  icon: LucideIcon;
+  label: string;
+  detail: ReactNode;
+  kind: ActivityKind | 'users';
+  id: string;
+}
+
 export function RequestTimeline({ job, bids, chats, cases }: RequestGraph) {
   const { ar, lang } = useDetail();
-  const events: { date: string; icon: typeof ClipboardList; label: string; detail: ReactNode }[] =
-    [];
+  const events: TimelineEvent[] = [];
   const history = job.events.some((e) => e.type === 'REQUEST_CREATED')
     ? job.events
     : [{ type: 'REQUEST_CREATED', createdAt: job.createdAt }, ...job.events];
-  for (const event of history)
+  for (const event of history) {
+    const customer = event.type === 'REQUEST_CREATED' && job.client.id;
     events.push({
       date: event.createdAt,
-      icon: ClipboardList,
+      icon: FileText,
       label: activityLabel(event.type, lang),
-      detail: event.type === 'REQUEST_CREATED' ? <Person person={job.client} /> : job.service,
+      detail: customer ? job.client.name : job.title || job.service,
+      kind: customer ? 'users' : 'requests',
+      id: customer ? (job.client.publicCode ?? customer) : (job.publicCode ?? job.id),
     });
+  }
   for (const b of bids) {
     events.push({
       date: b.createdAt,
       icon: HandCoins,
       label: ar ? 'تقديم عرض' : 'Bid submitted',
       detail: (
-        <Jump kind="bids" id={b.id} variant="ax-person">
+        <>
           <bdi>{b.provider.name}</bdi> · <Amount bid={b} />
-        </Jump>
+        </>
       ),
+      kind: 'bids',
+      id: b.publicCode ?? b.id,
     });
-    if (b.booking)
+    if (b.acceptedAt)
+      events.push({
+        date: b.acceptedAt,
+        icon: CircleCheck,
+        label: ar ? 'قبول العرض' : 'Bid accepted',
+        detail: (
+          <>
+            <bdi>{job.client.name}</bdi> · <DisplayCode item={b} />
+          </>
+        ),
+        kind: 'bids',
+        id: b.publicCode ?? b.id,
+      });
+    if (b.booking?.bidId === b.id)
       events.push({
         date: b.booking.createdAt,
         icon: CalendarDays,
         label: ar ? 'إنشاء الحجز' : 'Booking created',
         detail: (
-          <Jump kind="bids" id={b.id} variant="ax-person">
-            <bdi>{b.provider.name}</bdi> · <State value={b.booking.status} />
-          </Jump>
+          <>
+            <bdi>{b.provider.name}</bdi> · <DisplayCode item={b.booking} />
+          </>
         ),
+        kind: 'bids',
+        id: b.publicCode ?? b.id,
       });
   }
   for (const c of chats)
     events.push({
       date: c.createdAt,
-      icon: MessageSquare,
+      icon: MessagesSquare,
       label: ar ? 'بدء المحادثة' : 'Conversation started',
       detail: (
-        <Jump kind="chats" id={c.id} variant="ax-person">
-          <bdi>{c.provider.name}</bdi>
-        </Jump>
+        <>
+          <bdi>{c.provider.name}</bdi> · <DisplayCode item={c} />
+        </>
       ),
+      kind: 'chats',
+      id: c.publicCode ?? c.id,
     });
   for (const d of cases)
     events.push({
       date: d.createdAt,
       icon: Scale,
       label: ar ? 'فتح نزاع' : 'Dispute opened',
-      detail: (
-        <Jump kind="cases" id={d.id} variant="ax-person">
-          {d.reason}
-        </Jump>
-      ),
+      detail: d.reason,
+      kind: 'cases',
+      id: d.publicCode ?? d.id,
     });
   return (
     <>
       {job.events.length >= 100 && (
-        <ReviewBanner>
+        <div className="banner">
           {ar ? 'يعرض السجل حتى 100 حدث من تغييرات الطلب.' : 'Up to 100 request changes are shown.'}
-        </ReviewBanner>
+        </div>
       )}
-      <ol className="ax-history">
+      <div className="timeline">
         {events
           .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
-          .map(({ date, icon: Icon, label, detail }, index) => (
-            <li key={index}>
-              <span className="ax-icon">
-                <Icon size={18} aria-hidden />
+          .map(({ date, icon: Icon, label, detail, kind, id }, index) => (
+            <Jump key={index} kind={kind} id={id} variant="event">
+              <span className="timeicon">
+                <Icon size={19} aria-hidden />
               </span>
-              <div>
-                <strong>{label}</strong>
-                <div>{detail}</div>
-              </div>
-              <Stamp date={date} />
-            </li>
+              <span className="stack">
+                <b>{label}</b>
+                <small>{detail}</small>
+              </span>
+              <Stamp value={date} />
+            </Jump>
           ))}
-      </ol>
+      </div>
     </>
   );
 }

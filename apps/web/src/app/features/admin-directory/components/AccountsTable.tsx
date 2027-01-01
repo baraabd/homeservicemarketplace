@@ -1,4 +1,3 @@
-import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { ClipboardList, Eye, HandCoins, MessagesSquare, UserCog } from 'lucide-react';
 import type {
   ActivityUser,
@@ -134,8 +133,8 @@ export function AccountsTable({
                       >
                         <bdi>{name}</bdi>
                       </button>
-                      {isValidEntityCode(user.publicCode, 'user') && (
-                        <bdi className="block text-xs" dir="ltr">
+                      {user.publicCode && (
+                        <bdi className="ar-muted text-xs" dir="ltr">
                           {user.publicCode}
                         </bdi>
                       )}

@@ -150,9 +150,19 @@ async function run(data) {
 
     // ── Users: suspend persists; a revoked write grant is refused and said so.
     await page.goto(`${data.web}/admin/users`);
-    await page.getByPlaceholder('Search by email or name').fill(data.target.email);
-    await page.getByPlaceholder('Search by email or name').press('Enter');
-    await page.getByText(data.target.email).first().click();
+    const search = page.getByPlaceholder('Search by email or name');
+    const filtered = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/v1/admin/users' && url.searchParams.get('query') === data.target.email
+      );
+    });
+    await search.fill(data.target.email);
+    await search.press('Enter');
+    expect((await filtered).status()).toBe(200);
+    const account = page.getByTestId('cell-account-status');
+    await expect(account).toHaveCount(1);
+    await account.click();
     const dialog = page.getByRole('dialog');
     const suspended = responseTo(`/v1/admin/users/${data.target.id}/status`, 'PATCH');
     await dialog.getByRole('button', { name: 'Suspend', exact: true }).click();

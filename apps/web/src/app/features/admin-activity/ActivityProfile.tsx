@@ -1,21 +1,16 @@
-import { isValidEntityCode } from '@homeservicemarketplace/contracts';
-import type { ActivitySection } from '@homeservicemarketplace/contracts';
+import type { ActivitySection, ActivityUser } from '@homeservicemarketplace/contracts';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { BriefcaseBusiness, ShieldCheck } from 'lucide-react';
+import { LockKeyhole, Scale } from 'lucide-react';
 import { roleLabel } from '../admin-directory/user-role-copy';
-import { DirectoryError } from '../admin-directory/components/DirectoryPrimitives';
 import type { Selection } from '../admin-directory/components/AccountsTable';
-import {
-  StatusBadge,
-  ReviewBadge,
-  ReviewBanner,
-} from '../admin-provider-review/components/ReviewPrimitives';
+import { requestStatus } from '../admin-provider-review/api';
 import { useActivityUser } from './activity-api';
 import { useActivityNavigation, type ProfileTab } from './navigation';
 import { areaLabel } from './activity-labels';
+import { Avatar, BackLink, Stamp, Status } from './primitives';
 import { useDetail } from './detail/detail-data';
-import { Pending, Stamp } from './detail/DetailPrimitives';
+import { DisplayCode, Facts, Failed, Panel, Pending } from './detail/DetailPrimitives';
 
 type Props = {
   userId: string;
@@ -23,130 +18,187 @@ type Props = {
   children: (section: ActivitySection, tab: ProfileTab) => ReactNode;
 };
 
-export function ActivityProfile({ userId, onOpen, children }: Props) {
+function AccountRoles({ user }: { user: ActivityUser }) {
+  const { ar } = useDetail();
+  const customer = user.roles.some((role) => ['customer', 'seeker'].includes(role));
+  const provider = user.roles.includes('provider');
+  const label =
+    customer && provider
+      ? ar
+        ? 'عميل ومهني'
+        : 'Customer and provider'
+      : roleLabel(provider ? 'provider' : 'customer', ar);
+  const marketplace =
+    provider && user.providerId ? (
+      <Link
+        className={customer ? 'pill teal' : 'pill violet'}
+        title={ar ? 'ملف المهني' : 'Provider profile'}
+        to={'/admin/providers/' + encodeURIComponent(user.providerId)}
+      >
+        {label}
+      </Link>
+    ) : (
+      <span className={provider ? 'pill violet' : 'pill blue'}>{label}</span>
+    );
+  return (
+    <>
+      {(customer || provider) && marketplace}
+      {user.roles
+        .filter((role) => !['provider', 'seeker', 'customer'].includes(role))
+        .map((role) => (
+          <span key={role} className="pill gray">
+            {roleLabel(role, ar, user.isPrimaryAdmin)}
+          </span>
+        ))}
+    </>
+  );
+}
+
+export function ActivityProfile(props: Props) {
+  const source = useActivityUser(props.userId);
+  return (
+    <>
+      <BackLink />
+      {source.isError ||
+      (source.isSuccess &&
+        source.data.id !== props.userId &&
+        source.data.publicCode !== props.userId) ? (
+        <Failed forbidden={requestStatus(source.error) === 403} retry={source.refetch} />
+      ) : !source.isSuccess ? (
+        <Pending />
+      ) : (
+        <ProfileContent user={source.data} {...props} />
+      )}
+    </>
+  );
+}
+
+function ProfileContent({ user, onOpen, children }: Props & { user: ActivityUser }) {
   const { ar, lang, summary } = useDetail();
   const nav = useActivityNavigation();
-  const source = useActivityUser(userId);
-  if (source.isError || (source.isSuccess && source.data.id !== userId))
-    return <DirectoryError isAr={ar} onRetry={() => void source.refetch()} error={source.error} />;
-  if (!source.isSuccess) return <Pending />;
-  const user = source.data;
   const active = nav.profileTab ?? (user.providerId && !user.counts.requests ? 'bids' : 'requests');
   const tabs: ProfileTab[] = ['requests', 'drafts', 'bids', 'accepted', 'chats'];
   if (summary.canReadCases && user.counts.cases !== null) tabs.push('cases');
   const name = user.name || (ar ? 'حساب بلا اسم' : 'Unnamed account');
+  const contact = (
+    <>
+      <bdi className="code" dir="ltr">
+        {user.email ?? '—'}
+      </bdi>
+      {' · '}
+      <bdi className="code" dir="ltr">
+        {user.phoneNumber ?? '—'}
+      </bdi>
+    </>
+  );
+  const rolesAction = ar ? 'الأمان والأدوار' : 'Security and roles';
   return (
     <>
-      <section className="ar-card ar-stack">
-        <div className="activity-profile">
-          <div className="ar-person">
-            <span className="ar-avatar" aria-hidden>
-              {name
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((p) => p.charAt(0))
-                .join(' ')}
-            </span>
+      <Panel>
+        <div className="pad between wrap">
+          <div className="profilehead">
+            <button
+              type="button"
+              aria-label={rolesAction}
+              title={rolesAction}
+              aria-haspopup="dialog"
+              onClick={(event) =>
+                onOpen({ userId: user.id, focusRoles: false, trigger: event.currentTarget })
+              }
+            >
+              <Avatar name={name} size="lg" />
+            </button>
             <div>
-              <h2 className="ar-title">
-                <bdi>{name}</bdi>
-              </h2>
-              <div className="flex flex-wrap gap-1">
-                <StatusBadge value={user.status} lang={lang} />
-                {user.roles.map((role) => (
-                  <ReviewBadge key={role} tone="info">
-                    {roleLabel(role, ar, user.isPrimaryAdmin)}
-                  </ReviewBadge>
-                ))}
+              <div className="flex wrap">
+                <h1>
+                  <bdi>{name}</bdi>
+                </h1>
+                <Status value={user.status} />
+                <AccountRoles user={user} />
+              </div>
+              <div className="flex wrap muted">
+                <DisplayCode item={user} />
+                {user.city && (
+                  <>
+                    {' '}
+                    · <bdi>{user.city}</bdi>
+                  </>
+                )}
+                {user.providerCode && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <bdi className="code" dir="ltr">
+                      {user.providerCode}
+                    </bdi>
+                  </>
+                )}
               </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          {tabs.includes('cases') && !!user.counts.cases && (
             <button
-              className="ar-button"
+              className="btn alertbtn"
               type="button"
-              aria-haspopup="dialog"
-              onClick={(e) => onOpen({ userId, focusRoles: false, trigger: e.currentTarget })}
+              onClick={() => nav.selectProfileTab('cases')}
             >
-              <ShieldCheck aria-hidden size={17} />
-              {ar ? 'الأمان والأدوار' : 'Security and roles'}
+              <Scale aria-hidden size={18} />
+              {ar ? 'مراجعة النزاعات' : 'Review disputes'}
             </button>
-            {user.providerId && (
-              <Link
-                className="ar-button"
-                to={'/admin/providers/' + encodeURIComponent(user.providerId)}
-              >
-                <BriefcaseBusiness aria-hidden size={17} />
-                {ar ? 'ملف المهني' : 'Provider profile'}
-              </Link>
-            )}
-          </div>
+          )}
         </div>
-        <dl className="activity-facts">
-          <div>
-            <dt>{ar ? 'الحساب' : 'Account'}</dt>
-            <dd>
-              <bdi dir="ltr">
-                {isValidEntityCode(user.publicCode, 'user') ? user.publicCode : '—'}
-              </bdi>
-              {user.city && (
-                <p>
-                  <bdi>{user.city}</bdi>
-                </p>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>{ar ? 'التواصل' : 'Contact'}</dt>
-            <dd>
-              <bdi dir="ltr">{user.email ?? '—'}</bdi>
-              <p>
-                <bdi dir="ltr">{user.phoneNumber ?? '—'}</bdi>
-              </p>
-            </dd>
-          </div>
-          <div>
-            <dt>{ar ? 'تاريخ الانضمام' : 'Joined'}</dt>
-            <dd>
-              <Stamp date={user.createdAt} />
-            </dd>
-          </div>
-          <div>
-            <dt>{ar ? 'آخر نشاط' : 'Last active'}</dt>
-            <dd>{user.lastActiveAt ? <Stamp date={user.lastActiveAt} /> : '—'}</dd>
-          </div>
-        </dl>
-      </section>
-      <nav className="activity-tabs" aria-label={ar ? 'نشاط الحساب' : 'Account activity'}>
-        {tabs.map((tab) => (
-          <button
-            type="button"
-            key={tab}
-            aria-current={tab === active ? 'page' : undefined}
-            onClick={() => nav.selectProfileTab(tab)}
-          >
-            {tab === 'accepted'
-              ? ar
-                ? 'العروض المقبولة'
-                : 'Accepted bids'
-              : tab === 'bids'
+        <Facts
+          variant="profilefacts"
+          items={[
+            [ar ? 'بيانات الاتصال' : 'Contact details', contact],
+            [ar ? 'تاريخ الانضمام' : 'Joined', <Stamp value={user.createdAt} time={false} full />],
+            [ar ? 'آخر نشاط' : 'Last active', <Stamp value={user.lastActiveAt} />],
+          ]}
+        />
+      </Panel>
+      <Panel>
+        <nav className="tabs" aria-label={ar ? 'نشاط الحساب' : 'Account activity'}>
+          {tabs.map((tab) => (
+            <button
+              type="button"
+              className={tab === active ? 'btn on' : 'btn'}
+              key={tab}
+              aria-current={tab === active ? 'page' : undefined}
+              onClick={() => nav.selectProfileTab(tab)}
+            >
+              {tab === 'accepted'
                 ? ar
-                  ? 'العروض المقدمة'
-                  : 'Submitted bids'
-                : areaLabel[tab][lang]}
-            <span>{user.counts[tab]?.toLocaleString(lang)}</span>
-          </button>
-        ))}
-      </nav>
-      {tabs.includes(active) ? (
-        children(active === 'accepted' ? 'bids' : active, active)
-      ) : (
-        <ReviewBanner role="alert" tone="warning">
-          {ar
-            ? 'لا يتوفر هذا القسم لصلاحياتك الحالية.'
-            : 'This section is unavailable with your permissions.'}
-        </ReviewBanner>
-      )}
+                  ? 'العروض المقبولة'
+                  : 'Accepted bids'
+                : tab === 'bids'
+                  ? ar
+                    ? 'العروض المقدمة'
+                    : 'Submitted bids'
+                  : tab === 'requests'
+                    ? ar
+                      ? 'الطلبات المنشورة'
+                      : 'Published requests'
+                    : areaLabel[tab][lang]}
+              <span>{user.counts[tab]?.toLocaleString('en-US')}</span>
+            </button>
+          ))}
+        </nav>
+        {active === 'drafts' && (
+          <div className="banner">
+            <LockKeyhole size={19} aria-hidden />
+            <span>
+              {ar
+                ? 'يشمل هذا القسم المسودات المحفوظة والتي بانتظار النشر. يتطلب فتح النص سببًا مسجّلًا.'
+                : 'Saved drafts and requests awaiting publication. Opening their content requires a recorded reason.'}
+            </span>
+          </div>
+        )}
+        {tabs.includes(active) ? (
+          children(active === 'accepted' ? 'bids' : active, active)
+        ) : (
+          <Failed forbidden />
+        )}
+      </Panel>
     </>
   );
 }

@@ -158,6 +158,7 @@ export interface IntakeWorkItemView extends IntakeWorkItemInput {
 }
 export interface IntakeSessionView {
   id: string;
+  publicCode?: string;
   revision: number;
   status: 'DRAFT' | 'REVIEWED' | 'SUBMITTED' | 'DISCARDED';
   reviewedRevision: number | null;

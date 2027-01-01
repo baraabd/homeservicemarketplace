@@ -71,7 +71,7 @@ export class ProgramsService {
     return this.write(null, async (tx, settings, now) => {
       if (!settings.referralsEnabled) throw unavailable();
       const invitation = await tx.programCode.findFirst({
-        where: { code, providerProfile: eligible(now) },
+        where: { OR: [{ publicCode: code }, { code }], providerProfile: eligible(now) },
         include: {
           providerProfile: {
             select: { userId: true, phoneNumber: true, user: { select: { phoneNumber: true } } },

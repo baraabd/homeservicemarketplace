@@ -379,6 +379,7 @@ export class ProviderBookingsService {
 function toSummary(row: ProviderBookingListRow): ProviderBookingSummary {
   const snapshot = row.request.addressSnapshot as unknown as AddressSnapshot;
   return {
+    publicCode: row.publicCode,
     id: row.id,
     requestId: row.requestId,
     bidId: row.bidId,

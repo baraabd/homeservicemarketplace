@@ -26,6 +26,7 @@ export type AdminProviderAttentionReason =
 // account and the profile.
 export interface AdminProviderSummary {
   id: string;
+  publicCode?: string;
   status: ProviderProfileStatus;
   userId: string | null;
   email: string | null;

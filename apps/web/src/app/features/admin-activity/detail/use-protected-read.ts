@@ -76,7 +76,7 @@ export function useProtectedRead(kind: 'chats' | 'drafts', id: string) {
     };
   }, [expiresAt, lock]);
 
-  async function read(body: ActivityAccessOpen | ActivityChatPageRequest) {
+  async function read(body: ActivityAccessOpen | ActivityChatPageRequest, disputeId?: string) {
     if (flight.current) return;
     const controller = new AbortController();
     flight.current = controller;
@@ -99,12 +99,17 @@ export function useProtectedRead(kind: 'chats' | 'drafts', id: string) {
       if (kind === 'chats' && 'items' in data) {
         const previous = opened?.kind === 'chats' ? opened : undefined;
         const query = 'reason' in body ? '' : (body.query ?? '');
+        const expectedCase = 'reason' in body ? disputeId : previous?.caseId;
+        if (data.disputeId && data.disputeId !== expectedCase) {
+          lock('denied');
+          return;
+        }
         const caseId =
           'reason' in body
             ? body.reason === 'DISPUTE'
-              ? body.reference
+              ? (data.disputeId ?? expectedCase ?? body.reference)
               : undefined
-            : previous?.caseId;
+            : expectedCase;
         const items =
           'cursor' in body && body.cursor && previous
             ? [...data.items, ...previous.data.items]
@@ -142,6 +147,6 @@ export function useProtectedRead(kind: 'chats' | 'drafts', id: string) {
     busy,
     lock,
     search,
-    unlock: (request: ActivityAccessOpen) => void read(request),
+    unlock: (request: ActivityAccessOpen, disputeId?: string) => void read(request, disputeId),
   };
 }

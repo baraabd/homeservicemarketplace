@@ -68,6 +68,7 @@ export interface MoneyMyPlanWireV1 {
   asOf: string;
   status: MoneySubscriptionPresentationState;
   subscription: {
+    publicCode?: string;
     id: string;
     status: SubscriptionStatus;
     plan: MoneyPlanVersionWireV1;

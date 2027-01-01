@@ -612,17 +612,20 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       });
       expect(
         await db.notification.count({
-          where: { userId: adminId, deepLink: `/admin/technical-errors/${incidentId}` },
+          where: { userId: adminId, deepLink: `/admin/technical-errors/${detail.body.publicCode}` },
         }),
       ).toBe(0);
       expect(
         await db.notification.count({
-          where: { userId: dualId, deepLink: `/admin/technical-errors/${incidentId}` },
+          where: { userId: dualId, deepLink: `/admin/technical-errors/${detail.body.publicCode}` },
         }),
       ).toBe(1);
       expect(
         await db.notification.count({
-          where: { userId: technical.id, deepLink: `/technical/incidents/${incidentId}` },
+          where: {
+            userId: technical.id,
+            deepLink: `/technical/incidents/${detail.body.publicCode}`,
+          },
         }),
       ).toBe(1);
       expect(

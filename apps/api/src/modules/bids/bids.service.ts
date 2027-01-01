@@ -462,6 +462,7 @@ export class BidsService {
 // renders. Provider userId / contact info are NEVER included.
 function toSummary(row: BidWithProvider): BidSummary {
   return {
+    publicCode: row.publicCode,
     id: row.id,
     requestId: row.requestId,
     amount: row.amount,
@@ -483,6 +484,7 @@ function toSummary(row: BidWithProvider): BidSummary {
 
 function toBookingSummary(row: Booking): BookingSummary {
   return {
+    publicCode: row.publicCode,
     id: row.id,
     requestId: row.requestId,
     bidId: row.bidId,

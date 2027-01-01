@@ -380,7 +380,10 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
   const listed = offerRequestId ? leads.find((lead) => lead.id === offerRequestId) : undefined;
   const linked = useRequestDetail(listed ? null : offerRequestId);
   const bidsLead =
-    listed ?? (linked.data && linked.data.id === offerRequestId ? toLead(linked.data, lang) : null);
+    listed ??
+    (linked.data && (linked.data.id === offerRequestId || linked.data.publicCode === offerRequestId)
+      ? toLead(linked.data, lang)
+      : null);
   const detail = home.detail;
   const closedOffers = bidsLead?.status === 'cancelled';
   // The URL remains authoritative even if the notification targets a room

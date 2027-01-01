@@ -1,28 +1,20 @@
-import { useId, useState, type ReactNode } from 'react';
-import {
-  ArrowDownWideNarrow,
-  ArrowUpWideNarrow,
-  ListRestart,
-  Search,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
+import { useState, useRef, useEffect, type ReactNode } from 'react';
+import { RotateCcw, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import type {
   ActivitySection,
   ActivitySummary,
   ActivityQuery,
 } from '@homeservicemarketplace/contracts';
 import { useAdminRoles } from '../../hooks/admin/useAdminUsers';
-import { ReviewBanner } from '../admin-provider-review/components/ReviewPrimitives';
+import { Modal } from './primitives';
 import type { ReviewLanguage } from '../admin-provider-review/copy';
 import { roleLabel } from '../admin-directory/user-role-copy';
 import { DirectoryError } from '../admin-directory/components/DirectoryPrimitives';
-import { activityLabel } from './activity-labels';
+import { activityLabel, areaLabel } from './activity-labels';
 import {
   activityOptions,
   filterError,
   searchHint,
-  sortOptions,
   statusOptions,
   withoutEmptyFilters,
 } from './activity-filters';
@@ -37,92 +29,121 @@ type FieldsProps = {
 type FieldProps = { label: string; children: ReactNode };
 function Field({ label, children }: FieldProps) {
   return (
-    <label className="ad-filter-label">
+    <label className="field">
       <span>{label}</span>
       {children}
     </label>
   );
 }
-export function PeriodAndPlace({ lang, summary, value, patch }: FieldsProps) {
+
+function Places({
+  lang,
+  summary,
+  value,
+  patch,
+  compact = false,
+}: FieldsProps & { compact?: boolean }) {
   const ar = lang === 'ar';
-  const id = 'choices-' + useId().replace(/:/g, '');
+  return (['city', 'service'] as const).map((key) => {
+    const city = key === 'city';
+    const label = city ? (ar ? 'المدينة' : 'City') : ar ? 'الخدمة' : 'Service';
+    const all = city ? (ar ? 'كل المدن' : 'All cities') : ar ? 'كل الخدمات' : 'All services';
+    const options = city ? summary.cities : summary.services;
+    const choice = value[key];
+    return (
+      <Field key={key} label={label}>
+        <span className="select">
+          <select
+            aria-label={label}
+            value={choice ?? ''}
+            onChange={(e) => patch({ [key]: e.target.value })}
+          >
+            <option value="">{compact ? all : ar ? 'الكل' : 'All'}</option>
+            {choice && !options.some((item) => item.label === choice) && (
+              <option value={choice}>{choice}</option>
+            )}
+            {options.map((item) => (
+              <option key={item.label} value={item.label}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={16} />
+        </span>
+      </Field>
+    );
+  });
+}
+function Period({
+  lang,
+  value,
+  patch,
+  compact = false,
+}: Omit<FieldsProps, 'summary'> & { compact?: boolean }) {
+  const ar = lang === 'ar';
+  return (['from', 'to'] as const).map((key) => {
+    const label = key === 'from' ? (ar ? 'من تاريخ' : 'From') : ar ? 'إلى تاريخ' : 'To';
+    return (
+      <Field key={key} label={ar && compact ? label + ' الإنشاء' : label}>
+        <input
+          type="date"
+          value={value[key] ?? ''}
+          onChange={(e) => patch({ [key]: e.target.value })}
+        />
+      </Field>
+    );
+  });
+}
+export function PeriodAndPlace(props: FieldsProps) {
   return (
     <>
-      {(['city', 'service'] as const).map((key) => (
-        <Field
-          key={key}
-          label={key === 'city' ? (ar ? 'المدينة' : 'City') : ar ? 'الخدمة' : 'Service'}
-        >
-          <input
-            className="ar-input"
-            type="text"
-            maxLength={key === 'city' ? 100 : 128}
-            list={id + key}
-            placeholder={ar ? 'الكل' : 'All'}
-            value={value[key] ?? ''}
-            onChange={(e) => patch({ [key]: e.target.value })}
-          />
-          <datalist id={id + key}>
-            {(key === 'city' ? summary.cities : summary.services).map((item) => (
-              <option key={item.label} value={item.label} />
-            ))}
-          </datalist>
-        </Field>
-      ))}
-      {(['from', 'to'] as const).map((key) => (
-        <Field
-          key={key}
-          label={key === 'from' ? (ar ? 'من تاريخ' : 'From') : ar ? 'إلى تاريخ' : 'To'}
-        >
-          <input
-            className="ar-input"
-            type="date"
-            value={value[key] ?? ''}
-            onChange={(e) => patch({ [key]: e.target.value })}
-          />
-        </Field>
-      ))}
+      <Places {...props} compact />
+      <Period {...props} compact />
     </>
   );
 }
-function QuickFilter<T extends string>({
-  lang,
-  label,
-  options,
-  value,
-  apply,
-}: {
+type Option = [string, string];
+type Fields = {
   lang: ReviewLanguage;
+  section: ActivitySection;
+  filters: ActivityQuery;
+  apply: (value: ActivityQuery) => void;
+  summary: ActivitySummary;
+};
+function Quick({
+  label,
+  all,
+  value,
+  options,
+  change,
+}: {
   label: string;
-  options: readonly T[];
-  value?: T;
-  apply: (value: T | undefined) => void;
+  all: string;
+  value?: string;
+  options: Option[];
+  change: (value: string) => void;
 }) {
   return (
-    <Field label={label}>
-      <select
-        className="ar-input"
-        value={value ?? ''}
-        onChange={(event) => apply(options.find((option) => option === event.target.value))}
-      >
-        <option value="">{lang === 'ar' ? 'الكل' : 'All'}</option>
-        {options.map((option) => (
-          <option key={option} value={option}>
-            {activityLabel(option, lang)}
+    <span className="select">
+      <select aria-label={label} value={value ?? ''} onChange={(e) => change(e.target.value)}>
+        <option value="">{all}</option>
+        {options.map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
           </option>
         ))}
       </select>
-    </Field>
+      <ChevronDown size={16} />
+    </span>
   );
 }
-
 function RoleFilter({
   lang,
-  role,
+  value,
   change,
 }: {
   lang: ReviewLanguage;
-  role?: string;
+  value?: string;
   change: (role: string) => void;
 }) {
   const roles = useAdminRoles();
@@ -130,160 +151,48 @@ function RoleFilter({
   if (roles.isError)
     return <DirectoryError error={roles.error} isAr={ar} onRetry={() => void roles.refetch()} />;
   return (
-    <Field label={ar ? 'الدور' : 'Role'}>
-      <select className="ar-input" value={role ?? ''} onChange={(e) => change(e.target.value)}>
-        <option value="">{ar ? 'كل الأدوار' : 'All roles'}</option>
-        {roles.data?.items.map((r) => (
-          <option key={r.id} value={r.name}>
-            {roleLabel(r.name, ar)}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <Quick
+      value={value}
+      label={ar ? 'الدور' : 'Role'}
+      all={ar ? 'كل الأدوار' : 'All roles'}
+      change={change}
+      options={[
+        ...(roles.data?.items ?? []).map((r): Option => [r.name, roleLabel(r.name, ar)]),
+        ['customer_provider', ar ? 'عميل ومهني' : 'Customer and provider'],
+      ]}
+    />
   );
 }
-
-type FiltersProps = {
-  lang: ReviewLanguage;
-  section: ActivitySection;
-  summary: ActivitySummary;
-  filters: ActivityQuery;
-  apply: (filters: ActivityQuery) => void;
-  acceptedOnly?: boolean;
-  saved: ReactNode;
-};
-
-export function ActivityFilters({
-  lang,
+function Advanced({
   section,
-  summary,
+  lang,
   filters,
+  summary,
   apply,
-  acceptedOnly,
-  saved,
-}: FiltersProps) {
-  const ar = lang === 'ar';
+  cancel,
+}: Fields & { cancel: () => void }) {
   const [draft, setDraft] = useState(filters);
-  const [advanced, setAdvanced] = useState(false);
-  const id = useId();
-  const error = filterError(draft, lang);
-  const statuses = statusOptions(section);
+  const change = (patch: ActivityQuery) => setDraft((prev) => ({ ...prev, ...patch }));
+  const ar = lang === 'ar';
   const activity = activityOptions(section, summary.canReadCases, lang);
-  const sortBy = sortOptions(section, lang);
-  const hint = searchHint(section, lang);
-  const change = (patch: ActivityQuery) => setDraft({ ...draft, ...patch });
-  const submit = (query: ActivityQuery) => {
-    if (filterError(query, lang)) return;
-    apply(withoutEmptyFilters({ ...query, page: 1 }));
-  };
-  function quick(patch: ActivityQuery) {
-    change(patch);
-    submit({ ...draft, ...patch });
-  }
-  const active = Object.entries(filters).filter(([k, v]) => k !== 'page' && v !== undefined);
+
+  const error = filterError(draft, lang);
   return (
-    <form
-      className="activity-filters"
-      autoComplete="off"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit(draft);
-      }}
-    >
-      <div className="activity-quick">
-        <div className="activity-search">
-          <Search size={18} aria-hidden />
-          <input
-            type="search"
-            className="ar-input"
-            maxLength={128}
-            placeholder={hint}
-            aria-label={hint}
-            value={draft.q ?? ''}
-            onChange={(e) => change({ q: e.target.value })}
-          />
-        </div>
-        {section === 'users' && (
-          <RoleFilter role={draft.role} lang={lang} change={(role) => quick({ role })} />
-        )}
-        {section === 'cases' && (
-          <QuickFilter
-            lang={lang}
-            label={ar ? 'الأولوية' : 'Priority'}
-            value={draft.priority}
-            options={['URGENT', 'HIGH', 'MEDIUM', 'LOW']}
-            apply={(priority) => quick({ priority })}
-          />
-        )}
-        {section === 'bids' && (
-          <QuickFilter
-            lang={lang}
-            label={ar ? 'التسعير' : 'Pricing'}
-            value={draft.unit}
-            options={['FIXED', 'HOURLY'] as const}
-            apply={(unit) => quick({ unit })}
-          />
-        )}
-        {!acceptedOnly && (
-          <QuickFilter
-            lang={lang}
-            label={
-              section === 'chats' ? (ar ? 'الارتباط' : 'Association') : ar ? 'الحالة' : 'Status'
-            }
-            value={draft.status}
-            options={statuses}
-            apply={(status) => quick({ status })}
-          />
-        )}
-        <button
-          className="ar-button"
-          type="button"
-          aria-controls={id}
-          aria-expanded={advanced}
-          onClick={() => setAdvanced(!advanced)}
-        >
-          <SlidersHorizontal size={17} aria-hidden />
-          {ar ? 'تصفية متقدمة' : 'Advanced filters'}
-        </button>
-        <button type="submit" className="ar-button activity-primary">
-          {ar ? 'بحث' : 'Search'}
-        </button>
-        {saved}
-      </div>
-      <div hidden={!advanced} id={id}>
-        <div className="activity-advanced">
-          {section === 'users' && (
-            <Field label={ar ? 'تاريخ التصفية' : 'Date field'}>
-              <select
-                className="ar-input"
-                value={draft.when ?? 'last'}
-                onChange={(e) => change({ when: e.target.value === 'joined' ? 'joined' : 'last' })}
-              >
-                <option value="last">{ar ? 'آخر نشاط' : 'Last active'}</option>
-                <option value="joined">{ar ? 'إنشاء الحساب' : 'Date joined'}</option>
-              </select>
-            </Field>
-          )}
-          <PeriodAndPlace lang={lang} summary={summary} value={draft} patch={change} />
-          {activity.length > 0 && (
-            <Field label={ar ? 'نوع النشاط' : 'Activity'}>
-              <select
-                className="ar-input"
-                value={draft.activity ?? ''}
-                onChange={(e) =>
-                  change({ activity: activity.find(([key]) => key === e.target.value)?.[0] })
-                }
-              >
-                <option value="">{ar ? 'الكل' : 'All'}</option>
-                {activity.map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
+    <Modal title={ar ? 'تصفية متقدمة' : 'Advanced filters'} wide onClose={cancel}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!error) apply(draft);
+        }}
+      >
+        <p className="formsub">
+          {areaLabel[section][lang]} ·{' '}
+          {ar
+            ? 'تُطبّق جميع الشروط معًا على النتائج. التواريخ شاملة بتوقيت دمشق.'
+            : 'All conditions apply together. Dates are inclusive in Damascus time.'}
+        </p>
+        <div className="formgrid">
+          <Places lang={lang} value={draft} patch={change} summary={summary} />
           {section !== 'users' && (
             <Field label={ar ? 'العميل' : 'Customer'}>
               <input
@@ -337,79 +246,235 @@ export function ActivityFilters({
               ))}
             </>
           )}
-          <Field label={ar ? 'ترتيب حسب' : 'Sort by'}>
-            <select
-              className="ar-input"
-              value={draft.sort ?? 'date'}
-              onChange={(e) =>
-                change({ sort: sortBy.find((option) => option.key === e.target.value)?.key })
-              }
-            >
-              {sortBy.map(({ key, label }) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <button
-            className="ar-button"
-            type="button"
-            onClick={() => change({ dir: draft.dir === 'asc' ? 'desc' : 'asc' })}
-          >
-            {draft.dir === 'asc' ? (
-              <ArrowUpWideNarrow size={17} aria-hidden />
-            ) : (
-              <ArrowDownWideNarrow size={17} aria-hidden />
-            )}
-            {draft.dir === 'asc' ? (ar ? 'تصاعدي' : 'Ascending') : ar ? 'تنازلي' : 'Descending'}
-          </button>
+          {activity.length > 0 && (
+            <Field label={ar ? 'نوع النشاط' : 'Activity'}>
+              <span className="select">
+                <select
+                  className="ar-input"
+                  value={draft.activity ?? ''}
+                  onChange={(e) =>
+                    change({ activity: activity.find(([key]) => key === e.target.value)?.[0] })
+                  }
+                >
+                  <option value="">{ar ? 'الكل' : 'All'}</option>
+                  {activity.map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={16} />
+              </span>
+            </Field>
+          )}
+          {section === 'users' && (
+            <Field label={ar ? 'حقل التاريخ' : 'Date field'}>
+              <span className="select">
+                <select
+                  className="ar-input"
+                  value={draft.when ?? 'last'}
+                  onChange={(e) =>
+                    change({ when: e.target.value === 'joined' ? 'joined' : 'last' })
+                  }
+                >
+                  <option value="last">{ar ? 'آخر نشاط' : 'Last active'}</option>
+                  <option value="joined">{ar ? 'تاريخ الانضمام' : 'Date joined'}</option>
+                </select>
+                <ChevronDown size={16} />
+              </span>
+            </Field>
+          )}
+          <h3 className="wide">{ar ? 'الفترة المحددة' : 'Date range'}</h3>
+          <Period lang={lang} value={draft} patch={change} />
         </div>
-        <div className="activity-form-actions">
-          <p className="ar-muted">
-            {ar ? 'التواريخ شاملة بتوقيت دمشق.' : 'Dates are inclusive, Damascus time.'}
+
+        {error && (
+          <p role="alert" className="banner">
+            {error}
           </p>
-          <button type="submit" className="ar-button ar-button-primary">
+        )}
+        <div className="formfoot">
+          <button type="button" className="btn plain" onClick={() => apply({})}>
+            <RotateCcw size={18} />
+            {ar ? 'مسح كل الشروط' : 'Clear all conditions'}
+          </button>
+          <button type="submit" className="btn primary" disabled={!!error}>
             {ar ? 'تطبيق التصفية' : 'Apply filters'}
           </button>
         </div>
-      </div>
-      {error && (
-        <ReviewBanner tone="danger" role="alert">
-          {error}
-        </ReviewBanner>
-      )}
-      {(active.length > 0 || advanced) && (
-        <div className="activity-chips">
-          {active.map(([key, value]) => (
-            <button
-              type="button"
-              className="ar-badge activity-chip"
-              key={key}
-              onClick={() => submit({ ...filters, [key]: undefined })}
-            >
-              <span className="sr-only">{ar ? 'إزالة' : 'Remove'}</span>
-              {filterDescription(key, String(value), lang, section, summary)}
-              <X size={15} aria-hidden />
-            </button>
-          ))}
+      </form>
+    </Modal>
+  );
+}
+export function ActivityFilters({
+  section,
+  lang,
+  summary,
+  filters,
+  apply,
+  saved,
+  lookup,
+}: Fields & { saved: ReactNode; lookup: () => void }) {
+  const ar = lang === 'ar';
+  const hint = searchHint(section, lang);
+  const [advanced, setAdvanced] = useState(false);
+  const [pending, setPending] = useState<{ base?: string; value: string }>();
+  const q = pending && pending.base === filters.q ? pending.value : (filters.q ?? '');
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function commit(next: ActivityQuery) {
+    clearTimeout(timer.current);
+    setPending(undefined);
+    apply(withoutEmptyFilters({ ...next, page: 1, cursor: undefined }));
+    setAdvanced(false);
+  }
+  function quick(patch: ActivityQuery) {
+    commit({ ...filters, q, ...patch });
+  }
+  function edit(value: string) {
+    setPending({ base: filters.q, value });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => quick({ q: value }), 380);
+  }
+  const chips = Object.entries(filters).filter(
+    ([k, v]) =>
+      v !== undefined && v !== '' && !['q', 'page', 'cursor', 'limit', 'dir', 'sort'].includes(k),
+  );
+  const options = (values: string[]): Option[] =>
+    values.map((value) => [value, activityLabel(value, lang)]);
+  const statuses =
+    section === 'requests'
+      ? [...statusOptions(section), ...statusOptions('drafts')]
+      : statusOptions(section);
+  const chat = section === 'chats';
+  return (
+    <>
+      <div className="searchbar">
+        <form
+          className="search"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            quick({ q });
+          }}
+        >
+          <button type="submit" aria-label={ar ? 'بحث' : 'Search'}>
+            <Search size={20} />
+          </button>
+          <input
+            type="search"
+            autoComplete="off"
+            maxLength={128}
+            placeholder={hint}
+            aria-label={hint}
+            value={q}
+            onChange={(e) => edit(e.target.value)}
+          />
           <button
             type="button"
-            className="ar-button"
-            onClick={() => {
-              setDraft({});
-              apply({});
-            }}
+            className="shortcut"
+            aria-label={ar ? 'بحث برقم الطلب' : 'Look up request'}
+            aria-keyshortcuts="Control+k Meta+k"
+            onClick={lookup}
           >
-            <ListRestart size={16} aria-hidden />
-            {ar ? 'مسح الفلاتر' : 'Clear filters'}
+            <kbd dir="ltr">Ctrl K</kbd>
+          </button>
+        </form>
+        {section === 'users' && (
+          <RoleFilter value={filters.role} lang={lang} change={(role) => quick({ role })} />
+        )}
+        {section === 'requests' && (
+          <Quick
+            label={ar ? 'النطاق' : 'Scope'}
+            all={ar ? 'كل الطلبات' : 'All requests'}
+            value={filters.group}
+            options={[
+              ['published', ar ? 'المنشورة' : 'Published'],
+              ['draft', ar ? 'غير المنشورة' : 'Unpublished'],
+            ]}
+            change={(group) =>
+              quick({ group: group === 'published' || group === 'draft' ? group : undefined })
+            }
+          />
+        )}
+        {section === 'cases' && (
+          <Quick
+            label={ar ? 'الأولوية' : 'Priority'}
+            all={ar ? 'كل الأولويات' : 'All priorities'}
+            value={filters.priority}
+            options={options(['URGENT', 'HIGH', 'MEDIUM', 'LOW'])}
+            change={(priority) => quick({ priority })}
+          />
+        )}
+        {section === 'bids' && (
+          <Quick
+            label={ar ? 'التسعير' : 'Pricing'}
+            all={ar ? 'كل طرق التسعير' : 'All pricing'}
+            value={filters.unit}
+            options={options(['HOURLY', 'FIXED'])}
+            change={(unit) =>
+              quick({ unit: unit === 'FIXED' || unit === 'HOURLY' ? unit : undefined })
+            }
+          />
+        )}
+        <Quick
+          label={chat ? (ar ? 'الارتباط' : 'Association') : ar ? 'الحالة' : 'Status'}
+          all={
+            chat ? (ar ? 'كل المحادثات' : 'All conversations') : ar ? 'كل الحالات' : 'All statuses'
+          }
+          value={filters.status}
+          options={options(statuses)}
+          change={(status) => quick({ status })}
+        />
+        <button
+          type="button"
+          className="btn secondary"
+          aria-haspopup="dialog"
+          onClick={() => {
+            clearTimeout(timer.current);
+            setAdvanced(true);
+          }}
+        >
+          <SlidersHorizontal size={18} />
+          {ar ? 'تصفية متقدمة' : 'Advanced filters'}
+        </button>
+        {saved}
+      </div>
+      {!!chips.length && (
+        <div className="chips">
+          {chips.map(([key, value]) => (
+            <button
+              type="button"
+              className="btn chip"
+              key={key}
+              onClick={() => quick({ [key]: undefined })}
+            >
+              <X size={15} />
+              <span className="sr">{ar ? 'إزالة ' : 'Remove '}</span>
+              {filterDescription(key, String(value), lang, section, summary)}
+            </button>
+          ))}
+          <button type="button" className="btn plain" onClick={() => commit({})}>
+            {ar ? 'مسح الكل' : 'Clear filters'}
           </button>
         </div>
       )}
-    </form>
+      {advanced && (
+        <Advanced
+          section={section}
+          lang={lang}
+          filters={{ ...filters, q }}
+          apply={commit}
+          cancel={() => {
+            setAdvanced(false);
+            if (q !== (filters.q ?? '')) quick({ q });
+          }}
+          summary={summary}
+        />
+      )}
+    </>
   );
 }
-
 function filterDescription(
   key: string,
   value: string,
@@ -419,6 +484,7 @@ function filterDescription(
 ) {
   const ar = lang === 'ar';
   const titles: Record<string, string> = {
+    group: ar ? 'النطاق' : 'Scope',
     priority: ar ? 'الأولوية' : 'Priority',
     unit: ar ? 'التسعير' : 'Pricing',
     sort: ar ? 'ترتيب حسب' : 'Sort by',
@@ -445,6 +511,10 @@ function filterDescription(
         activityOptions(section, summary.canReadCases, lang).find(([k]) => k === value)?.[1] ??
         value;
       break;
+    case 'group':
+      content =
+        value === 'draft' ? (ar ? 'غير منشورة' : 'Unpublished') : ar ? 'منشورة' : 'Published';
+      break;
     case 'status':
     case 'unit':
     case 'priority':
@@ -455,13 +525,12 @@ function filterDescription(
         value === 'joined' ? (ar ? 'تاريخ الانضمام' : 'Joined') : ar ? 'آخر نشاط' : 'Last active';
       break;
     case 'role':
-      content = roleLabel(value, ar);
-      break;
-    case 'sort':
-      content = sortOptions(section, lang).find((option) => option.key === value)?.label ?? value;
-      break;
-    case 'dir':
-      content = value === 'asc' ? (ar ? 'تصاعدي' : 'Ascending') : ar ? 'تنازلي' : 'Descending';
+      content =
+        value === 'customer_provider'
+          ? ar
+            ? 'عميل ومهني'
+            : 'Customer and provider'
+          : roleLabel(value, ar);
       break;
   }
   return (

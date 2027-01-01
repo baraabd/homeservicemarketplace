@@ -123,6 +123,7 @@ export function isAnnualMarket(provider: ProviderMarket): boolean {
 }
 
 export interface AnnualSandboxProvider {
+  publicCode?: string;
   id: string;
   displayName: string;
   city: string | null;

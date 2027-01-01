@@ -1034,9 +1034,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   it('P23 privacy: seekers see an allowlisted provider projection; owner preview stays owner-scoped', async () => {
     const requestId = await freshRequest();
     await submitBid(p1, requestId);
-    const bids = await seeker.request<{ items: { provider: Record<string, unknown> }[] }>(
-      `/v1/me/requests/${requestId}/bids`,
-    );
+    const bids = await seeker.request<{
+      items: { publicCode: string; provider: Record<string, unknown> }[];
+    }>(`/v1/me/requests/${requestId}/bids`);
     expect(bids.status).toBe(200);
     expect(bids.body.items[0]!.provider.publicCode).toMatch(
       /^P[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/u,
@@ -1056,6 +1056,16 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       ].sort(),
     );
     expect(JSON.stringify(bids.body)).not.toMatch(/example\.test|phone|userId|adminNote|evidence/i);
+    const { publicCode } = await h.fixture.db.serviceRequest.findUniqueOrThrow({
+      where: { id: requestId },
+      select: { publicCode: true },
+    });
+    const pasted = encodeURIComponent(publicCode.toLowerCase().replace(/^(.{3})/, '$1 - '));
+    const path = '/v1/me/requests/' + pasted + '/bids/' + bids.body.items[0]!.publicCode;
+    const byReference = await seeker.request(path);
+    expect(byReference.status).toBe(200);
+    expect(byReference.body).toMatchObject({ publicCode: bids.body.items[0]!.publicCode });
+    expect((await p2.request(path)).status).toBe(404);
     expect((await seeker.request('/v1/me/provider/public-profile/preview')).status).toBe(403);
     expect((await p1.request('/v1/me/provider/public-profile/preview')).status).toBe(200);
   });

@@ -22,6 +22,7 @@ it('submits a normalized code to the real client and opens only the selected req
   fireEvent.change(field, { target: { value: ' r-27 8k4M2P ' } });
   fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
   await screen.findByText('عُثر على الطلب');
+  expect(screen.getByText(code).textContent).toBe(code);
   expect(screen.queryByText(record.title)).toBeNull();
   expect(calls).toBe(1);
   expect(document.body.innerHTML).not.toContain(record.id);

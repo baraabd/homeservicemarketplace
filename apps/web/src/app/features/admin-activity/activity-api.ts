@@ -46,7 +46,11 @@ export function useActivitySummary(filters: SummaryFilters = {}) {
 }
 
 export function useActivityPage<K extends ActivitySection>(section: K, filters: ActivityQuery) {
-  return useActivityRead<ActivityPage<K>>(section, { limit: 20, page: 1, ...filters }, true);
+  return useActivityRead<ActivityPage<K extends 'requests' ? 'requests' | 'drafts' : K>>(
+    section,
+    { limit: 20, page: 1, ...filters },
+    true,
+  );
 }
 export function useActivityUser(userId: string) {
   return useActivityRead<ActivityUser>('users/' + encodeURIComponent(userId), {}, true);

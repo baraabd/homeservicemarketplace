@@ -86,6 +86,7 @@ export interface TrackingEventItem {
 
 export type TrackingLeadStatus = 'in_progress' | 'abandoned' | 'needs_help' | 'completed';
 export interface TrackingLead {
+  publicCode?: string;
   id: string;
   sessionId: string;
   userId: string | null;

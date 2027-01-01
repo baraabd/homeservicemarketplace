@@ -1,7 +1,8 @@
-import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { createContext, useContext } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
+  ActivityJob,
+  ActivityPerson,
   ActivityPage,
   ActivityRows,
   ActivitySummary,
@@ -43,21 +44,22 @@ export function useRecord<K extends Exclude<ActivityKind, 'map'>>(kind: K, id: s
         base + '/' + kind + '/' + encodeURIComponent(id),
         { signal },
       );
-      const matchesCode =
-        kind === 'requests' &&
-        isValidEntityCode(id, 'serviceRequest') &&
-        'publicCode' in data &&
-        data.publicCode === id;
-      if (data.id !== id && !matchesCode) throw new Error('Unexpected activity record');
+      if (data.id !== id && data.publicCode !== id) throw new Error('Unexpected activity record');
       return data;
     },
   });
 }
 
 type Relation = 'bids' | 'chats' | 'cases';
-export function useRelated<K extends Relation>(kind: K, requestId: string, providerId?: string) {
+export function useRelated<K extends Relation>(
+  kind: K,
+  request: ActivityJob,
+  provider?: ActivityPerson,
+) {
   const { viewer, summary } = useDetail();
-  const enabled = kind !== 'cases' || summary.canReadCases;
+  const requestId = request.id;
+  const providerId = provider?.providerId;
+  const enabled = (kind !== 'cases' || summary.canReadCases) && (!provider || !!providerId);
   const query = useInfiniteQuery({
     ...privateOptions,
     enabled,
@@ -70,15 +72,20 @@ export function useRelated<K extends Relation>(kind: K, requestId: string, provi
       requestId,
       providerId,
     ],
-    initialPageParam: 1,
+    initialPageParam: { page: 1 } as { page: number; cursor?: string },
     queryFn: async ({ signal, pageParam }) => {
       const { data } = await api.get<ActivityPage<K>>(base + '/' + kind, {
         signal,
-        params: { requestId, providerId, page: pageParam, limit: 50 },
+        params: { requestId, providerId, ...pageParam, limit: 50 },
       });
       return data;
     },
-    getNextPageParam: ({ page, total, limit }) => (page * limit < total ? page + 1 : undefined),
+    getNextPageParam: ({ page, total, limit, nextCursor }) =>
+      nextCursor
+        ? { page: page + 1, cursor: nextCursor }
+        : nextCursor === undefined && page * limit < total
+          ? { page: page + 1 }
+          : undefined,
   });
   const rows = new Map<string, ActivityRows[K]>();
   const visible = enabled && query.isSuccess && (!query.isFetching || query.isFetchingNextPage);
@@ -87,7 +94,9 @@ export function useRelated<K extends Relation>(kind: K, requestId: string, provi
       for (const item of page.items) {
         if (
           item.request.id === requestId &&
-          (!providerId || item.provider.providerId === providerId)
+          item.request.client.id === request.client.id &&
+          (!provider ||
+            (item.provider.providerId === providerId && item.provider.id === provider.id))
         )
           rows.set(item.id, item);
       }

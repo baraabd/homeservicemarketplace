@@ -43,6 +43,7 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
 
   const providerSelect = {
     id: true,
+    publicCode: true,
     requestId: true,
     bidId: true,
     status: true,

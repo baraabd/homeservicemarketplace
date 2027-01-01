@@ -106,7 +106,10 @@ export function BidsScreen({
   const quotes = useMemo(() => bids.map((bid) => describeQuote(bid, lang)), [bids, lang]);
   const groups = useMemo(() => comparableGroups(quotes), [quotes]);
   const mixed = quotes.length > 1 && groups[0]?.length !== quotes.length;
-  const hasFocusedBid = !!focusedBidId && bids.some((bid) => bid.id === focusedBidId);
+  const focusedBid = bids.find(
+    (bid) => !!focusedBidId && (bid.id === focusedBidId || bid.publicCode === focusedBidId),
+  );
+  const hasFocusedBid = !!focusedBid;
   useEffect(() => {
     if (!hasFocusedBid) return;
     focusedCard.current?.focus({ preventScroll: true });
@@ -381,7 +384,7 @@ export function BidsScreen({
                     ? BADGE_CONFIG[bid.badge]
                     : null;
                 const isAccepted = accepted?.id === bid.id;
-                const isFocused = bid.id === focusedBidId;
+                const isFocused = focusedBid?.id === bid.id;
                 const chatState =
                   chat.state.kind !== 'idle' && chat.state.targetId === bid.id ? chat.state : null;
                 const message = {

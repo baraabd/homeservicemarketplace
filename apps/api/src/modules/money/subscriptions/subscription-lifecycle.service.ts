@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import {
@@ -106,7 +107,7 @@ export class SubscriptionLifecycleService {
         let subscription: SubscriptionWithPlan | null;
         if (subscriptionId) {
           subscription = await tx.providerSubscription.findFirst({
-            where: { id: subscriptionId, ...scope },
+            where: { ...entityReference(subscriptionId), ...scope },
             include,
           });
           if (!subscription) throw new AppError('NOT_FOUND', 'Subscription not found.', 404);
@@ -185,6 +186,7 @@ export class SubscriptionLifecycleService {
           subscription: subscription
             ? {
                 id: subscription.id,
+                publicCode: subscription.publicCode,
                 status: subscription.status,
                 plan: planVersionWire(subscription.planVersion),
                 currentPeriod: current ? periodWire(current, subscription) : null,
@@ -664,6 +666,7 @@ function paymentWire(
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: payment.id,
+    publicCode: payment.publicCode,
     providerProfileId: payment.providerProfileId,
     planVersionId: payment.planVersionId,
     method: payment.method,

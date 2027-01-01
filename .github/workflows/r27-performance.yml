@@ -33,9 +33,10 @@ concurrency:
 # docs/performance/post-r18/LOCAL_MEDIA_CONTROLS_20261212.md.
 # The QR card dependency is matched on both historical runtimes. See
 # docs/performance/post-r18/ANNUAL_CONTROLS_20261213.md.
+# MSW and Vitest coverage are identical in both controls and the candidate.
+# See docs/performance/post-r18/ADMIN_REVIEW_CONTROLS.md.
 env:
-  # Match MSW and Vitest coverage on both unchanged reference runtimes.
-  R27_BASELINE_SHA: e6264cd576cd189d54d4b4ebc7ffbd8aaaf97e33
+  R27_BASELINE_SHA: 32e0e2e25a21f6487d987838217c089265498f9f
   R27_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:

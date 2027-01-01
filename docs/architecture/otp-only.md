@@ -19,7 +19,7 @@ Authenticated profile changes use `POST /v1/auth/email/challenge` and `POST /v1/
 
 ## Rollout
 
-Keep the recorded checksums of migrations that have already run. The two forward migrations add public codes and retire old credentials. Use the resulting Prisma schema for new development. Existing one-time challenges become invalid during cutover. Request a fresh code after deployment.
+Keep the recorded checksums of migrations that have already run. Apply pending migrations in order. The public-code migration is shared with the admin review release. The OTP migration retires old credentials. Use the resulting Prisma schema for new development. Existing one-time challenges become invalid during cutover. Request a fresh code after deployment.
 
 Confirm a restorable backup, a working delivery channel and an accessible verified operator account. Rehearse on an isolated database. Stop old writers during the schema change. Allow time for the public-code backfill. Deploy the compatible API and web images from the same commit, in that order. Check readiness and sign-in before resuming traffic. Reverting the application image alone will not restore removed columns. Restore a matching database snapshot and image pair if rollback is necessary. Never run reset or a development seed on production.
 

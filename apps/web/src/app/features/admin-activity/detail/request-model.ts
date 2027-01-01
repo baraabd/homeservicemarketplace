@@ -6,6 +6,23 @@ import type {
   ActivityPerson,
 } from '@homeservicemarketplace/contracts';
 
+/**
+ * Request rooms can predate a booking. A booked room must match that exact
+ * booking, and a bid can claim it only through the booking's bidId.
+ */
+export function linksConversation(room: ActivityChat, subject: ActivityBid | ActivityCase) {
+  return (
+    !!subject.provider.providerId &&
+    room.provider.providerId === subject.provider.providerId &&
+    room.provider.id === subject.provider.id &&
+    room.request.id === subject.request.id &&
+    room.request.client.id === subject.request.client.id &&
+    (!room.bookingId ||
+      (room.bookingId === subject.booking?.id &&
+        (!('amount' in subject) || subject.booking.bidId === subject.id)))
+  );
+}
+
 interface Branch {
   provider: ActivityPerson;
   invited: boolean;

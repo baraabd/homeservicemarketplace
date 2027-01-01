@@ -34,16 +34,22 @@ export interface ActivityQuery {
   when?: 'joined' | 'last';
   sort?: 'date' | 'name' | 'price' | 'requests' | 'bids' | 'chats' | 'messages';
   dir?: 'asc' | 'desc';
+  /** Set only on the combined order directory. */
+  group?: 'all' | 'published' | 'draft';
+  cursor?: string;
   page?: number;
   limit?: number;
 }
 export interface ActivityPerson {
+  publicCode?: string;
+  providerCode?: string;
   id: string | null;
   name: string;
   providerId?: string;
 }
 export interface ActivityUser {
   publicCode?: string;
+  providerCode?: string;
   isPrimaryAdmin?: boolean;
   adminAccessRequestStatus: AdminAccessRequestStatus | null;
   id: string;
@@ -67,18 +73,23 @@ export interface ActivityUser {
 }
 export interface ActivityJob {
   publicCode?: string;
+  title?: string;
   id: string;
   service: string;
   city: string | null;
   client: ActivityPerson;
 }
 export interface ActivityBooking {
+  publicCode?: string;
+  bidCode?: string;
   id: string;
   bidId: string;
   status: string;
   createdAt: string;
 }
 export interface ActivityBid {
+  publicCode?: string;
+  acceptedAt?: string | null;
   id: string;
   request: ActivityJob;
   provider: ActivityPerson;
@@ -92,8 +103,6 @@ export interface ActivityBid {
   booking: ActivityBooking | null;
 }
 export interface ActivityRequest extends ActivityJob {
-  publicCode?: string;
-  title?: string;
   status: string;
   createdAt: string;
   description: string | null;
@@ -108,6 +117,7 @@ export interface ActivityDraft extends ActivityJob {
   updatedAt: string;
 }
 export interface ActivityChat {
+  publicCode?: string;
   id: string;
   request: ActivityJob;
   provider: ActivityPerson;
@@ -118,6 +128,7 @@ export interface ActivityChat {
   messageCount: number;
 }
 export interface ActivityCase {
+  publicCode?: string;
   id: string;
   request: ActivityJob;
   booking: ActivityBooking;
@@ -138,11 +149,13 @@ export interface ActivityRows {
 }
 export interface ActivityPage<K extends ActivitySection> {
   items: ActivityRows[K][];
+  nextCursor?: string | null;
   page: number;
   limit: number;
   total: number;
 }
 export interface ActivitySummary {
+  trends?: { users: number[]; requests: number[]; accepted: number[]; cases: number[] | null };
   users: number;
   requests: number;
   drafts: number;

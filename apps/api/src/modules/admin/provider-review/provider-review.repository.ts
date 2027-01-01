@@ -21,6 +21,7 @@ export class AdminProviderReviewRepository {
       where: { id: providerProfileId, deletedAt: null },
       select: {
         id: true,
+        publicCode: true,
         userId: true,
         displayName: true,
         status: true,

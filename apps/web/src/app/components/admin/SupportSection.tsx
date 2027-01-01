@@ -617,7 +617,7 @@ export function SupportSection({
                   data-testid={`admin-support-ticket-${ticket.id}`}
                 >
                   <span className="block break-words font-semibold">
-                    <bdi>#{ticket.ticketNumber}</bdi> · {ticket.subject}
+                    <bdi>#{ticket.publicCode ?? ticket.ticketNumber}</bdi> · {ticket.subject}
                   </span>
                   <span className="block text-xs text-slate-500">
                     {ticket.requester.firstName} {ticket.requester.lastName} ·{' '}

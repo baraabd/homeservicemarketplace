@@ -36,6 +36,7 @@ export interface AdminProviderReviewHistoryItem {
   actor: { id: string; displayName: string | null } | null;
   /** Null means no exact submission was recorded. Never infer from today's submission. */
   submission: {
+    publicCode?: string;
     id: string;
     submittedAt: string;
     policyVersion: string;

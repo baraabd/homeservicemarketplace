@@ -3,33 +3,25 @@ import type {
   ActivitySummary,
   ActivityQuery,
 } from '@homeservicemarketplace/contracts';
-import { lazy, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
-import {
-  ChartNoAxesCombined,
-  ClipboardList,
-  FilePenLine,
-  HandCoins,
-  History,
-  MessagesSquare,
-  Scale,
-  Undo2,
-  UserPlus,
-  UsersRound,
-  type LucideIcon,
-} from 'lucide-react';
+import { lazy, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../../../lib/auth-provider';
-import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
+import { ReviewShell } from './ReviewShell';
 import { AsyncBoundary } from '../../AsyncBoundary';
-import { AdminSectionNav } from '../../components/admin/AdminSectionNav';
+import { BackLink, Modal } from './primitives';
+import { RequestLookupCard } from './lookup/RequestLookupCard';
 import type { Selection } from '../admin-directory/components/AccountsTable';
 import { UserDetailDrawer } from '../admin-directory/components/UserDetailDrawer';
 import { ReviewBanner } from '../admin-provider-review/components/ReviewPrimitives';
 import type { ReviewLanguage } from '../admin-provider-review/copy';
 import { areaLabel } from './activity-labels';
-import { activityScope, readLegacyFilters, type ActivitySearch } from './activity-filters';
+import {
+  withoutEmptyFilters,
+  activityScope,
+  readLegacyFilters,
+  type ActivitySearch,
+} from './activity-filters';
 import { areaPath, useActivityNavigation, type ActivityArea, type ProfileTab } from './navigation';
-import { RequestLookupCard } from './lookup/RequestLookupCard';
 import { ActivityFilters } from './ActivityFilters';
 import { SavedSearches } from './SavedSearches';
 import { ActivityInsights, Metrics, type DrillDown } from './ActivityInsights';
@@ -37,6 +29,7 @@ import { ActivityAudit } from './ActivityAudit';
 import { ActivityRecords } from './ActivityRecords';
 import { ActivityProfile } from './ActivityProfile';
 import { DetailContext } from './detail/detail-data';
+import './review.css';
 import './activity.css';
 import './detail/detail.css';
 
@@ -44,21 +37,34 @@ const ActivityDetail = lazy(() =>
   import('./detail/ActivityDetail').then((module) => ({ default: module.ActivityDetail })),
 );
 
-const sections: [ActivityArea, LucideIcon][] = [
-  ['users', UsersRound],
-  ['requests', ClipboardList],
-  ['drafts', FilePenLine],
-  ['bids', HandCoins],
-  ['chats', MessagesSquare],
-  ['cases', Scale],
-  ['analytics', ChartNoAxesCombined],
-  ['audit', History],
-];
+const explanations: Record<ActivitySection, [string, string]> = {
+  users: [
+    'تصفّح الحسابات وتتبّع طلبات العملاء وعروض المهنيين ومحادثاتهم.',
+    'Follow customer requests, bids and conversations.',
+  ],
+  requests: [
+    'راجع الطلبات المنشورة والمسودات وتتبّع كل عرض حتى الحجز.',
+    'Review published requests and saved drafts, then follow bids to booking.',
+  ],
+  drafts: ['راجع المسودات المحفوظة فقط.', 'Review saved drafts.'],
+  bids: [
+    'قارن عروض المهنيين وتحقّق من العرض الذي اختاره العميل.',
+    'Compare bids and check which bid the customer selected.',
+  ],
+  chats: [
+    'راجع أطراف المحادثة وارتباطها بالطلب قبل فتح الرسائل.',
+    'Check the participants and related request before opening messages.',
+  ],
+  cases: [
+    'تتبّع الاتفاق الأصلي ومراسلات الطرفين وسجّل ملاحظات المراجعة.',
+    'Review the agreement and the conversation, and record your findings.',
+  ],
+};
 type Props = { lang: ReviewLanguage; summary: ActivitySummary };
 
 export default function ActivityDesk({ lang, summary }: Props) {
   const { user, isDegraded, logoutState } = useAuth();
-  const { area, detail, userId, back, open } = useActivityNavigation();
+  const { area, detail, userId, open, stateForNext } = useActivityNavigation();
   const navigate = useNavigate();
   const location = useLocation();
   const [filters, setFilters] = useState<Record<string, ActivityQuery>>(() => ({
@@ -66,27 +72,34 @@ export default function ActivityDesk({ lang, summary }: Props) {
   }));
   const [saved, setSaved] = useState<ActivitySearch[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const body = useRef<HTMLDivElement>(null);
+  const [lookup, setLookup] = useState(false);
   const ar = lang === 'ar';
-  const nested = Boolean(detail || userId);
+
   const allows = (section: ActivityArea) =>
     section === 'cases' ? summary.canReadCases : section === 'audit' ? summary.canReadAudit : true;
-  const items = sections
-    .filter(([id]) => allows(id))
-    .map(([id, icon]) => ({ id, icon, to: areaPath(id), label: areaLabel[id][lang] }));
 
   useEffect(() => {
-    body.current?.focus({ preventScroll: true });
-    body.current?.scrollIntoView?.({ block: 'start' });
-  }, [area, detail?.id, detail?.kind, userId]);
-
+    function handle(event: KeyboardEvent) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 'k' &&
+        !document.querySelector('dialog[open],[role="dialog"]')
+      ) {
+        event.preventDefault();
+        setLookup(true);
+      }
+    }
+    window.addEventListener('keydown', handle);
+    return () => window.removeEventListener('keydown', handle);
+  }, []);
   if (!user || isDegraded || logoutState === 'pending') return null;
 
   const update = (scope: string, next: ActivityQuery) =>
     setFilters((previous) => ({ ...previous, [scope]: next }));
   const drillDown: DrillDown = (section, values) => {
     update(section, values);
-    if (area !== section) navigate(areaPath(section));
+    if (area !== section) navigate(areaPath(section), { state: stateForNext() });
+    else document.querySelector<HTMLElement>('.review-desk input[type=search]')?.focus();
   };
 
   function directory(section: ActivitySection, tab?: ProfileTab) {
@@ -99,47 +112,64 @@ export default function ActivityDesk({ lang, summary }: Props) {
       ...(userId ? { userId } : {}),
       ...(acceptedOnly ? { activity: 'accepted' as const } : {}),
     };
-    const restricted =
-      (section === 'chats' && !summary.canReadMessages) ||
-      (section === 'drafts' && !summary.canReadDrafts);
-    return (
-      <section className="ar-card ad-results" key={scope}>
-        {section === 'requests' && !userId && (
-          <RequestLookupCard lang={lang} onOpen={(code) => open('requests', code)} />
-        )}
-        <ActivityFilters
-          key={JSON.stringify(current)}
-          lang={lang}
-          section={section}
-          acceptedOnly={acceptedOnly}
+
+    const records = (
+      <ActivityRecords
+        key={scope}
+        section={section}
+        filters={request}
+        compact={!!tab}
+        apply={(value) =>
+          apply(
+            withoutEmptyFilters({
+              ...value,
+              userId: undefined,
+              ...(acceptedOnly ? { activity: undefined } : {}),
+            }),
+          )
+        }
+        onOpen={setSelection}
+      />
+    );
+    if (tab) return records;
+    function searches(save = false) {
+      return (
+        <SavedSearches
+          save={save}
+          scope={section}
+          saved={saved}
+          update={setSaved}
           filters={current}
-          apply={apply}
-          summary={summary}
-          saved={
-            <SavedSearches
-              scope={scope}
-              lang={lang}
-              filters={current}
-              apply={apply}
-              saved={saved}
-              update={setSaved}
-            />
-          }
+          apply={(scope, values) => {
+            update(scope, values);
+            if (scope !== area) navigate(areaPath(scope), { state: stateForNext() });
+          }}
         />
-        {restricted && (
-          <ReviewBanner>
-            {ar
-              ? 'يتاح لك ملخّص السجل فقط. يتطلب الاطلاع على النص صلاحية إضافية.'
-              : 'You can view record summaries. Opening private content requires a separate permission.'}
-          </ReviewBanner>
-        )}
-        <ActivityRecords
-          section={section}
-          filters={request}
-          apply={({ page }) => apply({ ...current, page })}
-          onOpen={setSelection}
-        />
-      </section>
+      );
+    }
+    return (
+      <>
+        <div className="titlebar">
+          <div>
+            <h1>{areaLabel[section][lang]}</h1>
+            <p>{explanations[section][ar ? 0 : 1]}</p>
+          </div>
+          <div className="flex actions">{searches()}</div>
+        </div>
+        {section === 'users' && <Metrics data={summary} drillDown={drillDown} />}
+        <section className="panel directory" key={scope}>
+          <ActivityFilters
+            lang={lang}
+            section={section}
+            filters={current}
+            apply={apply}
+            summary={summary}
+            saved={searches(true)}
+            lookup={() => setLookup(true)}
+          />
+          {records}
+        </section>
+      </>
     );
   }
   function content() {
@@ -177,70 +207,24 @@ export default function ActivityDesk({ lang, summary }: Props) {
 
   return (
     <DetailContext.Provider value={{ lang, summary, viewer: user.id }}>
-      <section
-        className="admin-review admin-directory ar-stack accounts activity-desk"
-        lang={lang}
-        dir={ar ? 'rtl' : 'ltr'}
-      >
-        <div ref={body} className="activity-anchor" tabIndex={-1}>
-          {nested ? (
-            <div className="activity-return">
-              <button className="ar-button" onClick={back} type="button">
-                <Undo2 aria-hidden size={18} />
-                {ar ? 'رجوع' : 'Back'}
-              </button>
-              <Link to={areaPath(area)}>{areaLabel[area][lang]}</Link>
-              {area !== 'users' && <Link to={areaPath('users')}>{areaLabel.users[lang]}</Link>}
-            </div>
-          ) : (
-            <header className="ad-page-header">
-              <div>
-                <h2 className="ar-title">
-                  {area === 'users'
-                    ? ar
-                      ? 'إدارة المستخدمين'
-                      : 'User management'
-                    : areaLabel[area][lang]}
-                </h2>
-                {area === 'users' && (
-                  <p className="ar-muted">
-                    {ar
-                      ? 'اختر اسم المستخدم لمراجعة نشاطه، أو افتح الأدوار لإدارة الحساب.'
-                      : 'Select a name to review activity, or open roles for account security.'}
-                  </p>
-                )}
-                {area === 'audit' && (
-                  <p className="ar-muted">
-                    {ar
-                      ? 'سجل مراجعة المحتوى المحمي دون نصوص الرسائل أو الملاحظات.'
-                      : 'Protected record access, excluding message and note text.'}
-                  </p>
-                )}
-              </div>
-              {area === 'users' && isPrimaryAdmin(user) && (
-                <Link className="ar-button" to="/admin/settings/technical-team">
-                  <UserPlus aria-hidden size={18} />
-                  {ar ? 'حسابات الفريق التقني' : 'Technical team accounts'}
-                </Link>
-              )}
-            </header>
-          )}
-        </div>
-        {!nested && (
-          <>
-            {area === 'users' && <Metrics data={summary} drillDown={drillDown} />}
-            <AdminSectionNav
-              activeId={area}
-              label={ar ? 'أقسام نشاط المستخدمين' : 'User activity sections'}
-              items={items}
-            />
-          </>
-        )}
+      <ReviewShell>
+        {!detail && !userId && location.state?.fromActivity && <BackLink />}
         {content()}
-        {selection && (
-          <UserDetailDrawer {...selection} lang={lang} onClose={() => setSelection(null)} />
+        {lookup && (
+          <Modal title={ar ? 'بحث برقم الطلب' : 'Look up request'} onClose={() => setLookup(false)}>
+            <RequestLookupCard
+              lang={lang}
+              onOpen={(code) => {
+                setLookup(false);
+                open('requests', code);
+              }}
+            />
+          </Modal>
         )}
-      </section>
+      </ReviewShell>
+      {selection && (
+        <UserDetailDrawer {...selection} lang={lang} onClose={() => setSelection(null)} />
+      )}
     </DetailContext.Provider>
   );
 }

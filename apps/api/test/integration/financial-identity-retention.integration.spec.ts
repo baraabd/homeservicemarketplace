@@ -182,10 +182,13 @@ db('Financial identity retention (real PostgreSQL, separate database roles)', ()
     await prisma.$executeRawUnsafe('REVOKE ALL ON SCHEMA public FROM PUBLIC');
     await prisma.$executeRawUnsafe(`GRANT USAGE, CREATE ON SCHEMA public TO "${roles.migrator}"`);
     await prisma.$executeRawUnsafe(`GRANT USAGE ON SCHEMA public TO "${roles.runtime}"`);
-    // The ledger insert trigger also claims its public reference. These
-    // isolated roles may only append claims, never modify issued labels.
+    // The ledger insert trigger runs with the caller's privileges. These
+    // isolated roles can reserve a new reference but cannot inspect or
+    // alter earlier claims, even when they own the financial tables.
     for (const role of roleKinds) {
-      await prisma.$executeRawUnsafe(`GRANT INSERT ON "PublicCodeClaim" TO "${roles[role]}"`);
+      await prisma.$executeRawUnsafe(
+        `GRANT INSERT (code) ON public."PublicCodeClaim" TO "${roles[role]}"`,
+      );
     }
     for (const table of tables) {
       await prisma.$executeRawUnsafe(`ALTER TABLE "${table}" OWNER TO "${roles.migrator}"`);
@@ -274,6 +277,8 @@ db('Financial identity retention (real PostgreSQL, separate database roles)', ()
             ownsAccount: boolean;
             canDelete: boolean;
             canTruncate: boolean;
+            canReserveCode: boolean;
+            canReadOrChangeClaims: boolean;
             canAssumeMigrator: boolean;
           }>
         >`
@@ -282,6 +287,8 @@ db('Financial identity retention (real PostgreSQL, separate database roles)', ()
           c.relowner = r.oid AS "ownsAccount",
           has_table_privilege(current_user, '"LedgerAccount"', 'DELETE') AS "canDelete",
           has_table_privilege(current_user, '"LedgerAccount"', 'TRUNCATE') AS "canTruncate",
+          has_column_privilege(current_user, '"PublicCodeClaim"', 'code', 'INSERT') AS "canReserveCode",
+          has_table_privilege(current_user, '"PublicCodeClaim"', 'SELECT, UPDATE, DELETE, TRUNCATE') AS "canReadOrChangeClaims",
           pg_has_role(current_user, ${roles.migrator}, 'MEMBER') AS "canAssumeMigrator"
         FROM pg_roles r JOIN pg_class c ON c.oid = '"LedgerAccount"'::regclass
         WHERE r.rolname = current_user
@@ -295,6 +302,8 @@ db('Financial identity retention (real PostgreSQL, separate database roles)', ()
         ownsAccount: role === 'migrator',
         canDelete: true,
         canTruncate: role === 'migrator',
+        canReserveCode: true,
+        canReadOrChangeClaims: false,
         canAssumeMigrator: role === 'migrator',
       });
     });

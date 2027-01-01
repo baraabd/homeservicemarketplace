@@ -4,6 +4,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { INTAKE_ID_PREFIX } from './dispute-intake.policy';
 
 const bookingSelect = {
+  publicCode: true,
   id: true,
   status: true,
   seekerUserId: true,

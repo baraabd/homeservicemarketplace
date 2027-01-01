@@ -357,6 +357,8 @@ export class AdminDisputesService {
 function toSummary(row: DisputeRow, events?: DisputeEventRow[]): DisputeSummary {
   return {
     id: row.id,
+    publicCode: row.publicCode,
+    bookingCode: row.booking?.publicCode,
     bookingId: row.bookingId,
     openedById: row.openedById,
     status: row.status,

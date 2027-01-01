@@ -30,6 +30,8 @@ interface Actor extends Account {
   roleId: string;
 }
 interface Payment {
+  publicCode: string;
+  subscriptionCode: string;
   id: string;
   planId: string;
   confirmationId: string;
@@ -41,6 +43,7 @@ let revocable: Actor;
 let own: Payment;
 let foreign: Payment;
 let unpaidSubscriptionId: string;
+let unpaidSubscriptionCode: string;
 let exceptionId: string;
 
 async function actor(kind: 'admin' | 'provider'): Promise<Actor> {
@@ -82,11 +85,11 @@ async function intent(
     'INSERT INTO "SubscriptionPlanVersion" (id,"planKey",version,"billingInterval","priceMinor",currency,entitlements,"publishedAt") VALUES ($1,$1,1,\'MONTHLY\',$2,$3,\'[]\',NOW())',
     [planId, amount, currency],
   );
-  await db.query(
-    'INSERT INTO "MoneyPaymentIntent" (id,"providerProfileId","planVersionId",method,currency,"subtotalMinor","discountMinor","totalMinor","idempotencyKey","requestDigest","expiresAt","createdAt","updatedAt") VALUES ($1,$2,$3,\'STRIPE\',$4,$5,0,$5,$6,$7,NOW()+INTERVAL \'1 day\',$8,NOW())',
+  const { rows } = await db.query<{ publicCode: string }>(
+    'INSERT INTO "MoneyPaymentIntent" (id,"providerProfileId","planVersionId",method,currency,"subtotalMinor","discountMinor","totalMinor","idempotencyKey","requestDigest","expiresAt","createdAt","updatedAt") VALUES ($1,$2,$3,\'STRIPE\',$4,$5,0,$5,$6,$7,NOW()+INTERVAL \'1 day\',$8,NOW()) RETURNING "publicCode"',
     [paymentId, account.profileId, planId, currency, amount, id(), DIGEST, createdAt],
   );
-  return { id: paymentId, planId };
+  return { id: paymentId, publicCode: rows[0].publicCode, planId };
 }
 
 async function collection(account: Actor, currency: string, amount: string): Promise<Payment> {
@@ -134,8 +137,8 @@ async function collection(account: Actor, currency: string, amount: string): Pro
         [confirmationId, payment.id, PRIVATE + id(), amount, currency, id(), DIGEST, posting],
       );
       const subscriptionId = id();
-      await db.query(
-        'INSERT INTO "ProviderSubscription" (id,"providerProfileId","planVersionId","updatedAt") VALUES ($1,$2,$3,NOW())',
+      const { rows } = await db.query<{ publicCode: string }>(
+        'INSERT INTO "ProviderSubscription" (id,"providerProfileId","planVersionId","updatedAt") VALUES ($1,$2,$3,NOW()) RETURNING "publicCode"',
         [subscriptionId, account.profileId, payment.planId],
       );
       await db.query(
@@ -146,7 +149,7 @@ async function collection(account: Actor, currency: string, amount: string): Pro
         subscriptionId,
       ]);
       await db.query('COMMIT');
-      return { ...payment, confirmationId, subscriptionId };
+      return { ...payment, confirmationId, subscriptionId, subscriptionCode: rows[0].publicCode };
     } catch (error) {
       await db.query('ROLLBACK');
       throw error;
@@ -168,10 +171,11 @@ test.beforeAll(async () => {
       await intent(db, owner, 'XTS', String(index + 1), new Date('2026-01-01T00:00:00Z'));
     }
     unpaidSubscriptionId = id();
-    await db.query(
-      'INSERT INTO "ProviderSubscription" (id,"providerProfileId","planVersionId","updatedAt") VALUES ($1,$2,$3,NOW())',
+    const { rows } = await db.query<{ publicCode: string }>(
+      'INSERT INTO "ProviderSubscription" (id,"providerProfileId","planVersionId","updatedAt") VALUES ($1,$2,$3,NOW()) RETURNING "publicCode"',
       [unpaidSubscriptionId, owner.profileId, own.planId],
     );
+    unpaidSubscriptionCode = rows[0].publicCode;
     exceptionId = id();
     await db.query(
       'INSERT INTO "MoneyReconciliationException" (id,kind,"subjectType","subjectId") VALUES ($1,\'AMOUNT_MISMATCH\',\'PaymentConfirmation\',$2)',
@@ -355,7 +359,10 @@ test('admin real reports retain exact currency values, bounded export and access
   expect(initial.nextCursor).toBeTruthy();
   const table = page.getByTestId('financial-records-table');
   await expect(table).toContainText('9,007,199,254,740,993 XTS');
-  const detailButton = table.getByRole('button', { name: 'View details: ' + own.id, exact: true });
+  const detailButton = table.getByRole('button', {
+    name: 'View details: ' + own.publicCode,
+    exact: true,
+  });
   await detailButton.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog');
@@ -386,7 +393,7 @@ test('admin real reports retain exact currency values, bounded export and access
     true,
   );
   await page.getByRole('button', { name: 'Previous page', exact: true }).click();
-  await expect(table).toContainText(own.id);
+  await expect(table).toContainText(own.publicCode);
 
   await page.getByRole('button', { name: 'Export this page', exact: true }).click();
   const download = page.waitForEvent('download');
@@ -419,7 +426,7 @@ test('admin real reports retain exact currency values, bounded export and access
   await saveWire(info, 'admin-reconciliation', reconciliation);
   await page.getByRole('combobox', { name: 'Currency', exact: true }).selectOption('XXX');
   await expect(table).toContainText('700 XXX');
-  await visualMatrix(page, info, 'admin', foreign.id, {
+  await visualMatrix(page, info, 'admin', foreign.publicCode, {
     en: '700 XXX · minor units',
     ar: '٧٠٠ XXX · وحدة صغرى',
   });
@@ -471,8 +478,8 @@ test('provider real history isolates ownership and distinguishes paid from unpai
     .getByRole('combobox', { name: 'Record type', exact: true })
     .selectOption('SUBSCRIPTION');
   const table = page.getByTestId('financial-records-table');
-  await expect(table).toContainText(own.subscriptionId);
-  await expect(table).toContainText(unpaidSubscriptionId);
+  await expect(table).toContainText(own.subscriptionCode);
+  await expect(table).toContainText(unpaidSubscriptionCode);
   await expect(table).toContainText('Amount unavailable');
   const paid = await wire<FinancialRecordDetailV1>(
     page,
@@ -499,8 +506,8 @@ test('provider real history isolates ownership and distinguishes paid from unpai
   await page
     .getByRole('combobox', { name: 'Record type', exact: true })
     .selectOption('SUBSCRIPTION');
-  await expect(table).toContainText(unpaidSubscriptionId);
-  await visualMatrix(page, info, 'provider', own.subscriptionId, {
+  await expect(table).toContainText(unpaidSubscriptionCode);
+  await visualMatrix(page, info, 'provider', own.subscriptionCode, {
     en: '9,007,199,254,740,993 XTS · minor units',
     ar: '٩٬٠٠٧٬١٩٩٬٢٥٤٬٧٤٠٬٩٩٣ XTS · وحدة صغرى',
   });

@@ -156,7 +156,7 @@ export function ReviewHistory({ providerId, lang }: { providerId: string; lang: 
                     <div>
                       <dt>{lang === 'ar' ? 'مرجع الطلب' : 'Submission reference'}</dt>
                       <dd className="ar-wrap">
-                        <bdi>{item.submission.id}</bdi>
+                        <bdi>{item.submission.publicCode ?? item.submission.id}</bdi>
                       </dd>
                     </div>
                     {item.submission.reviewedRevision && (

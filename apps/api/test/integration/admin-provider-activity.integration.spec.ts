@@ -1,4 +1,7 @@
-import type { ProviderActivityPage } from '@homeservicemarketplace/contracts';
+import type {
+  ListAdminProvidersResponse,
+  ProviderActivityPage,
+} from '@homeservicemarketplace/contracts';
 import { disputeHttpApp, httpSession } from '../support/dispute-http-app';
 
 const dbDescribe = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
@@ -17,6 +20,24 @@ dbDescribe('Admin provider activity over authenticated HTTP', () => {
       const other = await db.providerProfile.findUniqueOrThrow({
         where: { userId: users.provider },
       });
+      const account = await db.user.findUniqueOrThrow({
+        where: { id: users.outsider },
+        select: { publicCode: true },
+      });
+      const reference = (code: string) =>
+        code.slice(0, 3).toLowerCase() + '- ' + code.slice(3).toLowerCase();
+      for (const [field, code] of [
+        ['query', provider.publicCode],
+        ['query', account.publicCode],
+        ['userId', account.publicCode],
+      ]) {
+        const path =
+          '/v1/admin/providers?' + new URLSearchParams({ status: 'ALL', [field]: reference(code) });
+        const response = await admin.request<ListAdminProvidersResponse>(path);
+        expect(response.status).toBe(200);
+        expect(response.body.total).toBe(1);
+        expect(response.body.items.map((row) => row.publicCode)).toEqual([provider.publicCode]);
+      }
       await db.serviceRequest.create({
         data: {
           id: requestId,
@@ -94,11 +115,12 @@ dbDescribe('Admin provider activity over authenticated HTTP', () => {
       expect(last.body.nextCursor).toBeNull();
       // All createdAt values tie, so a timestamp-only cursor would lose a row.
       expect([...first.body.items, ...last.body.items]).toEqual(
-        visible.reverse().map(({ id, createdAt, body, senderRole }) => ({
+        visible.reverse().map(({ id, createdAt, senderRole }) => ({
           kind: 'messages',
           id,
           createdAt: createdAt.toISOString(),
-          body,
+          // Text requires a scoped, expiring read through /admin/activity/access.
+          body: '',
           senderRole,
         })),
       );

@@ -74,6 +74,7 @@ export interface PaymentIntentContract extends QuoteContract {
 }
 
 export interface SubscriptionContract {
+  publicCode?: string;
   id: string;
   providerProfileId: string;
   planVersionId: string;

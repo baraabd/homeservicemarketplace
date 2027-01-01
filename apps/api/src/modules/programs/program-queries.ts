@@ -54,18 +54,20 @@ export async function myPrograms(db: PrismaTx, userId: string, now: Date): Promi
   ]);
   let code: null | string = null;
   if (provider && allowed && policy.settings.referralsEnabled) {
-    code = provider.programCode?.code ?? null;
+    code = provider.programCode?.publicCode ?? null;
     if (!code) {
       // Two devices can open the same screen before the first code exists.
       await db.programCode.createMany({
+        // Preserve the non-null legacy redemption alias during rolling upgrades
+        // and API rollbacks. Only the database-issued publicCode is displayed.
         data: [
           { providerProfileId: provider.id, code: randomBytes(6).toString('hex').toUpperCase() },
         ],
         skipDuplicates: true,
       });
       code =
-        (await db.programCode.findUnique({ where: { providerProfileId: provider.id } }))?.code ??
-        null;
+        (await db.programCode.findUnique({ where: { providerProfileId: provider.id } }))
+          ?.publicCode ?? null;
     }
   }
   const [counts, founder] = provider

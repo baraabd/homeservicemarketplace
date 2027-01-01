@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { marketplaceRecord, marketplaceSelect, type MarketplaceKind } from './marketplace-record';
@@ -8,8 +9,9 @@ export class AdminMarketplaceService {
 
   async read(kind: MarketplaceKind, id: string) {
     const db = this.prisma.client;
+    const lookup = entityReference(id);
     const where = {
-      id,
+      ...lookup,
       deletedAt: null,
       request: { deletedAt: null },
       provider: { deletedAt: null },
@@ -17,7 +19,7 @@ export class AdminMarketplaceService {
     const row =
       kind === 'requests'
         ? await db.serviceRequest.findFirst({
-            where: { id, deletedAt: null },
+            where: { ...lookup, deletedAt: null },
             select: marketplaceSelect.requests,
           })
         : kind === 'bids'

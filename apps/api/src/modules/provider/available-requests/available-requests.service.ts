@@ -239,6 +239,7 @@ function toSummary(
   const seeker = toSeekerPreview(row.seeker);
 
   return {
+    publicCode: row.publicCode,
     id: row.id,
     ...(bids?.hasPriorBid ? { inquiryRequiresNewBid: true } : {}),
     ...(row.targetProviderId ? { isDirectBooking: true } : {}),

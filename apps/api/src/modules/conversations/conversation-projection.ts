@@ -9,6 +9,7 @@ import { publicProviderIdentity } from '../provider/public-profile/marketplace-i
 
 export function serviceNames(request: ConversationWithRelations['request']) {
   return {
+    requestCode: request?.publicCode,
     serviceName: request?.category?.labelEn ?? 'Service request',
     serviceNameAr: request?.category?.labelAr ?? 'طلب خدمة',
   };

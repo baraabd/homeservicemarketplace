@@ -75,6 +75,7 @@ export interface ProviderAvailableRequestSeekerPreview {
 // docs/production-readiness/r14/BUDGET_POLICY.md.
 
 export interface ProviderAvailableRequestSummary {
+  publicCode?: string;
   /** A withdrawn or removed offer closes this pair's inquiry until a new bid. */
   inquiryRequiresNewBid?: boolean;
   /** Private requests are visible to the designated provider alone. */

@@ -201,6 +201,11 @@ export function UserDetailDrawer({
                     {user.firstName} {user.lastName}
                   </bdi>
                 </h3>
+                {user.publicCode && (
+                  <bdi dir="ltr" className="ar-muted">
+                    {user.publicCode}
+                  </bdi>
+                )}
                 <StatusBadge value={user.status} lang={lang} />
               </div>
 

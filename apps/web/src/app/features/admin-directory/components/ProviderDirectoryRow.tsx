@@ -112,6 +112,11 @@ export function ProviderDirectoryRow({
             <strong>
               <bdi>{provider.displayName}</bdi>
             </strong>
+            {provider.publicCode && (
+              <bdi className="ar-muted" dir="ltr">
+                {provider.publicCode}
+              </bdi>
+            )}
             <bdi className="ar-muted" dir="ltr">
               {provider.email ?? t.unknown}
             </bdi>
@@ -137,6 +142,11 @@ export function ProviderDirectoryRow({
             <h3>
               <bdi>{provider.displayName}</bdi>
             </h3>
+            {provider.publicCode && (
+              <bdi className="ar-muted" dir="ltr">
+                {provider.publicCode}
+              </bdi>
+            )}
             <p className="ad-email ar-muted" dir="ltr">
               {provider.email ?? t.unknown}
             </p>

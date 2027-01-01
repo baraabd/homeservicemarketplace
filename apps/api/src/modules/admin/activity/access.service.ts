@@ -14,6 +14,8 @@ import type { AuthenticatedUser } from '../../iam/authentication/types/authentic
 import { assertPrimaryAdmin } from '../../iam/authorization/primary-admin';
 import { hasCurrentAdminMembership } from '../../iam/authorization/current-admin';
 import { AdminAuditService } from '../admin-audit.service';
+import { chatRows, liveChat } from './activity-relations';
+import { sql } from './activity-filters';
 import { activityBoundary } from '../provider-review/provider-activity.policy';
 import {
   accessInput,
@@ -25,7 +27,7 @@ import {
   reviewScope,
   roomScope,
 } from './access.policy';
-import { checkReference, currentGrant, issueGrant } from './access.grants';
+import { checkReference, currentGrant, issueGrant, resolveReference } from './access.grants';
 import {
   activityCursor,
   activityPage,
@@ -68,7 +70,7 @@ export class ActivityAccessService {
       const continuation = 'grantId' in input;
       const request = continuation
         ? { existing: await currentGrant(tx, actor, input.grantId, target) }
-        : { opening: input };
+        : { opening: await resolveReference(tx, input) };
       const access = request.existing ?? request.opening;
       const scope = await roomScope(tx, actor.id, id);
       await checkReference(tx, actor.id, scope, access);
@@ -99,6 +101,7 @@ export class ActivityAccessService {
       if (grant.expiresAt.getTime() <= Date.now()) forbidden();
       return {
         grantId: grant.id,
+        ...(access.reason === 'DISPUTE' ? { disputeId: access.reference } : {}),
         expiresAt: grant.expiresAt.toISOString(),
         items: rows
           .slice(0, activityPageSize)
@@ -121,7 +124,7 @@ export class ActivityAccessService {
       targetType: 'DRAFT' as const,
       targetId: parseAccess(accessInput.identifier, id),
     };
-    return this.authorized(actor, accessPermissions.base, async (tx) => {
+    return this.authorized(actor, accessPermissions.draft, async (tx) => {
       await assertPrimaryAdmin(actor.id, tx, this.config);
       const row = await tx.requestIntakeDraft.findFirst({
         where: {
@@ -133,10 +136,11 @@ export class ActivityAccessService {
         select: { userId: true, description: true, specialty: true, workType: true },
       });
       if (!row || row.userId === actor.id) inaccessible();
-      await checkReference(tx, actor.id, { bookingId: null, parties: [row.userId] }, input);
-      const grant = await issueGrant(tx, actor, target, input);
+      const resolved = await resolveReference(tx, input);
+      await checkReference(tx, actor.id, { bookingId: null, parties: [row.userId] }, resolved);
+      const grant = await issueGrant(tx, actor, target, resolved);
       await recordAccess(this.audit, tx, actor.id, 'OPEN', target, {
-        ...input,
+        ...resolved,
         expiresAt: grant.expiresAt,
       });
       return {
@@ -250,11 +254,22 @@ export class ActivityAccessService {
           select: {
             messageId: true,
             createdAt: true,
-            message: { select: { conversationId: true } },
+            message: {
+              select: { conversationId: true, conversation: { select: { publicCode: true } } },
+            },
             author: { select: authorFields },
           },
         })
       : [];
+    // A pin never confers access. Re-check the current participants and
+    // booking link before disclosing even a reference to the conversation.
+    const rooms = pins.length
+      ? await tx.$queryRaw<{ id: string }[]>(
+          sql`SELECT c.id FROM ${chatRows} WHERE ${liveChat} AND k.id=${scope.bookingId}
+        AND u.id<>${actorId} AND pu.id<>${actorId}`,
+        )
+      : [];
+    const visibleRooms = new Set(rooms.map((room) => room.id));
     let notesAvailable = true;
     try {
       this.cipher.ready();
@@ -278,12 +293,15 @@ export class ActivityAccessService {
     return {
       canWrite: scope.canWrite,
       notesAvailable,
-      pins: pins.map((pin) => ({
-        messageId: pin.messageId,
-        conversationId: pin.message.conversationId,
-        authorName: authorName(pin.author),
-        createdAt: pin.createdAt.toISOString(),
-      })),
+      pins: pins
+        .filter((pin) => visibleRooms.has(pin.message.conversationId))
+        .map((pin) => ({
+          messageId: pin.messageId,
+          conversationId: pin.message.conversationId,
+          conversationCode: pin.message.conversation.publicCode,
+          authorName: authorName(pin.author),
+          createdAt: pin.createdAt.toISOString(),
+        })),
       notes: notes.map((note) => ({
         id: note.id,
         authorName: authorName(note.author),

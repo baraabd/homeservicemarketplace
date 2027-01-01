@@ -21,6 +21,7 @@ export interface ActivityChatMessage {
   hasPhoto: boolean;
 }
 export interface ActivityChatRead extends ActivityAccessGrant {
+  disputeId?: string;
   /** Oldest to newest in the current page. nextCursor retrieves older messages. */
   items: ActivityChatMessage[];
   nextCursor: string | null;
@@ -39,6 +40,7 @@ export interface ActivityReviewNote {
 export interface ActivityReviewPin {
   messageId: string;
   conversationId: string;
+  conversationCode?: string;
   authorName: string;
   createdAt: string;
 }
@@ -61,6 +63,7 @@ export interface ActivityAccessAuditItem {
   action: 'OPEN' | 'READ' | 'CLOSE' | 'NOTE' | 'PIN' | 'UNPIN' | 'REVIEW';
   targetType: 'CHAT' | 'DRAFT' | 'DISPUTE';
   targetId: string;
+  targetCode?: string;
   reason: ActivityAccessReason | null;
   reference: string | null;
   expiresAt: string | null;

@@ -1,3 +1,4 @@
+import { reference } from './activity-reference';
 import type { ActivityQuery } from '@homeservicemarketplace/contracts';
 import {
   and,
@@ -34,9 +35,10 @@ export const offerJoin = sql`"Bid" b JOIN "ProviderProfile" p ON p.id=b."provide
  AND k."requestId"=b."requestId" AND k."providerId"=p.id`;
 export const liveBid = sql`b."deletedAt" IS NULL AND ${liveProvider} AND (k.id IS NULL OR k."seekerUserId"=r."seekerUserId")`;
 export const bidRows = sql`${offerJoin} JOIN "ServiceRequest" r ON r.id=b."requestId" ${client}`;
-export const winningBid = sql`(k.id IS NOT NULL OR b.status='ACCEPTED')`;
+export const winningBid = sql`(k.id IS NOT NULL OR (b.status='ACCEPTED' AND NOT EXISTS (
+ SELECT 1 FROM "Booking" occupied WHERE occupied."requestId"=r.id AND occupied."deletedAt" IS NULL)))`;
 export const winnerOrder = sql`(k.id IS NOT NULL) DESC, k."createdAt" DESC NULLS LAST, b."submittedAt" DESC,b.id DESC`;
-export const booking = sql`jsonb_build_object('id',k.id,'bidId',k."bidId",'status',k.status,'createdAt',${dateText(sql`k."createdAt"`)})`;
+export const booking = sql`jsonb_build_object('id',k.id,'publicCode',k."publicCode",'bidCode',(SELECT chosen."publicCode" FROM "Bid" chosen WHERE chosen.id=k."bidId" AND chosen."requestId"=k."requestId" AND chosen."providerId"=k."providerId" AND chosen."deletedAt" IS NULL),'bidId',k."bidId",'status',k.status,'createdAt',${dateText(sql`k."createdAt"`)})`;
 export const caseRows = sql`"Dispute" d JOIN "Booking" k ON k.id=d."bookingId"
  JOIN "ServiceRequest" r ON r.id=k."requestId" AND r."seekerUserId"=k."seekerUserId" ${client}
  JOIN "ProviderProfile" p ON p.id=k."providerId" ${providerUser}
@@ -66,16 +68,16 @@ export const liveChat = sql`${liveJob} AND ${liveProvider} AND c."deletedAt" IS 
  AND NOT EXISTS (SELECT 1 FROM "ConversationParticipant" extra
  WHERE extra."conversationId"=c.id AND extra.id NOT IN (cp.id,cs.id))`;
 
-export const customer = sql`jsonb_build_object('id',u.id,'name',${userName})`;
-export const professional = sql`jsonb_build_object('id',p."userId",'providerId',p.id,'name',p."displayName")`;
-export const jobFields = sql`'id',r.id,'publicCode',r."publicCode",'city',${cityLabel},'service',${serviceLabel},'client',${customer}`;
+export const customer = sql`jsonb_build_object('id',u.id,'publicCode',u."publicCode",'name',${userName})`;
+export const professional = sql`jsonb_build_object('id',p."userId",'publicCode',pu."publicCode",'providerCode',p."publicCode",'providerId',p.id,'name',p."displayName")`;
+export const jobFields = sql`'id',r.id,'publicCode',r."publicCode",'title',COALESCE(NULLIF(r."customServiceText",''),${serviceLabel}),'city',${cityLabel},'service',${serviceLabel},'client',${customer}`;
 export const job = sql`jsonb_build_object(${jobFields})`;
-export const jobSearch = sql`concat_ws(' ',r.id,r."publicCode",${userSearch},${serviceLabel},cat."labelEn",${cityLabel})`;
+export const jobSearch = sql`concat_ws(' ',r.id,r."publicCode",r."customServiceText",${userSearch},${serviceLabel},cat."labelEn",${cityLabel})`;
 
 export function jobFilters(q: ActivityQuery) {
   return and(
     liveJob,
-    q.requestId && sql`r.id=${q.requestId}`,
+    reference('r', q.requestId),
     equalsText(q.city, cityLabel),
     equalsText(q.service, serviceLabel),
     search(q.owner, userSearch),
@@ -90,10 +92,10 @@ export function draftFilters(q: ActivityQuery) {
   );
 }
 export function proFilters(q: ActivityQuery) {
-  return and(q.providerId && sql`p.id=${q.providerId}`, search(q.pro, providerSearch));
+  return and(reference('p', q.providerId), search(q.pro, providerSearch));
 }
 export function bidObject(withNote: boolean) {
-  return sql`jsonb_build_object('id',b.id,'request',${job},'provider',${professional},
+  return sql`jsonb_build_object('id',b.id,'publicCode',b."publicCode",'request',${job},'provider',${professional},
  'amount',b.amount,'amountScale',b."amountScale",'currency',b.currency,'pricingType',b."pricingType",
  'status',b.status,'createdAt',${dateText(sql`b."submittedAt"`)},'note',${withNote ? sql`b.note` : sql`NULL`},
  'booking',CASE WHEN k.id IS NOT NULL THEN ${booking} END)`;

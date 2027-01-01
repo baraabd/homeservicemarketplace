@@ -52,6 +52,7 @@ export function toAdminProviderSummary(
 
   return {
     id: row.id,
+    publicCode: row.publicCode,
     status: row.status,
     availableActions: availableAdminProviderActions(row.status),
     userId: row.user?.id ?? null,

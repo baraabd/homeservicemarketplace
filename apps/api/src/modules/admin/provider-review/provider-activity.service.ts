@@ -13,7 +13,13 @@ import { marketplaceRecord, marketplaceSelect } from '../marketplace/marketplace
 
 const PAGE_SIZE = 20;
 const facts = { id: true, createdAt: true } as const;
-const plan = { ...facts, status: true, planVersion: { select: { planKey: true } } } as const;
+const code = { select: { publicCode: true } } as const;
+const plan = {
+  ...facts,
+  publicCode: true,
+  status: true,
+  planVersion: { select: { planKey: true } },
+} as const;
 
 function page<T extends { id: string; createdAt: Date }>(
   rows: T[],
@@ -106,12 +112,20 @@ export class ProviderActivityService {
         const rows = await db.bookingReview.findMany({
           ...paging,
           where: { providerId, booking: visibleJob, ...boundary },
-          select: { ...facts, bookingId: true, state: true, rating: true, comment: true },
+          select: {
+            ...facts,
+            bookingId: true,
+            booking: code,
+            state: true,
+            rating: true,
+            comment: true,
+          },
         });
         return page(rows, (r) => ({
           ...base(r),
           kind,
           bookingId: r.bookingId,
+          bookingCode: r.booking?.publicCode,
           status: r.state,
           rating: r.rating,
           comment: r.comment,
@@ -131,6 +145,7 @@ export class ProviderActivityService {
           kind,
           status: r.status,
           planKey: r.planVersion.planKey,
+          publicCode: r.publicCode,
           endsAt: r.periods[0]?.endsAt.toISOString() ?? null,
         }));
       }
@@ -145,6 +160,7 @@ export class ProviderActivityService {
           kind,
           status: r.status,
           planKey: r.planVersion.planKey,
+          publicCode: r.publicCode,
           total: toMoneyWire({ currency: r.currency, amountMinor: r.totalMinor }),
         }));
       }
@@ -163,12 +179,13 @@ export class ProviderActivityService {
           const rows = await db.message.findMany({
             ...paging,
             where: { conversationId, conversation: room, deletedAt: null, ...boundary },
-            select: { ...facts, body: true, senderRole: true },
+            // Legacy pages retain their shape and pagination, never the message text.
+            select: { ...facts, senderRole: true },
           });
           return page(rows, (r) => ({
             ...base(r),
             kind: 'messages',
-            body: r.body,
+            body: '',
             senderRole: r.senderRole,
           }));
         }
@@ -177,6 +194,9 @@ export class ProviderActivityService {
           where: { ...room, ...boundary },
           select: {
             ...facts,
+            publicCode: true,
+            request: code,
+            booking: code,
             requestId: true,
             bookingId: true,
             _count: { select: { messages: { where: { deletedAt: null } } } },
@@ -188,6 +208,9 @@ export class ProviderActivityService {
           requestId: r.requestId,
           bookingId: r.bookingId,
           messageCount: r._count.messages,
+          publicCode: r.publicCode,
+          bookingCode: r.booking?.publicCode,
+          requestCode: r.request?.publicCode,
         }));
       }
     }

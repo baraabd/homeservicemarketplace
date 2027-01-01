@@ -32,19 +32,28 @@ import { accessPermissions as grants } from './access.policy';
 export class ActivityAccessController {
   constructor(private readonly access: ActivityAccessService) {}
 
-  @Post('chats/:id')
+  @Post('chats/:conversationId')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Permissions(...grants.chat)
-  chat(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() input: unknown) {
+  chat(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('conversationId') id: string,
+    @Body() input: unknown,
+  ) {
     return this.access.chat(actor, id, input);
   }
 
-  @Post('drafts/:id')
+  @Post('drafts/:intakeDraftId')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
+  @Permissions(...grants.draft)
   @UseGuards(PrimaryAdminGuard)
-  draft(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() input: unknown) {
+  draft(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('intakeDraftId') id: string,
+    @Body() input: unknown,
+  ) {
     return this.access.draft(actor, id, input);
   }
 
@@ -55,26 +64,34 @@ export class ActivityAccessController {
     return this.access.close(actor, input);
   }
 
-  @Get('cases/:id')
+  @Get('cases/:disputeId')
   @Header('Cache-Control', 'private, no-store')
   @Permissions(...grants.review)
-  review(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string) {
+  review(@CurrentUser() actor: AuthenticatedUser, @Param('disputeId') id: string) {
     return this.access.review(actor, id);
   }
 
-  @Post('cases/:id/notes')
+  @Post('cases/:disputeId/notes')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Permissions(...grants.note)
-  note(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() input: unknown) {
+  note(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('disputeId') id: string,
+    @Body() input: unknown,
+  ) {
     return this.access.note(actor, id, input);
   }
 
-  @Post('cases/:id/pins')
+  @Post('cases/:disputeId/pins')
   @HttpCode(200)
   @Header('Cache-Control', 'private, no-store')
   @Permissions(...grants.pin)
-  pin(@CurrentUser() actor: AuthenticatedUser, @Param('id') id: string, @Body() input: unknown) {
+  pin(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('disputeId') id: string,
+    @Body() input: unknown,
+  ) {
     return this.access.pin(actor, id, input);
   }
 

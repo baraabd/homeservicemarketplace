@@ -49,6 +49,8 @@ export class ActivityQueryDto implements ActivityQuery {
   @IsIn(['date', 'name', 'price', 'requests', 'bids', 'chats', 'messages'])
   sort?: ActivityQuery['sort'];
   @IsOptional() @IsIn(['asc', 'desc']) dir?: ActivityQuery['dir'];
+  @IsOptional() @IsIn(['all', 'published', 'draft']) group?: ActivityQuery['group'];
+  @IsOptional() @IsString() @Matches(/^v1\.[A-Za-z0-9_-]{1,160}$/) cursor?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100000) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(50) limit?: number;
 }

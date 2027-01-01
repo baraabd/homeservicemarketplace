@@ -153,26 +153,32 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     expect(new Set(responses.map((row) => row.id)).size).toBe(1);
     const detail = await incidents.detail(responses[0].id);
     expect(detail).toMatchObject({ occurrenceCount: 1, priority: 'CRITICAL', status: 'OPEN' });
+    expect(detail.publicCode).toMatch(/^E[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    const pasted = detail.publicCode!.toLowerCase().replace(/^(.{3})/, '$1 - ');
+    await expect(incidents.detail(pasted)).resolves.toMatchObject({
+      id: detail.id,
+      publicCode: detail.publicCode,
+    });
     expect(detail.occurrences).toHaveLength(1);
     expect(detail.occurrences[0].source).toBe('SERVER');
     expect(
       await db.notification.count({
-        where: { userId: adminId, deepLink: `/admin/technical-errors/${detail.id}` },
+        where: { userId: adminId, deepLink: `/admin/technical-errors/${detail.publicCode}` },
       }),
     ).toBe(0);
     expect(
       await db.notification.count({
-        where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.id}` },
+        where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.publicCode}` },
       }),
     ).toBe(1);
     expect(
       await db.notification.count({
-        where: { userId: technicalId, deepLink: `/technical/incidents/${detail.id}` },
+        where: { userId: technicalId, deepLink: `/technical/incidents/${detail.publicCode}` },
       }),
     ).toBe(1);
     expect(await db.notification.count({ where: { userId: inactiveTechnicalId } })).toBe(0);
     const notification = await db.notification.findFirstOrThrow({
-      where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.id}` },
+      where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.publicCode}` },
     });
     expect(
       await db.outboxEvent.count({
@@ -222,7 +228,7 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       }
       expect(
         await db.notification.count({
-          where: { userId: responderId, deepLink: `/admin/technical-errors/${id}` },
+          where: { userId: responderId, deepLink: `/admin/technical-errors/${detail.publicCode}` },
         }),
       ).toBe(1);
       expect(

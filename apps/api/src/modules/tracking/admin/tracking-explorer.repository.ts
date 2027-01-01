@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Injectable } from '@nestjs/common';
 import type {
   TrackingEventItem,
@@ -75,6 +76,7 @@ function presentEvent({ context, ...row }: EventRow): TrackingEventItem {
 }
 
 const leadSelect = {
+  publicCode: true,
   id: true,
   sessionId: true,
   userId: true,
@@ -98,6 +100,7 @@ type LeadRow = Prisma.RegistrationLeadGetPayload<{ select: typeof leadSelect }>;
 function presentLead(row: LeadRow): TrackingLead {
   return {
     id: row.id,
+    publicCode: row.publicCode,
     sessionId: row.sessionId,
     userId: row.userId,
     role: row.role,
@@ -121,6 +124,10 @@ function leadConditions(q: AdminQuery) {
     facets(q, 'lead'),
     Prisma.sql`l.last_activity_at >= ${utcTimestamp(q.from)} AND l.last_activity_at < ${utcTimestamp(q.until)}`,
   ];
+  if (q.search) {
+    const reference = entityReference(q.search);
+    if (reference.publicCode) clauses.push(Prisma.sql`l.public_code = ${reference.publicCode}`);
+  }
   if (q.step) clauses.push(Prisma.sql`l.current_step = ${q.step}`);
   if (q.reason) clauses.push(Prisma.sql`l.friction_reason = ${q.reason}`);
   if (q.status !== 'completed') clauses.push(Prisma.sql`l.status <> 'completed'`);
@@ -177,7 +184,7 @@ export class TrackingExplorerRepository {
 
   async leads(q: AdminQuery): Promise<TrackingList<TrackingLead>> {
     const rows = await this.prisma.client.$queryRaw<LeadRow[]>(Prisma.sql`
-      SELECT l.id, l.session_id AS "sessionId", l.user_id AS "userId", l.role, l.contact_masked AS "contactMasked",
+      SELECT l.id, l.public_code AS "publicCode", l.session_id AS "sessionId", l.user_id AS "userId", l.role, l.contact_masked AS "contactMasked",
         l.status, l.last_completed_step AS "lastCompletedStep", l.current_step AS "currentStep",
         l.has_technical_error AS "hasTechnicalError", l.error_count AS "errorCount",
         l.last_error_summary AS "lastErrorSummary", l.friction_reason AS "frictionReason",
@@ -199,7 +206,7 @@ export class TrackingExplorerRepository {
 
   async detail(id: string, q: AdminQuery): Promise<TrackingLeadDetail> {
     const lead = await this.prisma.client.registrationLead.findFirst({
-      where: { id, session: { consentGranted: true } },
+      where: { ...entityReference(id), session: { consentGranted: true } },
       select: {
         ...leadSelect,
         recoveryConsent: true,

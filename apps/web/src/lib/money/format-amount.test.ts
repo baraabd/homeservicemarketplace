@@ -39,6 +39,18 @@ describe('K02 formatAmount', () => {
     expect(plain(formatAmount(500, 'USD', null, 'en'))).toBe('500 USD · unverified legacy amount');
   });
 
+  it('shows verified SYP in the Arabic review desk with exact fractional units and a local suffix', () => {
+    expect(formatAmount(320000, 'SYP', 2, 'ar', 'review')).toBe('3,200 ل.س');
+    expect(formatAmount(3200, 'SYP', 0, 'ar', 'review')).toBe('3,200 ل.س');
+    expect(formatAmount(320020, 'SYP', 2, 'ar', 'review')).toBe('3,200.20 ل.س');
+    expect(formatAmount(29, 'SYP', 2, 'ar', 'review')).toBe('0.29 ل.س');
+    expect(formatAmount(3200, 'SYP', null, 'ar', 'review')).toBe(
+      formatAmount(3200, 'SYP', null, 'ar'),
+    );
+    expect(formatAmount(3200, 'USD', 2, 'ar', 'review')).toBe(formatAmount(3200, 'USD', 2, 'ar'));
+    expect(formatAmount(3200, 'SYP', 2, 'en', 'review')).toBe(formatAmount(3200, 'SYP', 2, 'en'));
+  });
+
   it('offers carry their basis: fixed price vs hourly rate', () => {
     expect(formatOffer(10025, 'SAR', 2, 'FIXED', 'en')).toEqual({
       value: formatAmount(10025, 'SAR', 2, 'en'),

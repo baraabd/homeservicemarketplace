@@ -271,6 +271,7 @@ describe('ProviderBookingsService', () => {
       const full = makeBookingRow('COMPLETED');
       const narrow: ProviderBookingListRow = {
         id: full.id,
+        publicCode: full.publicCode,
         requestId: full.requestId,
         bidId: full.bidId,
         status: full.status,

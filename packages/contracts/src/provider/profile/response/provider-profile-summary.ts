@@ -19,6 +19,7 @@ export interface ProviderServiceCategoryRef {
 // app only ever cares about the profile id and what's renderable. PII
 // kept off the wire stays off.
 export interface ProviderProfileSummary {
+  publicCode?: string;
   id: string;
   displayName: string;
   initials: string;

@@ -49,6 +49,7 @@ const QUOTE = {
   expiresAt: true,
 } satisfies Record<keyof QuoteWireV1, true>;
 const INTENT = {
+  publicCode: true,
   contractVersion: true,
   id: true,
   providerProfileId: true,
@@ -62,6 +63,7 @@ const INTENT = {
   createdAt: true,
 } satisfies Record<keyof PaymentIntentWireV1, true>;
 const ATTEMPT = {
+  publicCode: true,
   contractVersion: true,
   id: true,
   paymentIntentId: true,
@@ -107,6 +109,7 @@ const RESERVATION = {
   reasonCode: true,
 } satisfies Record<keyof RefundReservationCommandV1, true>;
 const REFUND = {
+  publicCode: true,
   contractVersion: true,
   id: true,
   paymentConfirmationId: true,
@@ -122,6 +125,7 @@ const PROJECTION = {
   asOf: true,
 } satisfies Record<keyof FinancialProjectionV1, true>;
 const EXCEPTION = {
+  caseCode: true,
   contractVersion: true,
   id: true,
   kind: true,

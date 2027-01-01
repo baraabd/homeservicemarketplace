@@ -1,3 +1,4 @@
+import { entityReference } from '../../../shared/identity/entity-reference';
 import { Injectable } from '@nestjs/common';
 import {
   MONEY_CONTRACT_VERSION,
@@ -47,6 +48,7 @@ type CreatedBefore = {
 
 const INTENT_SELECT = {
   id: true,
+  publicCode: true,
   providerProfileId: true,
   planVersionId: true,
   method: true,
@@ -61,6 +63,7 @@ const INTENT_SELECT = {
 
 const SUBSCRIPTION_SELECT = {
   id: true,
+  publicCode: true,
   providerProfileId: true,
   planVersionId: true,
   status: true,
@@ -76,6 +79,7 @@ const SUBSCRIPTION_SELECT = {
 
 const REFUND_REQUEST_SELECT = {
   id: true,
+  publicCode: true,
   paymentConfirmationId: true,
   amountMinor: true,
   currency: true,
@@ -86,6 +90,7 @@ const REFUND_REQUEST_SELECT = {
 } satisfies Prisma.MoneyRefundRequestSelect;
 
 const EXCEPTION_SELECT = {
+  operation: { select: { publicCode: true } },
   id: true,
   kind: true,
   subjectType: true,
@@ -117,7 +122,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
   async intent(userId: string, id: string): Promise<PaymentIntentWireV1> {
     const providerProfileId = await this.owner(userId);
     const row = await this.prisma.client.moneyPaymentIntent.findFirst({
-      where: { ...this.intentOwner(userId, providerProfileId), id: resourceId(id) },
+      where: { ...this.intentOwner(userId, providerProfileId), ...entityReference(resourceId(id)) },
       select: INTENT_SELECT,
     });
     if (!row) throw notFound();
@@ -145,11 +150,12 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
         const providerProfileId = await this.owner(userId, tx);
         const row = await tx.moneyPaymentAttempt.findFirst({
           where: {
-            id: resourceId(id),
+            ...entityReference(resourceId(id)),
             paymentIntent: this.intentOwner(userId, providerProfileId),
           },
           select: {
             id: true,
+            publicCode: true,
             paymentIntentId: true,
             attemptNo: true,
             status: true,
@@ -162,6 +168,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
         return {
           contractVersion: MONEY_CONTRACT_VERSION,
           id: row.id,
+          publicCode: row.publicCode,
           paymentIntentId: row.paymentIntentId,
           attemptNo: row.attemptNo,
           status: row.status,
@@ -206,7 +213,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
   async subscription(userId: string, id: string): Promise<MoneySubscriptionRead> {
     const providerProfileId = await this.owner(userId);
     const row = await this.prisma.client.providerSubscription.findFirst({
-      where: { ...this.intentOwner(userId, providerProfileId), id: resourceId(id) },
+      where: { ...this.intentOwner(userId, providerProfileId), ...entityReference(resourceId(id)) },
       select: SUBSCRIPTION_SELECT,
     });
     if (!row) throw notFound();
@@ -223,7 +230,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
     const subscription = await this.prisma.client.providerSubscription.findFirst({
       where: {
         ...this.intentOwner(userId, providerProfileId),
-        id: resourceId(subscriptionId),
+        ...entityReference(resourceId(subscriptionId)),
       },
       select: { id: true, planVersion: { select: { currency: true } } },
     });
@@ -278,7 +285,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
   async refundRequest(userId: string, id: string): Promise<MoneyRefundRequestWireV1> {
     const providerProfileId = await this.owner(userId);
     const row = await this.prisma.client.moneyRefundRequest.findFirst({
-      where: { id: resourceId(id), ...this.intentOwner(userId, providerProfileId) },
+      where: { ...entityReference(resourceId(id)), ...this.intentOwner(userId, providerProfileId) },
       select: REFUND_REQUEST_SELECT,
     });
     if (!row) throw notFound();
@@ -441,6 +448,7 @@ export class MoneyQueryService implements MoneyFinanceReadPort {
         return {
           contractVersion: MONEY_CONTRACT_VERSION,
           id: row.id,
+          caseCode: row.operation?.publicCode,
           kind: row.kind,
           subjectType: row.subjectType as ReconciliationExceptionWireV1['subjectType'],
           subjectId: row.subjectId,
@@ -567,6 +575,7 @@ function intentWire(
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: row.id,
+    publicCode: row.publicCode,
     providerProfileId: row.providerProfileId,
     planVersionId: row.planVersionId,
     method: row.method,
@@ -585,6 +594,7 @@ function subscriptionWire(
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: row.id,
+    publicCode: row.publicCode,
     providerProfileId: row.providerProfileId,
     planVersionId: row.planVersionId,
     status: row.status,
@@ -599,6 +609,7 @@ function refundRequestWire(
   return {
     contractVersion: MONEY_CONTRACT_VERSION,
     id: row.id,
+    publicCode: row.publicCode,
     paymentConfirmationId: row.paymentConfirmationId,
     amount: storedMoney(row.amountMinor, row.currency),
     reasonCode: row.reasonCode,

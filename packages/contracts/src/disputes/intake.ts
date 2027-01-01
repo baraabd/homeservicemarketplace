@@ -32,6 +32,7 @@ export type DisputeIntakeBlocker =
 export interface DisputeIntakeContext {
   booking: {
     id: string;
+    publicCode?: string;
     status: string;
     serviceLabelEn: string | null;
     serviceLabelAr: string | null;
@@ -103,6 +104,7 @@ export interface CreateParticipantDisputeResponse {
 
 export interface DisputeBookingChoice {
   id: string;
+  publicCode?: string;
   status: string;
   role: DisputeParticipantRole;
   serviceLabelEn: string | null;

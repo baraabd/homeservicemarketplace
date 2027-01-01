@@ -1,6 +1,7 @@
 {
   "_fixture": "NON_PRODUCTION synthetic",
   "contractVersion": "hsm.money.v1",
+  "caseCode": "J264H7M3N",
   "id": "fixture-exception",
   "kind": "AMOUNT_MISMATCH",
   "subjectType": "PaymentConfirmation",

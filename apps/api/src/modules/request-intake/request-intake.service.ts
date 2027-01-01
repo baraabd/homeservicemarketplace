@@ -1,3 +1,4 @@
+import { entityReference } from '../../shared/identity/entity-reference';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import {
@@ -76,7 +77,7 @@ export class RequestIntakeService {
   }
 
   async detail(userId: string, id: string): Promise<IntakeSessionView> {
-    return this.view(await this.owned(userId, id));
+    return this.view(await this.owned(userId, entityReference(id)));
   }
 
   async create(userId: string, input: IntakeDraftInput): Promise<IntakeSessionView> {
@@ -508,9 +509,14 @@ export class RequestIntakeService {
     }
   }
 
-  private async owned(userId: string, id: string, tx?: PrismaTx): Promise<Draft> {
+  private async owned(
+    userId: string,
+    reference: string | ReturnType<typeof entityReference>,
+    tx?: PrismaTx,
+  ): Promise<Draft> {
+    const key = typeof reference === 'string' ? { id: reference } : reference;
     const row = await (tx ?? this.prisma.client).requestIntakeDraft.findFirst({
-      where: { id, userId },
+      where: { ...key, userId },
       include: { snapshot: true },
     });
     if (!row) throw new AppError('NOT_FOUND', 'Intake draft not found.', 404);
@@ -662,6 +668,7 @@ export class RequestIntakeService {
       row.status === 'REVIEWED' && row.templateVersion !== evaluated.templateVersion;
     return {
       id: row.id,
+      publicCode: row.publicCode,
       revision: row.revision,
       status: staleReview ? 'DRAFT' : row.status,
       reviewedRevision: staleReview ? null : row.reviewedRevision,

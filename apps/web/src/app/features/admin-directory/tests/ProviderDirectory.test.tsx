@@ -68,12 +68,14 @@ describe('ProviderDirectory', () => {
     'opens independent review actions from the corresponding summary in %s',
     async (lang) => {
       localStorage.setItem('hsm.lang', lang);
-      mock
-        .onGet('/v1/admin/providers')
-        .reply(200, { items: [provider('p1', 'Ada Provider')], nextCursor: null });
+      mock.onGet('/v1/admin/providers').reply(200, {
+        items: [{ ...provider('p1', 'Ada Provider'), publicCode: 'P277N2D5Q' }],
+        nextCursor: null,
+      });
       const entry = '/admin/providers?query=Ada&status=ACTIVE&cursor=older';
       renderDirectory(entry);
       const row = within(await screen.findByTestId('provider-row-p1'));
+      expect(row.getByText('P277N2D5Q')).toBeTruthy();
       for (const [name, task] of [
         [lang === 'ar' ? /مراجعة معرض الأعمال/ : /Review portfolio/, 'PORTFOLIO'],
         [lang === 'ar' ? /مراجعة الهوية/ : /Review identity/, 'BASICS_IDENTITY'],

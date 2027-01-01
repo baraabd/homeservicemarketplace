@@ -20,7 +20,16 @@ export async function lookupRequest(input: string, signal: AbortSignal): Promise
       { signal, timeout: 12_000 },
     );
     if (status === 204 || data === null) return { status: 'empty' };
-    if (status !== 200 || data.publicCode !== publicCode || !data.id) return { status: 'error' };
+    if (
+      status !== 200 ||
+      data.publicCode !== publicCode ||
+      typeof data.id !== 'string' ||
+      !data.id.trim()
+    )
+      return { status: 'error' };
+    // Validate the request shape, but keep free text out of the live region.
+    const title = data.title || data.service;
+    if (typeof title !== 'string' || !title.trim()) return { status: 'error' };
     return { status: 'success', publicCode };
   } catch (error: unknown) {
     switch (isAxiosError(error) ? error.response?.status : undefined) {

@@ -46,9 +46,20 @@ it.each([
 it.each([
   { ...record, publicCode: 'R274M9K2X' },
   { ...record, id: null },
-])('rejects successful responses with a mismatched identity or missing record', async (body) => {
+  { ...record, id: ' ' },
+  { ...record, title: {}, service: null },
+])('rejects successful responses with a mismatched identity or malformed record', async (body) => {
   server.use(http.get(endpoint, () => HttpResponse.json(body)));
   expect(await lookupRequest(code, new AbortController().signal)).toEqual({ status: 'error' });
+});
+
+it('returns only the requested public reference when a valid record includes private text', async () => {
+  const body = { ...record, title: 'secret@example.test', service: 'private service' };
+  server.use(http.get(endpoint, () => HttpResponse.json(body)));
+  expect(await lookupRequest(code, new AbortController().signal)).toEqual({
+    status: 'success',
+    publicCode: code,
+  });
 });
 
 it('redacts non-HTTP errors thrown by request interceptors', async () => {

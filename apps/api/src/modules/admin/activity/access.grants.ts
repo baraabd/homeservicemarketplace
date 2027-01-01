@@ -1,3 +1,4 @@
+import { isValidEntityCode, normalizeEntityCode } from '@homeservicemarketplace/contracts';
 import type { ActivityAccessOpen } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
 import type { AuthenticatedUser } from '../../iam/authentication/types/authenticated-user';
@@ -14,6 +15,31 @@ const WINDOW_MS = 10 * 60_000;
 type Target = { targetType: 'CHAT' | 'DRAFT'; targetId: string };
 type Scope = { parties: string[]; bookingId: string | null };
 
+/** Resolve only inside the authorized transaction. Pinning still binds to the same internal dispute. */
+export async function resolveReference(
+  tx: PrismaTx,
+  input: ActivityAccessOpen,
+): Promise<ActivityAccessOpen> {
+  const code = normalizeEntityCode(input.reference);
+  if (input.reason === 'DISPUTE' && isValidEntityCode(code, 'dispute')) {
+    const match = await tx.dispute.findUnique({
+      where: { publicCode: code },
+      select: { id: true },
+    });
+    if (!match) forbidden();
+    return { ...input, reference: match.id };
+  }
+  if (input.reason !== 'DISPUTE' && isValidEntityCode(code, 'supportTicket')) {
+    const match = await tx.supportTicket.findUnique({
+      where: { publicCode: code },
+      select: { id: true },
+    });
+    if (!match) forbidden();
+    return { ...input, reference: match.id };
+  }
+  return input;
+}
+
 export async function checkReference(
   tx: PrismaTx,
   actorId: string,
@@ -28,21 +54,34 @@ export async function checkReference(
       forbidden();
     const dispute = await reviewScope(tx, actorId, input.reference);
     if (dispute.bookingId !== scope.bookingId) forbidden();
-  } else if (input.reason === 'SUPPORT') {
+  } else {
+    // Safety reviews also require a live, related ticket. An arbitrary external
+    // reference must never bypass the scope check, including on continuation.
     const number = /^[1-9]\d{0,9}$/.test(input.reference) ? Number(input.reference) : null;
     const ticket = await tx.supportTicket.findFirst({
       where: {
         ...(number && number <= 2147483647 ? { ticketNumber: number } : { id: input.reference }),
         requesterUserId: { in: scope.parties },
         closedAt: null,
+        OR: [{ assignedToUserId: null }, { assignedToUserId: actorId }],
+        ...(scope.bookingId
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { escalatedDisputeId: null },
+                    { escalatedDispute: { bookingId: scope.bookingId, deletedAt: null } },
+                  ],
+                },
+              ],
+            }
+          : { escalatedDisputeId: null }),
         status: { not: 'CLOSED' },
       },
       select: { id: true },
     });
     if (!ticket) forbidden();
   }
-  // SAFETY carries a restricted, opaque external incident code. It never grants
-  // extra privileges and cannot be used to attach evidence to a dispute.
 }
 
 export async function issueGrant(

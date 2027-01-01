@@ -121,6 +121,7 @@ export class AdminProviderReviewHistoryService {
             where: { providerProfileId, id: { in: submissionIds } },
             select: {
               id: true,
+              publicCode: true,
               submittedAt: true,
               policyVersion: true,
               reviewedRevision: true,
@@ -174,6 +175,7 @@ export class AdminProviderReviewHistoryService {
           submission: submission
             ? {
                 id: submission.id,
+                publicCode: submission.publicCode,
                 submittedAt: submission.submittedAt.toISOString(),
                 policyVersion: submission.policyVersion,
                 reviewedRevision: submission.reviewedRevision,

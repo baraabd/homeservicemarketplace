@@ -15,6 +15,7 @@ const copy = {
     loading: 'جارٍ البحث عن الطلب…',
     open: 'فتح الطلب',
     clear: 'تغيير الرقم',
+    found: 'عُثر على الطلب',
     retry: 'إعادة المحاولة',
     empty: 'لم نعثر على طلب بهذا الرقم.',
     bad_request: 'تحقّق من رقم الطلب. يبدأ بحرف R ويحتوي على 9 محارف.',
@@ -28,6 +29,7 @@ const copy = {
     loading: 'Looking up request…',
     open: 'Open request',
     clear: 'Change code',
+    found: 'Request found',
     retry: 'Retry',
     empty: 'No request found with this code.',
     bad_request: 'Check the request code. It starts with R and has 9 characters.',
@@ -71,16 +73,15 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
 
   return (
     <form
-      className="mb-4 grid items-end gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-900 sm:grid-cols-[minmax(12rem,1fr)_auto] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
       aria-label={t.search}
       onSubmit={search}
       aria-busy={busy}
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
     >
-      <label className="flex flex-col gap-2 font-semibold">
+      <label className="field">
         {t.code}
         <input
-          className="min-h-11 rounded-xl border border-slate-300 bg-white px-3 font-mono uppercase tracking-wide text-slate-900 focus-visible:outline-blue-600"
+          className="font-mono uppercase tracking-wide"
           ref={field}
           type="text"
           dir="ltr"
@@ -95,26 +96,21 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
           onChange={(event) => edit(event.target.value)}
         />
       </label>
-      <div
-        className="order-last text-sm sm:col-span-2"
-        id={messageId}
-        role={failed ? 'alert' : 'status'}
-        aria-atomic="true"
-      >
+      <div id={messageId} role={failed ? 'alert' : 'status'} aria-atomic="true">
         {busy && <progress aria-label={t.loading} />}
         {result.status === 'success' ? (
           <div className="banner wrap">
             <bdi dir="ltr">{result.publicCode}</bdi>
-            <strong className="ms-3">{lang === 'ar' ? 'عُثر على الطلب' : 'Request found'}</strong>
+            <strong>{t.found}</strong>
           </div>
         ) : (
           result.status !== 'idle' && <p className="formsub">{t[result.status]}</p>
         )}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="formfoot wrap">
         <button
           type="submit"
-          className="flex min-h-11 items-center gap-2 rounded-xl bg-blue-700 px-5 font-semibold text-white disabled:opacity-50"
+          className="btn primary"
           aria-busy={busy}
           disabled={busy || !input.trim()}
         >
@@ -122,11 +118,7 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
           {failed ? t.retry : t.search}
         </button>
         {result.status === 'success' && (
-          <button
-            type="button"
-            className="flex min-h-11 items-center gap-2 rounded-xl border border-blue-700 px-4 font-semibold"
-            onClick={() => onOpen(result.publicCode)}
-          >
+          <button type="button" className="btn secondary" onClick={() => onOpen(result.publicCode)}>
             <ArrowUpRight aria-hidden size={17} />
             {t.open}
           </button>
@@ -134,7 +126,7 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
         {result.status === 'empty' && (
           <button
             type="button"
-            className="min-h-11 px-4 font-semibold underline"
+            className="btn"
             onClick={() => {
               edit('');
               field.current?.focus();

@@ -134,13 +134,23 @@ describe('Activity review authorization', () => {
     expect(Reflect.getMetadata(PERMISSIONS_KEY, api.prototype.chat)).toEqual([
       'user:read:any',
       'provider:messages:read',
+      'customer:messages:read',
+    ]);
+    expect(Reflect.getMetadata(PERMISSIONS_KEY, api.prototype.draft)).toEqual([
+      'user:read:any',
+      'request:drafts:read',
     ]);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, api.prototype.audit)).toEqual([
       'user:read:any',
       'audit:read',
     ]);
     expect(Reflect.getMetadata(PERMISSIONS_KEY, api.prototype.pin)).toEqual(
-      expect.arrayContaining(['dispute:read:any', 'dispute:request', 'provider:messages:read']),
+      expect.arrayContaining([
+        'dispute:read:any',
+        'dispute:request',
+        'provider:messages:read',
+        'customer:messages:read',
+      ]),
     );
     for (const fn of [
       api.prototype.chat,
@@ -190,6 +200,18 @@ describe('Activity review authorization', () => {
     expect(tx.adminActivityGrant.findFirst).not.toHaveBeenCalled();
     expect(tx.message.findMany).not.toHaveBeenCalled();
   });
+
+  it.each([{ sessionId: '' }, { jti: '' }, { roles: ['customer'] }, { accessExpiresAtSeconds: 1 }])(
+    'refuses private content with stale or incomplete session claims',
+    async (claims) => {
+      const { service, tx } = fixture();
+      const actor = { ...admin, ...claims };
+      await expect(service.chat(actor, 'room', { grantId })).rejects.toMatchObject({ status: 403 });
+      await expect(service.draft(actor, 'draft', safety)).rejects.toMatchObject({ status: 403 });
+      expect(tx.requestIntakeDraft.findFirst).not.toHaveBeenCalled();
+      expect(tx.message.findMany).not.toHaveBeenCalled();
+    },
+  );
 
   it('binds grant continuation to the authenticated user, session, room, type and fixed expiry', async () => {
     const { service, tx } = fixture();
@@ -437,7 +459,9 @@ describe('Internal review artifacts', () => {
         },
       },
     ]);
+    tx.$queryRaw.mockResolvedValue([{ id: 'event', target: 'C278K4M2P', linked: 'N278K4M2P' }]);
     const result = await service.history(admin, {});
+    expect(result.items[0]).toMatchObject({ targetCode: 'C278K4M2P', reference: 'N278K4M2P' });
     expect(tx.auditEvent.findMany.mock.calls[0][0].where).toEqual({
       type: 'STAFF_REQUEST',
       metadata: { path: ['scope'], equals: 'admin.activity.v1' },

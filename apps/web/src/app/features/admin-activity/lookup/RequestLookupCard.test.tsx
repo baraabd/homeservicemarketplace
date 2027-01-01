@@ -35,12 +35,14 @@ it('guards the idle state, duplicate submissions and action while busy', async (
   fireEvent.click(button);
   fireEvent.submit(form);
   expect(form.getAttribute('aria-busy')).toBe('true');
+  expect(button.getAttribute('aria-busy')).toBe('true');
   expect(screen.getByRole('progressbar')).toBeTruthy();
   expect(button.disabled && field.disabled).toBe(true);
   expect(lookup).toHaveBeenCalledTimes(1);
   complete({ status: 'success', publicCode: code });
   const action = await screen.findByRole('button', { name: 'Open request' });
   expect(form.getAttribute('aria-busy')).toBe('false');
+  expect(button.getAttribute('aria-busy')).toBe('false');
   expect(screen.queryByRole('progressbar')).toBeNull();
   fireEvent.click(action);
   expect(onOpen).toHaveBeenCalledWith(code);
