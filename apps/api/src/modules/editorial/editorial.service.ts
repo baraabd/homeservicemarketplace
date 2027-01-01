@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
+import { authorizeAction } from '../staff-work/work-policy';
 import { Injectable } from '@nestjs/common';
 import {
   ARTICLE_CATEGORIES,
@@ -266,11 +268,37 @@ export class EditorialService {
     return this.write(actorId, slug, version, { action: decision, sponsorReviewed });
   }
 
-  private write(actorId: string, slug: string, version: number, command: Command) {
+  staffDraft(worker: AuthenticatedUser, slug: string, input: unknown, submit: boolean) {
+    if (submit)
+      return this.write(
+        worker.id,
+        slug,
+        parse(submittedSchema, input).version,
+        { action: 'submit' },
+        worker,
+      );
+    const { version, ...draft } = parse(draftSchema.omit({ sponsor: true }), input);
+    return this.write(worker.id, slug, version, { action: 'save', draft }, worker);
+  }
+
+  private write(
+    actorId: string,
+    slug: string,
+    version: number,
+    command: Command,
+    worker?: AuthenticatedUser,
+  ) {
     parse(slugSchema, slug);
     return this.db.client.$transaction(async (tx: PrismaTx) => {
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${actorId} FOR UPDATE`;
-      if (!(await hasCurrentAdminMembership(tx, actorId))) {
+      if (worker) {
+        await authorizeAction(
+          tx,
+          worker,
+          command.action === 'save' ? 'save_draft' : 'submit_draft',
+          slug,
+        );
+      } else if (!(await hasCurrentAdminMembership(tx, actorId))) {
         throw new AppError('FORBIDDEN', 'Current administrator access required.', 403);
       }
       if (command.action !== 'save' && command.action !== 'submit') {
@@ -286,6 +314,11 @@ export class EditorialService {
       } else {
         const previous = await tx.editorialArticle.findUnique({ where: { slug } });
         if (!previous || previous.version !== version) throw stale();
+        if (
+          worker &&
+          (previous.liveVersion !== null || previous.submittedAt || previous.sponsor !== null)
+        )
+          throw stale();
         [row] = await tx.editorialArticle.updateManyAndReturn({
           where: { slug, version },
           data: {

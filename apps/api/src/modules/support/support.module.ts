@@ -19,6 +19,7 @@ import { SupportRealtimeOutbox } from './support-realtime.outbox';
     NotificationsModule,
   ],
   controllers: [SupportController, AdminSupportController],
+  exports: [SupportService],
   providers: [SupportRepository, SupportService, SupportRealtimeOutbox],
 })
 export class SupportModule {}

@@ -3,6 +3,7 @@ import { isPrimaryAdminId } from '../../iam/authorization/primary-admin';
 import { isDedicatedTechnicalAccount } from '../../iam/authorization/technical-role';
 import { Injectable, Optional } from '@nestjs/common';
 import { ResourceChangeService } from '../../resource-change.service';
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import type {
   AdminUserMutationResponse,
   AdminUserSummary,
@@ -311,7 +312,11 @@ export class AdminUsersService {
     // Dedicated technical accounts have their own enable/disable and credential
     // lifecycle. Neither the canonical nor legacy status route may bypass it.
     const memberships = await this.users.listRoles(userId, tx);
-    if (isDedicatedTechnicalAccount(memberships.map(({ role }) => role.name))) {
+    const names = memberships.map(({ role }) => role.name);
+    if (hasStaffRole(names)) {
+      throw new AppError('FORBIDDEN', 'Use staff account management.', 403);
+    }
+    if (isDedicatedTechnicalAccount(names)) {
       throw new AppError('FORBIDDEN', 'Use technical account management.', 403);
     }
   }

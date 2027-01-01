@@ -24,7 +24,10 @@ function mkConfig(overrides: Record<string, unknown> = {}): AppConfigService {
     DATABASE_CONNECT_TIMEOUT_MS: 50,
   };
   const values = { ...defaults, ...overrides };
-  return { get: (k: string) => values[k] } as unknown as AppConfigService;
+  return {
+    get: (k: string) => values[k],
+    isProduction: values.production,
+  } as unknown as AppConfigService;
 }
 
 describe('PrismaService', () => {
@@ -41,6 +44,25 @@ describe('PrismaService', () => {
     expect(svc.isReady()).toBe(true);
     expect(fakeClient.$connect).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    [undefined, 'unconfigured', true],
+    ['owner', 'protected', true],
+    ['owner', 'uninstalled', false],
+    [undefined, 'mismatch', false],
+    ['another-account', 'mismatch', false],
+  ] as const)(
+    'checks the primary administrator pin in production (%s, %s)',
+    async (id, state, ready) => {
+      fakeClient.$connect.mockResolvedValueOnce(undefined);
+      fakeClient.$queryRaw.mockResolvedValueOnce([{ state }]);
+      const svc = new PrismaService(mkConfig({ production: true, PRIMARY_ADMIN_USER_ID: id }));
+      if (ready) await svc.onModuleInit();
+      else await expect(svc.onModuleInit()).rejects.toThrow('protection mismatch');
+      expect(svc.isReady()).toBe(ready);
+      expect(fakeClient.$queryRaw).toHaveBeenCalledWith(expect.anything(), id ?? null);
+    },
+  );
 
   it('retries on transient connect failure and eventually reports ready', async () => {
     fakeClient.$connect

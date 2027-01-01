@@ -15,6 +15,7 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
 // Load each operational area only when selected.
+const Team = lazy(() => import('../../features/staff/Team'));
 const MarketplaceRecord = lazy(() => import('./MarketplaceRecord'));
 const Catalog = lazy(() => import('./Catalog'));
 const SupportSection = lazy(() =>
@@ -178,6 +179,12 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
       );
     case 'catalog':
       return <Catalog />;
+    case 'team':
+      return (
+        <AsyncBoundary>
+          <Team />
+        </AsyncBoundary>
+      );
     case 'users':
       return <UsersSection lang={lang} />;
     case 'providers':

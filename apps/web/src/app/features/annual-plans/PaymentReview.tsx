@@ -145,7 +145,7 @@ export function PaymentReview({
   const { lang } = useLang();
   const ar = lang === 'ar';
   const [selected, setSelected] = useState<string>();
-  const [saved, setSaved] = useState<'approved' | 'recorded'>();
+  const [saved, setSaved] = useState<'approved' | 'settled' | 'recorded'>();
   const pending = proofs.filter((p) => p.status === 'pending_review');
   // One pending submission per provider. The backend total spans every page.
   const waiting = pendingTotal ?? new Set(pending.map((p) => p.providerProfileId ?? p.id)).size;
@@ -215,9 +215,9 @@ export function PaymentReview({
               key={`${userId}-${proof.status}-${proof.settlementRecorded}-${proof.manualApproval}`}
               proof={proof}
               userId={userId}
-              onSaved={(activated) => {
+              onSaved={(action) => {
                 setSelected(undefined);
-                setSaved(activated && proof.manualApproval ? 'approved' : 'recorded');
+                setSaved(proof.manualApproval && action !== 'rejected' ? action : 'recorded');
               }}
             />
           </>
@@ -247,9 +247,13 @@ export function PaymentReview({
             ? ar
               ? 'تم تأكيد استلام الدفعة واعتماد الاشتراك. يمكنك مراجعة الفترة في القرارات الأخيرة.'
               : 'Transfer verified and subscription approved. See recent decisions for the coverage period.'
-            : ar
-              ? 'تم تسجيل الإجراء.'
-              : 'Review action recorded.'}
+            : saved === 'settled'
+              ? ar
+                ? 'تم تسجيل الدفعة. ينتظر تفعيل الاشتراك مراجعة مسؤول آخر.'
+                : 'Transfer recorded. Activation requires a second reviewer.'
+              : ar
+                ? 'تم تسجيل الإجراء.'
+                : 'Review action recorded.'}
         </p>
       )}
       {pending.length === 0 && (

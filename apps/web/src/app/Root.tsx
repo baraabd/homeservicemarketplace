@@ -1,4 +1,6 @@
 import { getChoice, observeChoice } from '../lib/tracking/consent';
+import { nativeRuntime } from '../runtime/environment';
+import { isDedicatedSession, isStaffSession } from '../lib/staff-access';
 import { RuntimeLinks } from '../runtime/RuntimeLinks';
 import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
 import {
@@ -11,6 +13,7 @@ import { lazy, Suspense, useState, useEffect, useSyncExternalStore } from 'react
 import { motion, AnimatePresence } from 'motion/react';
 import {
   generatePath,
+  Navigate,
   Outlet,
   useLocation,
   useMatches,
@@ -462,10 +465,44 @@ function isPublicLanding(path: string) {
 }
 
 // ─── Public Root ─────────────────────────────────────────────────────────────
+function WebAccountNotice() {
+  const { lang, toggleLang } = useLang();
+  const { logout, logoutState } = useAuth();
+  const ar = lang === 'ar';
+  return (
+    <main className="mx-auto max-w-lg p-6 text-slate-950">
+      <h1 className="my-4 text-xl font-bold">{ar ? 'حساب عمل' : 'Work account'}</h1>
+      <p>
+        {ar
+          ? 'استخدم متصفح الويب للدخول إلى مساحة العمل. للعودة إلى التطبيق، سجّل الدخول بحساب العميل أو المهني.'
+          : 'Open your workspace in a web browser. Use a customer or provider account in this app.'}
+      </p>
+      <button
+        className="my-5 rounded-xl bg-slate-900 p-3 text-white"
+        disabled={logoutState === 'pending'}
+        onClick={() => void logout()}
+      >
+        {ar ? 'تسجيل الخروج' : 'Sign out'}
+      </button>
+      <button className="p-3" onClick={toggleLang}>
+        {ar ? 'English' : 'العربية'}
+      </button>
+    </main>
+  );
+}
+
 export function Root() {
   const { user } = useAuth();
   const [entry] = useIdentityState(user?.id ?? 'guest', createRequestEntryChannel());
   const { pathname } = useLocation();
+  // Decide before mounting voice, push, marketplace requests or analytics.
+  if (nativeRuntime && isDedicatedSession(user?.roles))
+    return (
+      <LanguageProvider fallback="ar">
+        <WebAccountNotice />
+      </LanguageProvider>
+    );
+  if (isStaffSession(user?.roles)) return <Navigate replace to="/staff" />;
   return (
     <LanguageProvider fallback={isPublicLanding(pathname) ? 'ar' : 'en'}>
       <EcosystemProvider identityKey={user?.id ?? 'signed-out'}>

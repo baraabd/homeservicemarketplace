@@ -6,7 +6,7 @@ import { CUSTOMER_ROUTES } from '../../components/home/home-paths';
 import { generatePath, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
 import { FilePenLine, Trash2 } from 'lucide-react';
 import { useAuth } from '../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
+import { isDedicatedSession } from '../../../lib/staff-access';
 import { deriveDisplayName } from '../../../lib/use-auth-identity';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useRootContext, type RootContext } from '../../Root';
@@ -45,7 +45,7 @@ export default function ExploreLayout() {
   const [replacement, setReplacement] = useState<GuestDraft | null>(null);
   const confirm = useRef<HTMLDialogElement>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
-  const blocked = user?.customerRoleRevoked || isTechnicalOnlySession(user?.roles);
+  const blocked = user?.customerRoleRevoked || isDedicatedSession(user?.roles);
   const owned = Boolean(user && user.id === seed?.ownerId && !blocked && !pro);
   useEffect(() => {
     if (!isLoading && !user && !pro) trackGuestStep('explore');

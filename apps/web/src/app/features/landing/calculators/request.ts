@@ -1,5 +1,5 @@
 import { useAuth } from '../../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../../lib/technical-access';
+import { isDedicatedSession } from '../../../../lib/staff-access';
 import { useServiceCategories } from '../../../../lib/use-service-categories';
 import { useLang } from '../../../i18n/LanguageContext';
 import { useStartRequest } from '../request-entry';
@@ -12,7 +12,7 @@ export function useCalculatorRequest(serviceSlug: string) {
   const { lang } = useLang();
   const catalog = useServiceCategories();
   const begin = useStartRequest(Boolean(user));
-  const blocked = Boolean(user?.customerRoleRevoked || isTechnicalOnlySession(user?.roles));
+  const blocked = Boolean(user?.customerRoleRevoked || isDedicatedSession(user?.roles));
   const disabled = isLoading || blocked || catalog.isLoading;
   const service = catalog.isSuccess
     ? catalog.data.find((item) => item.isLeaf && item.slug === serviceSlug)

@@ -77,6 +77,7 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
   }
 
   it('previews without writes, serializes concurrent applies and replays without audit noise', async () => {
+    const rolesBefore = await db.role.findMany({ orderBy: { name: 'asc' } });
     const settingsBefore = await db.platformSetting.findMany({ orderBy: { key: 'asc' } });
     const preview = await run();
     expect(preview.mode).toBe('preview');
@@ -100,7 +101,7 @@ suite('launch catalog operator and marketplace consumers (PostgreSQL)', () => {
     expect(await db.user.count()).toBe(0);
     expect(await db.providerProfile.count()).toBe(0);
     expect(await db.providerCategoryApplication.count()).toBe(0);
-    expect(await db.role.count()).toBe(0);
+    expect(await db.role.findMany({ orderBy: { name: 'asc' } })).toEqual(rolesBefore);
     expect(await db.platformSetting.findMany({ orderBy: { key: 'asc' } })).toEqual(settingsBefore);
   });
 

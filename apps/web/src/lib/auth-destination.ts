@@ -1,5 +1,6 @@
 import { type IntendedApp, INTENDED_APP_PATHS, getIntendedApp } from './intended-app';
 import { sanitizeAuthReturnTo } from './auth-return-to';
+import { isStaffSession } from './staff-access';
 import { isTechnicalOnlySession } from './technical-access';
 
 /** Routing is shared by the eager guards and lazy auth pages. Keep their
@@ -24,6 +25,7 @@ function isIntendedApp(value: unknown): value is IntendedApp {
 // These are navigation hints, not authorization. The route and API guards
 // still enforce the roles required by the selected destination.
 export function resolvePostAuthDestination(input: ResolveDestinationInput): string {
+  if (isStaffSession(input.userRoles)) return '/staff';
   if (isTechnicalOnlySession(input.userRoles)) return '/technical/incidents';
   const returnTo = sanitizeAuthReturnTo(input.returnTo);
   if (returnTo) return returnTo;

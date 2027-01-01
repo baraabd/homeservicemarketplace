@@ -1,3 +1,5 @@
+import { staffClaimsMatch } from '../../../staff-management/require-staff';
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JsonWebTokenError } from '@nestjs/jwt';
 import { randomBytes } from 'node:crypto';
@@ -118,6 +120,12 @@ export class SessionService {
       if (row.clientKind !== params.device.clientKind) return { kind: 'invalid' };
       if (row.expiresAt.getTime() <= Date.now()) return { kind: 'invalid' };
       const standing = await this.sessions.findByIdWithUserStanding(row.id, trx);
+      // Removing the final specialist role must never produce an unrestricted token.
+      if (
+        Boolean(standing?.staff) !== hasStaffRole(params.roles) ||
+        (standing?.staff && !(await staffClaimsMatch(trx, row.userId, params.roles)))
+      )
+        return { kind: 'invalid' };
       if (
         !isActiveSession(standing, {
           sessionId: row.id,

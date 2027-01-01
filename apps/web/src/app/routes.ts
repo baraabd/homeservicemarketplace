@@ -1,5 +1,5 @@
 import { nativeRuntime } from '../runtime/environment';
-import { createBrowserRouter, redirect } from 'react-router';
+import { createBrowserRouter, redirect, type RouteObject } from 'react-router';
 import { Root } from './Root';
 import { CUSTOMER_ROUTES } from './components/home/home-paths';
 import { RequireAuth, RequireAdmin, RequireTechnical, GuestOnly } from '../lib/route-guards';
@@ -130,26 +130,37 @@ const ManualPaymentPage = lazyPage(() =>
 // container the Root layout enforces. Unauthenticated visitors get
 // /login themed Admin + returnTo=/admin; authenticated non-admins see
 // the AdminAccessRequired surface; admins see the dashboard.
-export const router = createBrowserRouter([
-  { path: 'technical/login', Component: TechnicalLoginPage },
-  {
-    Component: RequireTechnical,
-    children: [
-      { path: 'technical/realtime', Component: TechnicalPortalPage },
-      { path: 'technical/incidents', Component: TechnicalPortalPage },
-      { path: 'technical/incidents/:incidentId', Component: TechnicalPortalPage },
-      { path: 'technical', loader: () => redirect('/technical/incidents') },
-    ],
-  },
-  // ── Admin (full-width, no phone container, role-gated) ───────────────────
-  {
-    Component: RequireAdmin,
-    children: [
-      { path: 'admin/financial-operations', Component: AdminFinancialOperations },
-      { path: 'admin/*', Component: AdminPage },
-    ],
-  },
+// Native apps ship a marketplace launcher only. Never mount privileged pages
+// from return targets, typed URLs or an earlier browser navigation.
+const workRoutes: RouteObject[] = nativeRuntime
+  ? []
+  : [
+      {
+        path: 'staff/*',
+        Component: lazyPage(() => import('./features/staff/StaffPortal'), { standalone: true }),
+      },
+      { path: 'technical/login', Component: TechnicalLoginPage },
+      {
+        Component: RequireTechnical,
+        children: [
+          { path: 'technical/realtime', Component: TechnicalPortalPage },
+          { path: 'technical/incidents', Component: TechnicalPortalPage },
+          { path: 'technical/incidents/:incidentId', Component: TechnicalPortalPage },
+          { path: 'technical', loader: () => redirect('/technical/incidents') },
+        ],
+      },
+      // ── Admin (full-width, no phone container, role-gated) ───────────────────
+      {
+        Component: RequireAdmin,
+        children: [
+          { path: 'admin/financial-operations', Component: AdminFinancialOperations },
+          { path: 'admin/*', Component: AdminPage },
+        ],
+      },
+    ];
 
+export const router = createBrowserRouter([
+  ...workRoutes,
   {
     path: '/',
     Component: Root,

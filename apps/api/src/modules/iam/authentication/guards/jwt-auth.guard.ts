@@ -10,6 +10,8 @@ import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../../../../infrastructure/prisma/prisma.service';
 import { hasCurrentAdminMembership } from '../../authorization/current-admin';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { hasStaffRole, validStaffRoles } from '@homeservicemarketplace/contracts';
+import { STAFF_ACCESS_KEY } from '../decorators/staff-access.decorator';
 import { TECHNICAL_ACCESS_KEY } from '../decorators/technical-access.decorator';
 import type { AuthenticatedUser } from '../types/authenticated-user';
 
@@ -63,6 +65,17 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       throw new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' });
     }
     const roles = (user as { roles?: unknown }).roles;
+    if (Array.isArray(roles) && hasStaffRole(roles)) {
+      if (
+        !validStaffRoles(roles) ||
+        !context ||
+        !this.reflector.getAllAndOverride<boolean>(STAFF_ACCESS_KEY, [
+          context.getHandler(),
+          context.getClass(),
+        ])
+      )
+        throw new ForbiddenException({ code: 'FORBIDDEN' });
+    }
     // Dedicated technical staff stay within the response console. Combined
     // admin/technical accounts still pass the ordinary admin/permission guards.
     if (Array.isArray(roles) && roles.includes('technical') && !roles.includes('admin')) {

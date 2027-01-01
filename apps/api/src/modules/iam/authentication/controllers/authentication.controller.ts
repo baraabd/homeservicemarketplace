@@ -36,6 +36,7 @@ import {
 import { UserRepository } from '../../../../infrastructure/persistence/iam/user.repository';
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { Public } from '../decorators/public.decorator';
+import { StaffAccess } from '../decorators/staff-access.decorator';
 import { TechnicalAccess } from '../decorators/technical-access.decorator';
 import { LoginDto } from '../dto/login.dto';
 import { RegisterDto } from '../dto/register.dto';
@@ -288,6 +289,7 @@ export class AuthenticationController {
   // transport was a cookie. Mobile / Bearer flows pass through.
   @UseGuards(JwtAuthGuard, CsrfGuard)
   @TechnicalAccess()
+  @StaffAccess()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logout(
@@ -303,6 +305,7 @@ export class AuthenticationController {
 
   @UseGuards(JwtAuthGuard, CsrfGuard)
   @TechnicalAccess()
+  @StaffAccess()
   @Post('logout-all')
   @HttpCode(HttpStatus.NO_CONTENT)
   async logoutAll(
@@ -409,6 +412,7 @@ export class AuthenticationController {
 
   @UseGuards(JwtAuthGuard)
   @TechnicalAccess()
+  @StaffAccess()
   @Get('me')
   async me(@CurrentUser() user: AuthenticatedUser): Promise<MeResponse> {
     const row = await this.users.findById(user.id);

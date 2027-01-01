@@ -3,7 +3,7 @@ import { BriefcaseBusiness, House } from 'lucide-react';
 import type { ServiceCategorySummary as Service } from '@homeservicemarketplace/contracts';
 import { getIntendedApp, setIntendedApp } from '../../../lib/intended-app';
 import { useAuth } from '../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
+import { isDedicatedSession } from '../../../lib/staff-access';
 import { InteractiveHouse } from './InteractiveHouse';
 import { ProfessionalIntro } from './ProfessionalIntro';
 import { ServiceSearch } from './ServiceSearch';
@@ -62,7 +62,7 @@ export function LandingHero({
       : ['Home repairs,', 'your way', '.'];
   const [picked, setPicked] = useState('');
   const selected = services.find((item) => item.id === picked);
-  const restricted = isTechnicalOnlySession(user?.roles);
+  const restricted = isDedicatedSession(user?.roles);
   const disabled = loading || (professional ? restricted : blocked);
   const switchTo = (pro: boolean) => {
     if (getIntendedApp() !== 'admin') setIntendedApp(pro ? 'provider' : 'seeker');

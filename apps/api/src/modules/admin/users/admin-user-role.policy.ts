@@ -1,3 +1,4 @@
+import { hasStaffRole } from '@homeservicemarketplace/contracts';
 import { disputeRoleChanges, isDisputeRole } from './dispute-roles';
 import type { AdminRoleChange, AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { hasVerifiedAuthenticationContact } from '../../../shared/identity/verified-contact';
@@ -24,6 +25,7 @@ export function allowedRoleChanges(
   user: Target,
 ): AdminRoleChange[] {
   const { roles } = user;
+  if (hasStaffRole(roles)) return [];
   if (reviewerId === user.id || !canEditRoles(permissions) || user.status === 'DELETED') return [];
   const admin = roles.includes('admin');
   const technical = roles.includes('technical');

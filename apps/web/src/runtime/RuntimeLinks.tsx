@@ -1,13 +1,13 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../lib/auth-provider';
-import { isTechnicalOnlySession } from '../lib/technical-access';
+import { isDedicatedSession } from '../lib/staff-access';
 import { nativeRuntime } from './environment';
 
 export function RuntimeLinks() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const account = isTechnicalOnlySession(user?.roles) ? undefined : user?.id;
+  const account = isDedicatedSession(user?.roles) ? undefined : user?.id;
   useEffect(() => {
     if (!nativeRuntime || import.meta.env.VITE_APP_SURFACE !== 'unified' || !account) return;
     const request = new AbortController();

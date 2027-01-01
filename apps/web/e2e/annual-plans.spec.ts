@@ -570,7 +570,7 @@ test('Arabic provider switches country payment methods and confirms the destinat
   await expectNoHorizontalPageOverflow(page);
 });
 
-test('Arabic Finance verifies ShamCash against the company statement and approves once', async ({
+test('Arabic Finance verifies ShamCash against the company statement before independent approval', async ({
   page,
 }) => {
   await seedLanguage(page, 'ar');
@@ -592,6 +592,7 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   });
   const queue = '**/v1/admin/annual-plans/payments';
   const decisions: unknown[] = [];
+  const settlements: unknown[] = [];
   await page.route(queue + '/count', (route) =>
     route.fulfill({ json: { count: decisions.length ? 0 : 1 } }),
   );
@@ -602,6 +603,11 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   await page.route(path + 'receipt', (route) =>
     route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }),
   );
+  await page.route(path + 'settlement', async (route) => {
+    settlements.push(route.request().postDataJSON());
+    proof.settlementRecorded = true;
+    await route.fulfill({ status: 201, json: { settlementRecorded: true } });
+  });
   await page.route(path + 'decision', async (route) => {
     decisions.push(route.request().postDataJSON());
     await route.fulfill({ json: { status: 'approved' } });
@@ -613,7 +619,7 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
   await page.getByLabel('مرجع الدفعة الواردة').fill(proof.transactionRef);
   await page.getByLabel('المبلغ المستلم بالدولار').fill('80');
-  const button = page.getByRole('button', { name: 'تأكيد استلام الدفعة واعتماد الاشتراك' });
+  const button = page.getByRole('button', { name: 'تسجيل الدفعة المستلمة' });
   await expect(button).toBeDisabled();
   const paidAt = '2026-11-30T12:23:54';
   await page.getByLabel(/تاريخ ووقت الدفع بتوقيت جهازك/).fill(paidAt);
@@ -621,17 +627,31 @@ test('Arabic Finance verifies ShamCash against the company statement and approve
   await page.getByLabel(/راجعت الإيصال وطابقت/).check();
   await expectNoHorizontalPageOverflow(page);
   await button.click();
-  await expect(page.getByText(/تم تأكيد استلام الدفعة واعتماد الاشتراك/)).toBeVisible();
-  await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('0');
-  await expect(page.getByRole('button', { name: 'عرض الإيصال ومراجعته' })).toHaveCount(0);
-  expect(decisions).toEqual([
+  await expect(page.getByText(/تم تسجيل الدفعة. ينتظر تفعيل الاشتراك/)).toBeVisible();
+  await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('1');
+  await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
+  await expect(page.getByText(/يجب أن يعتمدها مسؤول آخر/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'اعتماد الدفعة وتفعيل الفترة' })).toHaveCount(0);
+  expect(decisions).toEqual([]);
+  expect(settlements).toEqual([
     {
-      decision: 'approve',
       transactionRef: proof.transactionRef,
       amountUsd: proof.amountUsd,
       paidAt: await page.evaluate((value) => new Date(value).toISOString(), paidAt),
       companyAccountVerified: true,
-      adminNote: '',
     },
   ]);
+  const reviewer = { ...signedInAdmin(), id: 'admin-2', email: 'reviewer@example.test' };
+  await page.route('**/v1/auth/session', (route) => route.fulfill({ json: reviewer }));
+  proof.canApprove = true;
+  await page.reload();
+  await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
+  const confirm = page.getByRole('button', { name: 'اعتماد الدفعة وتفعيل الفترة' });
+  await expect(confirm).toBeDisabled();
+  await page.getByLabel(/راجعت الإيصال وتحقّقت/).check();
+  await confirm.click();
+  await expect(page.getByText(/تم تأكيد استلام الدفعة واعتماد الاشتراك/)).toBeVisible();
+  await expect(page.getByText('المهنيون بانتظار التفعيل')).toContainText('0');
+  await expect(page.getByRole('button', { name: 'عرض الإيصال ومراجعته' })).toHaveCount(0);
+  expect(decisions).toEqual([{ decision: 'approve', adminNote: '' }]);
 });

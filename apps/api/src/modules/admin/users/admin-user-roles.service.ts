@@ -1,6 +1,10 @@
 import { AppConfigService } from '../../../config/app-config.service';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
-import { assertPrimaryAdmin, hasPrimaryAdminAccess } from '../../iam/authorization/primary-admin';
+import {
+  assertPrimaryAdmin,
+  hasPrimaryAdminAccess,
+  isPrimaryAdminId,
+} from '../../iam/authorization/primary-admin';
 import { enqueueMarketplaceEvent } from '../../notifications/marketplace/events';
 import { ensureDisputeRole, isDisputeRole } from './dispute-roles';
 import { Injectable } from '@nestjs/common';
@@ -43,6 +47,7 @@ export class AdminUserRolesService {
   async describe(reviewerId: string, user: AdminUserSummary): Promise<AdminUserSummary> {
     if (
       user.id === reviewerId ||
+      isPrimaryAdminId(user.id, this.config) ||
       !(await hasPrimaryAdminAccess(reviewerId, this.prisma.client, this.config))
     ) {
       return { ...user, roleChanges: [] };
@@ -78,6 +83,9 @@ export class AdminUserRolesService {
       // deterministic order for concurrent edits and token issuance.
       if (role === 'admin') await lockAdminFloor(tx);
       for (const id of [reviewerId, targetUserId].sort()) await lockAuthAccount(tx, id);
+      if (isPrimaryAdminId(targetUserId, this.config)) {
+        throw new AppError('FORBIDDEN', 'The primary administrator is protected.', 403);
+      }
       await assertPrimaryAdmin(reviewerId, tx, this.config);
       const permissions = new Set(
         await this.roles.listPermissionKeysForUser(reviewerId, tx, 'admin'),

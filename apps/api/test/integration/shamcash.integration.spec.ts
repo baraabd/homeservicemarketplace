@@ -221,6 +221,78 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     expect((await resolveAnnualPlan(h.prisma, profile)).code).toBe('basic');
   }, 30000);
 
+  it('requires separate staff grants, inspection and a live session even after reassignment', async () => {
+    const db = h.prisma;
+    async function worker(name: 'accountant' | 'finance_manager') {
+      const id = 'staff-finance-' + name;
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 600000);
+      await db.user.create({
+        data: {
+          id,
+          firstName: 'Synthetic',
+          lastName: 'Staff',
+          status: 'ACTIVE',
+          email: id + '@example.invalid',
+          emailVerifiedAt: now,
+          staffAccount: { create: { acceptedAt: now, invitationExpiresAt: expiresAt } },
+        },
+      });
+      await db.userRole.create({
+        data: { user: { connect: { id } }, role: { connect: { name } } },
+      });
+      const session = await db.session.create({
+        data: {
+          userId: id,
+          familyId: id,
+          currentJti: id,
+          tokenHash: id,
+          ipAddress: '127.0.0.1',
+          userAgent: 'test',
+          clientKind: 'WEB',
+          expiresAt,
+        },
+      });
+      return { id, sessionId: session.id, jti: id, roles: [name] };
+    }
+    const a = await worker('accountant');
+    const b = await worker('finance_manager');
+    const { id, buffer, transfer } = await submit('pro', 17);
+    const reason = 'Confirmed from company statement';
+    const statement = {
+      ...transfer,
+      paidAt: new Date(Date.now() - 60000).toISOString(),
+      companyAccountVerified: true,
+    };
+    const decide = (worker: typeof a) =>
+      service.decide(worker.id, id, { decision: 'approve' }, { worker, reason });
+    await expect(service.staffSettlement(b, id, statement, reason)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(receipts.inspectStaff(b, id)).rejects.toMatchObject({ status: 404 });
+    await service.staffSettlement(a, id, statement, reason);
+    await expect(decide(a)).rejects.toMatchObject({ status: 403 });
+    await expect(decide(b)).rejects.toMatchObject({ status: 409 });
+    await expect(receipts.inspectStaff(a, id)).rejects.toMatchObject({ status: 403 });
+    const manager = await db.role.findUniqueOrThrow({ where: { name: 'finance_manager' } });
+    await db.userRole.updateMany({ where: { userId: a.id }, data: { roleId: manager.id } });
+    await expect(receipts.inspectStaff({ ...a, roles: b.roles }, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect((await receipts.inspectStaff(b, id)).bytes).toEqual(buffer);
+    const result = await Promise.allSettled([decide(b), decide(b)]);
+    expect(result.filter((entry) => entry.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      await db.moneyManualReviewDecision.count({
+        where: { paymentIntentId: id, reviewerUserId: b.id },
+      }),
+    ).toBe(1);
+    await db.session.update({ where: { id: b.sessionId }, data: { revokedAt: new Date() } });
+    await expect(receipts.inspectStaff(b, id)).rejects.toMatchObject({ status: 401 });
+    const current = (await service.history(owner)).current!;
+    await service.returnToBasic(owner, { subscriptionId: current.subscriptionId });
+  }, 30000);
+
   it('upgrades immediately and preserves the prepaid term through a queued paid downgrade', async () => {
     await approve(await submit('pro', 2));
     await approve(await submit('pro_plus', 3));

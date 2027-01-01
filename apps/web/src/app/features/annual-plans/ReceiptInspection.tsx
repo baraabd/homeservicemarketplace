@@ -12,7 +12,11 @@ import {
 } from './annual-plans.api';
 import { describeError } from './display';
 
-type ReviewProps = { proof: Proof; userId: string; onSaved: (activated: boolean) => void };
+type ReviewProps = {
+  proof: Proof;
+  userId: string;
+  onSaved: (action: 'approved' | 'settled' | 'rejected') => void;
+};
 
 export function ReceiptInspection(props: ReviewProps) {
   const { proof } = props;
@@ -83,7 +87,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
 
   const paidAt = Date.parse(paymentTime);
   const invalidTime = !Number.isFinite(paidAt) || paidAt > Date.parse(proof.createdAt);
-  const activation = proof.settlementRecorded || manual;
+  const activation = proof.settlementRecorded;
 
   function submit() {
     const adminNote = note.trim();
@@ -99,8 +103,6 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     if (!manual) return reviewProof(proof.id, transfer);
     return reviewProof(proof.id, {
       ...transfer,
-      decision: 'approve',
-      adminNote,
       paidAt: new Date(paidAt).toISOString(),
       companyAccountVerified: true,
     });
@@ -117,17 +119,13 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
           ? client.invalidateQueries({ queryKey: annualKeys.pending(userId) })
           : undefined,
       ]);
-      onSaved(!reject && activation);
+      onSaved(reject ? 'rejected' : activation ? 'approved' : 'settled');
     },
   });
 
   function submitLabel() {
     if (review.isPending) return ar ? 'جارٍ الحفظ…' : 'Saving…';
     if (reject) return ar ? 'رفض الإيصال وإرسال الرسالة' : 'Confirm rejection';
-    if (manual)
-      return ar
-        ? 'تأكيد استلام الدفعة واعتماد الاشتراك'
-        : 'Verify transfer and approve subscription';
     if (proof.settlementRecorded)
       return ar ? 'اعتماد الدفعة وتفعيل الفترة' : 'Approve payment and grant period';
     return ar ? 'تسجيل الدفعة المستلمة' : 'Record received transfer';
@@ -210,7 +208,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
             </p>
           </>
         )}
-        {enterTransfer && !manual && (
+        {enterTransfer && (
           <p className="ap-hint">
             {ar
               ? 'طابق بيانات الإيصال مع سجل المدفوعات الفعلي. سيعتمد الدفعة مسؤول آخر.'
@@ -354,13 +352,6 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-        )}
-        {manual && !reject && (
-          <p className="ap-hint">
-            {ar
-              ? 'يمنح الاعتماد سنة كاملة. تبدأ الترقية فورًا، ويبدأ التجديد عند انتهاء الفترة الحالية.'
-              : 'Approval grants a full year. Upgrades start immediately and renewals start at current expiry.'}
-          </p>
         )}
         {(reject || canApprove) && (
           <button

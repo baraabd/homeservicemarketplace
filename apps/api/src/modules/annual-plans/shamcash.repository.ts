@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
+import { authorizeAction } from '../staff-work/work-policy';
 import { isAnnualReceiptReadable, isManualAnnualReceipt } from './annual-image';
 import { annualSandboxEnabled } from './annual-payment-mode';
 import { lockDestination } from './annual-methods';
@@ -375,15 +377,26 @@ export async function proofList(
         row.status === 'pending_review' &&
         settlement &&
         settlement.recordedByUserId !== reviewerUserId &&
+        (row.methodId !== 'shamcash' ||
+          !manualReview ||
+          settlement.evidenceSource === STATEMENT_SOURCE) &&
         intent.providerProfile.userId !== reviewerUserId,
       ),
     };
   });
 }
 
-export async function pendingProof(tx: PrismaTx, userId: string, id: string) {
+export async function pendingProof(
+  tx: PrismaTx,
+  userId: string,
+  id: string,
+  staff?: { worker: AuthenticatedUser; action: 'settle' | 'approve'; reason: string },
+) {
   await tx.$queryRaw`SELECT "id" FROM "ShamCashPaymentSubmission" WHERE "id"=${id} FOR UPDATE`;
-  if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
+  if (staff) {
+    if (staff.worker.id !== userId) throw forbidden();
+    await authorizeAction(tx, staff.worker, staff.action, id, staff.reason);
+  } else if (!(await hasCurrentAdminMembership(tx, userId))) throw forbidden();
   const proof = await tx.shamCashPaymentSubmission.findUnique({
     where: { id, paymentIntent: { binding: annualBindingScope() } },
     include: {
@@ -427,4 +440,19 @@ export async function pendingProof(tx: PrismaTx, userId: string, id: string) {
     binding: intent.binding,
     manual: proof.methodId === 'shamcash' && isManualAnnualReceipt(asset),
   };
+}
+
+/** Only the actor who viewed this exact receipt can rely on the inspection. */
+export async function receiptInspection(
+  tx: PrismaTx,
+  reviewerUserId: string,
+  { receipt, proof }: Awaited<ReturnType<typeof pendingProof>>,
+) {
+  const inspection = await tx.moneyManualReceiptInspection.findFirst({
+    where: { receiptId: receipt.id, reviewerUserId, sha256: proof.receiptDigest },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true },
+  });
+  if (!inspection) throw conflict('INSPECTION_REQUIRED');
+  return inspection;
 }

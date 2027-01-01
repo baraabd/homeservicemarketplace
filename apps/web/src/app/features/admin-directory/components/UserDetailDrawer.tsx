@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { BriefcaseBusiness, History, ShieldCheck, X } from 'lucide-react';
 import type { AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
+import { isDedicatedSession } from '../../../../lib/staff-access';
 import { roleManagementMode } from '../../../../lib/admin/primary-admin';
 import { useLang } from '../../../i18n/LanguageContext';
 import { extractAuthError } from '../../../../lib/auth-errors';
@@ -118,7 +119,7 @@ export function UserDetailDrawer({
   const canSuspend =
     user?.isActive && (user.status === 'ACTIVE' || user.status === 'PENDING_VERIFICATION');
   const isAdmin = Boolean(meUser?.id && meUser.roles.includes('admin'));
-  const dedicated = user?.roles.includes('technical') && !user.roles.includes('admin');
+  const dedicated = isDedicatedSession(user?.roles);
   const canShowStatus =
     isAdmin && user && !dedicated && !user.isPrimaryAdmin && user.status !== 'DELETED';
   const staff = user?.roles.some((role) => role === 'admin' || role === 'technical');

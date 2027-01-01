@@ -38,6 +38,7 @@ import { UpdateUserRoleDto } from './dto/update-user-role.dto';
 import { AdminUserRolesService } from './admin-user-roles.service';
 import { ROLE_EDITOR_PERMISSIONS } from './admin-user-role.policy';
 import { AdminUsersService } from './admin-users.service';
+import { ProtectedAdminTargetGuard } from './protected-admin-target.guard';
 
 // /v1/admin/users — Admin user control (Sprint 6.1).
 //
@@ -79,7 +80,13 @@ export class AdminUsersController {
     return this.memberships.describe(admin.id, await this.users.detail(userId));
   }
 
-  @UseGuards(CsrfGuard, CurrentAdminGuard, PermissionsGuard, PrimaryAdminGuard)
+  @UseGuards(
+    CsrfGuard,
+    CurrentAdminGuard,
+    ProtectedAdminTargetGuard,
+    PermissionsGuard,
+    PrimaryAdminGuard,
+  )
   @Permissions(...ROLE_EDITOR_PERMISSIONS)
   @Patch(':userId/roles')
   @HttpCode(HttpStatus.OK)
@@ -98,7 +105,7 @@ export class AdminUsersController {
   // R17-D (D-4): changing who can sign in is a write, so it needs the
   // existing user-write grant, resolved fresh, not just the admin role that
   // reading the same user already exceeds.
-  @UseGuards(CsrfGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, ProtectedAdminTargetGuard, PermissionsGuard)
   @Permissions('user:write:any')
   @Patch(':userId/status')
   @HttpCode(HttpStatus.OK)
@@ -110,7 +117,7 @@ export class AdminUsersController {
     return this.users.setStatus(admin.id, userId, body);
   }
 
-  @UseGuards(CsrfGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, ProtectedAdminTargetGuard, PermissionsGuard)
   @Permissions('user:write:any')
   @Post(':userId/suspend')
   @HttpCode(HttpStatus.OK)
@@ -121,7 +128,7 @@ export class AdminUsersController {
     return this.users.suspend(admin.id, userId);
   }
 
-  @UseGuards(CsrfGuard, PermissionsGuard)
+  @UseGuards(CsrfGuard, ProtectedAdminTargetGuard, PermissionsGuard)
   @Permissions('user:write:any')
   @Post(':userId/restore')
   @HttpCode(HttpStatus.OK)

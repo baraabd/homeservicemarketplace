@@ -5,6 +5,8 @@
 import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import { STAFF_ROLES, hasStaffRole } from '@homeservicemarketplace/contracts';
+import { STAFF_ACCESS_KEY } from '../decorators/staff-access.decorator';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { TECHNICAL_ACCESS_KEY } from '../decorators/technical-access.decorator';
@@ -56,6 +58,27 @@ describe('JwtAuthGuard', () => {
     const user = { id: 'u', sessionId: 's', jti: 'j', roles: ['customer'] };
     expect(guard.handleRequest(null, user)).toBe(user);
   });
+
+  it.each(STAFF_ROLES.filter((role) => hasStaffRole([role])))(
+    'confines %s to explicitly marked routes',
+    (role) => {
+      const reflector = new Reflector();
+      const guard = new JwtAuthGuard(reflector, {} as never);
+      const user = { id: 'staff', roles: [role] };
+      expect(() => guard.handleRequest(null, user, undefined, baseCtx())).toThrow(
+        ForbiddenException,
+      );
+      jest
+        .spyOn(reflector, 'getAllAndOverride')
+        .mockImplementation(((key: unknown) => key === STAFF_ACCESS_KEY) as never);
+      expect(guard.handleRequest(null, user, undefined, baseCtx())).toBe(user);
+      for (const incompatible of ['admin', 'technical', 'customer', 'provider']) {
+        expect(() =>
+          guard.handleRequest(null, { ...user, roles: [role, incompatible] }, undefined, baseCtx()),
+        ).toThrow(ForbiddenException);
+      }
+    },
+  );
 
   it('confines technical tokens without admin authority to scoped routes', () => {
     const guard = new JwtAuthGuard(new Reflector(), {} as never);

@@ -121,12 +121,14 @@ function makeService(m: Mocks): AdminUsersService {
 }
 
 describe('AdminUsersService', () => {
-  it.each(['protected-admin', 'dedicated-tech'])(
+  it.each(['protected-admin', 'dedicated-tech', 'dedicated-staff'])(
     'protects %s on canonical and legacy status routes',
     async (id) => {
       const m = makeMocks();
       if (id === 'dedicated-tech')
         (m.users.listRoles as jest.Mock).mockResolvedValue([{ role: { name: 'technical' } }]);
+      if (id === 'dedicated-staff')
+        (m.users.listRoles as jest.Mock).mockResolvedValue([{ role: { name: 'support_agent' } }]);
       const service = makeService(m);
       for (const change of [
         () => service.setStatus('secondary', id, { status: 'LOCKED' }),

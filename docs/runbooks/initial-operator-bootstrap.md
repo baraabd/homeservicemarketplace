@@ -12,8 +12,8 @@ including inactive accounts, blocks the operation; resolve that situation
 through the normal reviewed role management process rather than removing users.
 
 The tool changes only missing admin/technical memberships, in a single database
-transaction. It preserves current marketplace roles and the existing password,
-verification, account status and provider profile. Each new membership receives
+transaction. It preserves existing marketplace roles, verification, account status and
+provider profiles. Each new membership receives
 a ROLE_ASSIGNED audit entry in the same transaction, attributed to the system
 operator CLI, not an invented approving user. Existing sessions are revoked once
 when roles change, and an unchanged retry performs no mutation. Email and
@@ -49,9 +49,8 @@ credentials are not printed in the summary or audit metadata. No OTP is sent.
    do not bypass the guard by manually editing UserRole. No partial grant
    survives a transaction failure.
 
-4. Sign in again through the normal administrator authentication method and
-   OTP flow. Do not use the dedicated technical-only password route for a mixed
-   administrator account.
+4. Sign in again through the administrator OTP flow. A mixed administrator
+   and technical account uses this same sign-in flow.
 5. Check the user directory for both roles and review ROLE_ASSIGNED audit entries
    for actorSystem `operator-cli:initial-operator`. Verify
    `/admin/technical-errors` and the normal administrator entry `/admin`.
@@ -62,39 +61,77 @@ or automatic deployment. Deployment alone never grants privileges.
 
 ## Designate the primary administrator
 
-The initial grant establishes memberships only. The API separately accepts
-one existing administrator's immutable `User.id` as `PRIMARY_ADMIN_USER_ID`.
-The value is never assigned by signup, order of creation, email, the number
-of administrators, a technical membership or a browser request.
+Use this procedure for an **existing administrator**. If the account already
+holds `admin`, skip the initial grant. A technical membership is optional.
+Complete any operator-approved initial grants before applying the protection.
 
-1. Verify the intended operator independently. Sign in normally with OTP and
-   check the account and `id` returned by `GET /v1/auth/me` in the browser's
-   Network panel. For a sole initial operator the read-only preview above
-   also returns the ID. Do not copy cookies, tokens or passwords.
-2. Before rolling out this version, set `PRIMARY_ADMIN_USER_ID` in the Coolify
-   **API** environment to that exact ID. Use the same ID across replicas.
-   Restart the API, sign in again and check for `isPrimaryAdmin: true` on
-   the authenticated session. A blank or missing value disables all
-   administrative membership changes, access reviews and technical team
-   management. A list or an email fails configuration validation.
-3. In **Users**, open another eligible, verified account. Check the available
-   actions and confirmation, including the target identity. Admin access
-   requires the applicant's request followed by the primary administrator's
-   decision. Technical-only responders stay in **Settings → Technical team**.
-   A secondary administrator must see read-only roles, and direct writes
-   must return 403. Confirm that the affected user must sign in again and
-   that the audit log records the actor, target and action.
-4. To transfer or recover control, first verify the replacement's existing
-   live admin membership, required permissions and ability to sign in on the
-   current channel. Revoke active sessions of the old and new operators.
-   Drain the old API replicas before serving traffic with the new ID. Verify
-   both accounts as above. If the designated account is inaccessible, use
-   the same out-of-band procedure. Do not turn another account into an
-   administrator by editing the role table.
+1. Sign in with OTP. Inspect the response to `GET /v1/auth/me` in the
+   browser's Network panel. Confirm the verified contact and live `admin`
+   membership. Copy only the internal `id`. The user-facing `publicCode`,
+   email, phone number and order of account creation cannot identify the
+   primary administrator to the API. Keep tokens and cookies private.
+2. Set `PRIMARY_ADMIN_USER_ID` in the Coolify backend application's runtime
+   environment. The Compose file passes the **same value** to the one-shot
+   migrator and every API replica. Redeploy the backend stack. Outside
+   Coolify, use the built migrator's `node dist/deploy.js` entrypoint.
+   Running raw Prisma migrations alone creates the functions but leaves
+   the identity unconfigured until the migrator has checked it.
+3. Check for `primary-admin-protection` in the migration log. The first
+   installation returns `installed` and creates one `PRIMARY_ADMIN_PROTECTED`
+   audit event. It preserves current sessions and roles. A later deployment
+   returns `protected` without changing the account. The application database
+   user cannot invoke the installer.
+4. Sign in again and check for `isPrimaryAdmin: true` in `/v1/auth/me`.
+   Inspect the protected badge on the owner's own record. Open a different
+   eligible account to check role controls. A second administrator's roles
+   view is read-only. Protected target attempts on the role and status
+   endpoints return 403 and record `PRIMARY_ADMIN_CHANGE_DENIED` after
+   authentication and CSRF validation. The event excludes request bodies.
+   Check denial tests on disposable accounts, never on a production owner.
 
-The primary designation preserves permission checks, OTP, self-edit
-restrictions, the last usable role and the last active administrator. It
-does not bypass provider verification, dispute separation or payment
-approvals. Once configured, only the primary can change the global sign-in
-channel, and only to a channel they have verified. The user directory
-cannot suspend, lock or restore the designated account.
+An empty installation can start with a blank value. The migrator reports
+`unconfigured` and primary-only operations remain unavailable. After the
+first pin, a missing or different ID blocks deployment. Production and
+staging APIs verify the database protection during startup. Restore the
+correct configuration if a deployment reports a mismatch.
+
+## Protection boundary
+
+PostgreSQL triggers protect the user from deletion, suspension, administrative
+lockout and existing role removal. They also reject indirect role renames,
+archival, cascades and new memberships. The single exception permits normal
+provider self-enrolment when eligible. Provider approval remains independent.
+Temporary security locks, OTP, permission checks, dispute segregation and
+payment approvals continue to apply. A technical-only account retains its
+dedicated incident workspace. Dedicated staff accounts use staff management.
+
+This protects application writes, including bulk writes with the runtime
+database identity. Database owners and cluster administrators can change
+database definitions. Restrict migrator access to reviewed deployment and
+recovery jobs. Raw database refusals roll back the transaction. Only requests
+handled by the administrative target guard create application denial events.
+
+## Transfer, recovery and rollback
+
+1. Obtain owner approval and independently verify the replacement's existing
+   live `admin` membership, required permissions and successful OTP login.
+   Confirm that the current database ID matches the recorded configuration.
+   Preserve a current backup. Stop or drain all API replicas and workers
+   before changing the designation.
+2. In a reviewed migration session, call
+   `public.install_primary_admin_guard(new_internal_id, previous_internal_id)`
+   using two bound text parameters, in that order. This one privileged
+   operation requires the exact previous ID. It refuses to create memberships.
+   A successful transfer atomically replaces the protections, revokes sessions
+   for both accounts and writes `PRIMARY_ADMIN_PROTECTED` with both IDs.
+   Check the returned state `transferred`. A failed transaction preserves
+   the prior protections. Use the same procedure when the old operator
+   can no longer sign in.
+3. Update the shared environment value and redeploy. Verify fresh OTP login
+   on both accounts and the audit trail before reopening traffic. The old
+   operator keeps any ordinary roles until a separate reviewed decision.
+4. For an application rollback, retain the database guard and its matching
+   configuration. Verify that the candidate release supports the current
+   database schema and OTP-only sign-in. If a transfer itself must be undone,
+   repeat the reviewed transfer in reverse, including session invalidation.
+   Never remove triggers or edit memberships as a rollback shortcut.

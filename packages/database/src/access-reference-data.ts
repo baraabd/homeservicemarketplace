@@ -78,8 +78,8 @@ export const PERMISSIONS: PermissionSpec[] = [
   },
 ];
 
-// R24 definitions are deliberately separate from PERMISSIONS: the latter is
-// the source of the pre-existing admin role mapping. Registering a money
+// R24 definitions are deliberately separate from PERMISSIONS: registration
+// and role grants are independent allowlists. Registering a money
 // capability must never grant it to any real role, even after repeated seeds.
 export const UNGRANTED_MONEY_PERMISSIONS: PermissionSpec[] = [
   {
@@ -123,5 +123,25 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
   customer: ['user:read:self', 'user:write:self'],
   provider: ['user:read:self', 'user:write:self'],
   // Operator replay is registered, never automatically granted (G1/R22).
-  admin: PERMISSIONS.filter((p) => p.key !== 'outbox:replay').map((p) => p.key),
+  admin: [
+    'audit:read',
+    'portfolio:read',
+    'portfolio:review',
+    'reviews:read',
+    'reviews:moderate',
+    'support:read',
+    'support:respond',
+    'user:read:self',
+    'user:write:self',
+    'user:read:any',
+    'user:write:any',
+    'role:read',
+    'role:write',
+    'permission:read',
+    'permission:write',
+    'admin:access:grant',
+    'verification:policy:manage',
+    'verification:evidence:view',
+    'verification:decide',
+  ],
 };

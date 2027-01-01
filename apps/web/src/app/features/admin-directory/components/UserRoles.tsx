@@ -267,6 +267,10 @@ export function UserRoles({
                   : 'Roles are read-only. Only the primary administrator can change them and review access requests.'}
           </p>
         </div>
+      ) : mode === 'staff' ? (
+        <Link className={directoryButton} to="/admin/team">
+          {isAr ? 'إدارة الموظف من الفريق والصلاحيات' : 'Manage employee in Team & permissions'}
+        </Link>
       ) : mode === 'technical' ? (
         <>
           <p>

@@ -1,3 +1,5 @@
+import { StaffWorkModule } from './modules/staff-work/staff-work.module';
+import { StaffManagementModule } from './modules/staff-management/staff-management.module';
 import { EditorialModule } from './modules/editorial/editorial.module';
 import { ProgramsModule } from './modules/programs/programs.module';
 import { TrackingAdminModule } from './modules/tracking/admin/tracking-admin.module';
@@ -185,7 +187,9 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     // R13 — durable, authenticated help/support tickets.
     SupportModule,
     TechnicalMonitorModule,
+    StaffManagementModule,
     EditorialModule,
+    StaffWorkModule,
     ProgramsModule,
     TrackingModule,
     TrackingAdminModule,

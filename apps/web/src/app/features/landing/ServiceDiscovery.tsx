@@ -15,7 +15,7 @@ import { useStartRequest } from './request-entry';
 import './discovery.css';
 import { getIntendedApp } from '../../../lib/intended-app';
 import { useAuth } from '../../../lib/auth-provider';
-import { isTechnicalOnlySession } from '../../../lib/technical-access';
+import { isDedicatedSession } from '../../../lib/staff-access';
 import { LandingHero } from './LandingHero';
 import { LandingActivity } from './LandingActivity';
 import { serviceLabel } from './service-examples';
@@ -75,7 +75,7 @@ export function ServiceDiscovery({ signedIn, blocked, loading }: Props) {
     description: copy.description,
     path: '/' + pagePath(view.page),
   });
-  const disabled = loading || (professional ? isTechnicalOnlySession(user?.roles) : blocked);
+  const disabled = loading || (professional ? isDedicatedSession(user?.roles) : blocked);
   // Returning professionals see their own work before any illustrative jobs.
   const trade =
     services.find((s) => s.id === tradeId) ??

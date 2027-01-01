@@ -44,6 +44,7 @@ function makeUser(overrides: Partial<User> = {}): User {
 }
 
 interface FakeTx {
+  staffAccount: { findUnique: jest.Mock };
   outboxEvent: { createMany: jest.Mock };
   $queryRaw: jest.Mock;
   user: { update: jest.Mock; updateMany: jest.Mock };
@@ -110,6 +111,7 @@ function makeHarness() {
   } as unknown as jest.Mocked<LoginAttemptService>;
 
   const fakeTx: FakeTx = {
+    staffAccount: { findUnique: jest.fn().mockResolvedValue(null) },
     outboxEvent: { createMany: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([{ ok: 1 }]),
     user: {

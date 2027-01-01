@@ -73,6 +73,15 @@ describe('SessionValidationService.assertSessionActive', () => {
     await expect(service.assertSessionActive(claims)).resolves.toBe('WEB');
   });
 
+  it('requires an independent staff marker and fresh grant validation for staff claims', async () => {
+    const staff = build(makeSession({ staff: true })).service;
+    const ordinary = build(makeSession()).service;
+    const signed = { ...claims, staffRoles: ['support_agent'] };
+    await expect(staff.assertSessionActive(claims)).rejects.toMatchObject(OPAQUE_401);
+    await expect(staff.assertSessionActive(signed)).rejects.toMatchObject(OPAQUE_401);
+    await expect(ordinary.assertSessionActive(signed)).rejects.toMatchObject(OPAQUE_401);
+  });
+
   it('reads the session by id in a single indexed lookup (no N+1)', async () => {
     const { service, findByIdWithUserStanding } = build(makeSession());
     await service.assertSessionActive(claims);

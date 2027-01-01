@@ -46,6 +46,7 @@ import { ShamCashReceiptService } from './shamcash-receipt.service';
     ShamCashAdminController,
     ShamCashProviderController,
   ],
+  exports: [ShamCashService, ShamCashReceiptService],
   providers: [
     StoreService,
     AnnualCatalogService,

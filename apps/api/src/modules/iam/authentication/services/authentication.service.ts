@@ -34,7 +34,12 @@ import { UserRepository } from '../../../../infrastructure/persistence/iam/user.
 import { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../../shared/errors/app-error';
 import { SecurityEventsBus } from '../../../../shared/security-events/security-events.bus';
-import { LEGAL_LOCALES } from '@homeservicemarketplace/contracts';
+import {
+  acceptStaffInvitation,
+  staffLoginEligible,
+} from '../../../staff-management/staff-invitation';
+import { requireStaff } from '../../../staff-management/require-staff';
+import { hasStaffRole, LEGAL_LOCALES } from '@homeservicemarketplace/contracts';
 
 import { AuditService } from '../../audit/audit.service';
 import { isDedicatedTechnicalAccount } from '../../authorization/technical-role';
@@ -233,6 +238,12 @@ export class AuthenticationService {
       return 'REGISTRATION_OTP' as const;
     }
     if (!isInGoodStanding(user)) return null;
+    const staffEligible = await staffLoginEligible(trx, user.id, Boolean(user.emailVerifiedAt));
+    if (staffEligible !== null) {
+      return staffEligible && contact.channel === 'email' && !user.phoneNumber
+        ? ('LOGIN_OTP' as const)
+        : null;
+    }
     if (hasVerifiedContact(user, contact)) return 'LOGIN_OTP' as const;
     if (contact.channel === 'email' && !user.phoneNumber) {
       const memberships = await this.users.listRoles(user.id, trx);
@@ -260,6 +271,7 @@ export class AuthenticationService {
         throw invalidOtp();
 
       const registering = consumed.purpose === 'REGISTRATION_OTP';
+      const firstProof = !hasVerifiedContact(user, contact);
       if (registering) {
         // Only a valid proof can reveal that signup is needed. A 409 rolls
         // back consumption, so completing signup needs the SAME live proof,
@@ -307,6 +319,10 @@ export class AuthenticationService {
         throw invalidOtp();
       await this.attempts.recordSuccess(user.id, trx);
       const roles = (await this.users.listRoles(user.id, trx)).map((r) => r.role.name);
+      if (hasStaffRole(roles)) {
+        if (firstProof) await acceptStaffInvitation(trx, user.id);
+        else await requireStaff(trx, user.id);
+      }
       if (ctx.locale) await saveMailLocale(trx, user.id, ctx.locale);
       if (registering) await notifyCustomerActivation(trx, user.id, ctx.tracking);
       const issued = await this.sessions.createForLogin(
@@ -322,7 +338,7 @@ export class AuthenticationService {
         },
         trx,
       );
-      if (ctx.tracking && !registering) {
+      if (ctx.tracking && !registering && !hasStaffRole(roles)) {
         const session = await fromHeader(trx, ctx.tracking);
         if (session) await stitch(trx, session, user.id);
       }
