@@ -107,6 +107,23 @@
         }
       }
     },
+    "admin-request-lookup.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "lookup": {
+          "owner": "Admin review desk",
+          "location": "ubuntu-latest",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Lookup card and permission checks",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": [],
+          "notes": "Runs for web, shared contract, lockfile and lookup workflow changes. Vitest and MSW simulate API responses."
+        }
+      }
+    },
     "auth-lifecycle.yml": {
       "triggers": ["pull_request", "push", "workflow_dispatch"],
       "jobs": {
