@@ -6,7 +6,8 @@ import { CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
 import { api } from '../../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider';
 import { LanguageProvider } from '../../i18n/LanguageContext';
-import { LoginPage, SignUpPage, ForgotPasswordPage } from '../../pages/AuthPages';
+import { LoginPage, SignUpPage } from '../../pages/AuthPages';
+import ForgotPasswordPage from '../../pages/ForgotPasswordPage';
 import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
 import { readSignupDraft, writeSignupDraft } from '../../features/legal/signup-consent';
 

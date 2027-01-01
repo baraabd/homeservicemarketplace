@@ -7,7 +7,7 @@ import { api } from '../../lib/api';
 import { AuthProvider, createAuthQueryClient } from '../../lib/auth-provider';
 import { LangToggle, LanguageProvider } from '../i18n/LanguageContext';
 import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
-import { ForgotPasswordPage } from './AuthPages';
+import ForgotPasswordPage from './ForgotPasswordPage';
 import CheckEmailPage from './CheckEmailPage';
 import { VerifyEmailPage } from './VerifyEmailPage';
 import ResetPasswordPage from './ResetPasswordPage';

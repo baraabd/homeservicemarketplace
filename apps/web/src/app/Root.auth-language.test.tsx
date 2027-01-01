@@ -77,7 +77,13 @@ function renderLogin(experience: 'seeker' | 'provider' | 'admin', channel: OtpCh
   return { challenge, onLogin, onOtpVerify, onOtpResend };
 }
 
-function enterCredentials(identity: string, password: string, channel: OtpChannel) {
+async function enterCredentials(identity: string, password: string, channel: OtpChannel) {
+  // Wait for the email-only chunk without advancing the simulated OTP clock.
+  if (channel === 'email') {
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+  }
   fireEvent.change(
     screen.getByLabelText(channel === 'whatsapp' ? 'WhatsApp phone number' : 'Email Address', {
       exact: true,
@@ -112,7 +118,7 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
         const identity = channel === 'whatsapp' ? '+966501234567' : 'root-language@example.test';
         const password = crypto.randomUUID();
         const { onLogin, onOtpVerify } = renderLogin(experience, channel);
-        enterCredentials(identity, password, channel);
+        await enterCredentials(identity, password, channel);
 
         await toggleLanguage();
 
@@ -153,7 +159,7 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
       'keeps the %s OTP challenge and partial code through Arabic and English changes',
       async (channel) => {
         const { challenge, onLogin, onOtpVerify, onOtpResend } = renderLogin(experience, channel);
-        enterCredentials(
+        await enterCredentials(
           channel === 'whatsapp' ? '+966501234567' : 'root-otp@example.test',
           crypto.randomUUID(),
           channel,
