@@ -25,9 +25,10 @@ Confirm a restorable backup, a working delivery channel and an accessible verifi
 
 ## Local verification
 
-Use Node 24.21.0, pnpm 10.32.1, Docker and a fresh checkout. Use a disposable local database with no external providers. The Compose file uses fixed container names and ports. Check for an existing local stack before starting. Keep existing volumes intact. In PowerShell, from the repository root, create a local environment once.
+Use Node 24.21.0, pnpm 10.32.1, Docker and a fresh checkout. Use a disposable local database with no external providers. The Compose file uses fixed container names and ports. Check for an existing local stack before starting. Keep existing volumes intact. Use a fresh PowerShell session without production variables. From the repository root, create a local environment once. The normal `pnpm dev` launcher expects a private B2 bucket. For an isolated OTP check, start the built API in test mode with local storage and Mailpit. Keep this instance on a trusted local machine. This procedure does not exercise external file storage or scanning.
 
 ```powershell
+$env:CHECKPOINT_DISABLE = '1'
 pnpm install --frozen-lockfile
 node -e "const fs=require('node:fs');fs.writeFileSync('.env',fs.readFileSync('.env.example','utf8').replace(/^JWT_ACCESS_SECRET=.*$/m,'JWT_ACCESS_SECRET='+require('node:crypto').randomBytes(48).toString('hex')),{flag:'wx'})"
 docker compose -f infra/docker/docker-compose.yml up -d --wait
@@ -35,7 +36,18 @@ pnpm --filter @homeservicemarketplace/database generate
 pnpm --filter @homeservicemarketplace/database migrate:deploy
 pnpm --filter @homeservicemarketplace/database build
 pnpm --filter @homeservicemarketplace/database seed
-pnpm dev
+pnpm --filter @homeservicemarketplace/api build
+$env:NODE_ENV = 'test'
+$env:APP_ENV = 'test'
+$env:STORAGE_DRIVER = 'local'
+node --env-file=.env apps/api/dist/main.js
+```
+
+Leave this terminal open. From the same checkout in a second PowerShell window, run the web app with its local API origin.
+
+```powershell
+$env:VITE_API_URL = 'http://localhost:4000'
+pnpm --filter @homeservicemarketplace/web dev
 ```
 
 Open [the web app](http://localhost:5173), [Mailpit](http://localhost:8025) and [readiness](http://localhost:4000/health/ready). Select **Use email** if the default is WhatsApp. Sign in with an unused test address, complete enrollment and sign out. Repeat with the same address. Change email in profile. Confirm the old contact works until proof succeeds. Verify rejection after expiry, reuse, or attempting a different session. Exercise the lookup view as an authorized administrator with a valid and a missing public reference. Use local test adapters for WhatsApp.
