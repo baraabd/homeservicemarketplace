@@ -1,6 +1,7 @@
 import { publishingProxy } from './publishing-proxy';
 import { searchBuild } from './search-build';
 import { PUBLIC_MARKETING_PAGES } from '../../packages/contracts/src/tracking';
+import { hasStaffRole, STAFF_ROLES } from '../../packages/contracts/src/staff';
 import { appAssociations } from './app-associations';
 import {
   TECHNICAL_ROUTE_OPERATIONS,
@@ -56,6 +57,7 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     define: {
       // Only data, no CommonJS or runtime contracts dependency during session restore.
       __HSM_PUBLIC_PATHS__: JSON.stringify(PUBLIC_MARKETING_PAGES),
+      __HSM_STAFF_OCCUPATIONS__: JSON.stringify(STAFF_ROLES.filter((role) => hasStaffRole([role]))),
       __HSM_DIAGNOSTICS__: JSON.stringify({
         segments: TECHNICAL_ROUTE_SEGMENTS,
         operations: TECHNICAL_OPERATIONS,
