@@ -4,7 +4,7 @@ import { BriefcaseBusiness, History, ShieldCheck, X } from 'lucide-react';
 import type { AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
 import { isDedicatedSession } from '../../../../lib/staff-access';
-import { setupLink } from '../../passkeys/passkey-copy';
+import { setupLink } from '../../passkeys/passkey-route';
 import { isPrimaryAdmin, roleManagementMode } from '../../../../lib/admin/primary-admin';
 import { useLang } from '../../../i18n/LanguageContext';
 import { extractAuthError } from '../../../../lib/auth-errors';

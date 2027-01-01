@@ -1,7 +1,6 @@
 import { extractAuthError } from '../../../lib/auth-error-code';
 import { ApprovalCancelled } from '../../../lib/owner-approval';
 
-export const setupLink = '/admin/team#owner-passkeys';
 export const unsupported = (ar: boolean) =>
   ar
     ? 'افتح الموقع عبر اتصال آمن في متصفح يدعم مفاتيح المرور.'

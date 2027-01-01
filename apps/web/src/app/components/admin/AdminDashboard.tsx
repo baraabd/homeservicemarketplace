@@ -1,4 +1,4 @@
-import { setupLink } from '../../features/passkeys/passkey-copy';
+import { setupLink } from '../../features/passkeys/passkey-route';
 import { useAdminSignOut } from './useAdminSignOut';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { BrandMark } from '../BrandMark';

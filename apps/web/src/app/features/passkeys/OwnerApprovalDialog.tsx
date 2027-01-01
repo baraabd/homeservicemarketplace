@@ -11,7 +11,8 @@ import {
   connectOwnerPrompt,
   type ApprovalPrompt,
 } from '../../../lib/owner-approval';
-import { decisionTitle, passkeyError, setupLink, unsupported } from './passkey-copy';
+import { decisionTitle, passkeyError, unsupported } from './passkey-copy';
+import { setupLink } from './passkey-route';
 import '../staff/staff.css';
 import './passkeys.css';
 

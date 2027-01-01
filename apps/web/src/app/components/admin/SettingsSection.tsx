@@ -1,4 +1,4 @@
-import { setupLink } from '../../features/passkeys/passkey-copy';
+import { setupLink } from '../../features/passkeys/passkey-route';
 import { useMemo, useState } from 'react';
 import { Save, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
