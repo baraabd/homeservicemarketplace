@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { createContext, useContext } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
@@ -42,7 +43,12 @@ export function useRecord<K extends Exclude<ActivityKind, 'map'>>(kind: K, id: s
         base + '/' + kind + '/' + encodeURIComponent(id),
         { signal },
       );
-      if (data.id !== id) throw new Error('Unexpected activity record');
+      const matchesCode =
+        kind === 'requests' &&
+        isValidEntityCode(id, 'serviceRequest') &&
+        'publicCode' in data &&
+        data.publicCode === id;
+      if (data.id !== id && !matchesCode) throw new Error('Unexpected activity record');
       return data;
     },
   });

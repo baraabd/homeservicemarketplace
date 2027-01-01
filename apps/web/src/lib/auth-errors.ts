@@ -21,24 +21,16 @@ export { otpErrorMessage } from './otp-error-message';
 // fallback; never fall through to the backend's raw message.
 const LOGIN_ERROR_COPY = {
   en: {
-    invalid: 'Incorrect email or password.',
-    locked:
-      'Account temporarily locked due to too many failed attempts. Try again later or reset your password.',
-    suspended: 'This account has been suspended. Contact support.',
-    unverified: 'Please verify your email before signing in.',
-    validation: 'Please check your email and password and try again.',
+    invalid: 'Sign-in could not be confirmed. Please try again.',
+    validation: 'Please check your email address and try again.',
     rateLimited: 'Too many attempts. Please wait a moment and try again.',
     unavailable: 'The sign-in service is temporarily unavailable. Please try again shortly.',
     network: "We couldn't reach the server. Please try again.",
     failed: "Couldn't sign in. Please try again.",
   },
   ar: {
-    invalid: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
-    locked:
-      'تم قفل الحساب مؤقتًا لكثرة المحاولات غير الناجحة. حاول لاحقًا أو أعد تعيين كلمة المرور.',
-    suspended: 'تم تعليق هذا الحساب. تواصل مع الدعم.',
-    unverified: 'يرجى التحقق من بريدك الإلكتروني قبل تسجيل الدخول.',
-    validation: 'تحقق من البريد الإلكتروني وكلمة المرور ثم حاول مجددًا.',
+    invalid: 'تعذّر تأكيد الدخول. حاول مجددًا.',
+    validation: 'تحقق من عنوان البريد الإلكتروني ثم حاول مجددًا.',
     rateLimited: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
     unavailable: 'خدمة تسجيل الدخول غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.',
     network: 'تعذّر الاتصال بالخادم. حاول مجددًا.',
@@ -66,14 +58,6 @@ export function loginErrorMessage(
             lang === 'ar'
               ? 'تحقق من رقم واتساب ثم حاول مجددًا.'
               : 'Check your WhatsApp number and try again.',
-          locked:
-            lang === 'ar'
-              ? 'تم قفل الحساب مؤقتًا لكثرة المحاولات. حاول لاحقًا.'
-              : 'Account temporarily locked due to too many attempts. Try again later.',
-          unverified:
-            lang === 'ar'
-              ? 'تحقق من رقم واتساب لإكمال الدخول.'
-              : 'Verify your WhatsApp number to continue.',
         };
   // A received 5xx is a service failure, not evidence of bad credentials or
   // an unreachable server. Transport failures have no HTTP response.
@@ -84,17 +68,10 @@ export function loginErrorMessage(
         ? 'تغيرت طريقة الدخول المعتمدة. تابع باستخدام الطريقة المحددة الآن.'
         : 'The selected sign-in method has changed. Continue with the method now shown.';
     case 'AUTH_INVALID_CREDENTIALS':
-      return copy.invalid;
     case 'AUTH_ACCOUNT_LOCKED':
-      return copy.locked;
     case 'AUTH_ACCOUNT_SUSPENDED':
-      return copy.suspended;
     case 'AUTH_ACCOUNT_UNVERIFIED':
-      return copy.unverified;
-    case 'AUTH_TECHNICAL_LOGIN_REQUIRED':
-      return lang === 'ar'
-        ? 'لهذا الحساب بوابة خاصة. تابع الدخول من بوابة الفريق التقني.'
-        : 'This account uses the technical team portal. Continue there to sign in.';
+      return copy.invalid;
     case 'VALIDATION_ERROR':
       return copy.validation;
     case 'RATE_LIMITED':

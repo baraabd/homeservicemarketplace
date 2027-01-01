@@ -95,12 +95,12 @@ export function Amount({ bid }: { bid: ActivityBid }) {
 
 export function Heading({
   title,
-  id,
+  publicCode,
   children,
   actions,
 }: {
   title: ReactNode;
-  id: string;
+  publicCode?: string;
   children?: ReactNode;
   actions?: ReactNode;
 }) {
@@ -109,7 +109,11 @@ export function Heading({
       <div>
         <h1 className="ar-title">{title}</h1>
         <div className="ax-line ar-muted">
-          <bdi className="ax-ref">{id}</bdi>
+          {publicCode && (
+            <bdi dir="ltr" className="ax-ref">
+              {publicCode}
+            </bdi>
+          )}
           {children}
         </div>
       </div>
@@ -271,12 +275,7 @@ export function DisputeLink({ item }: { item: ActivityCase }) {
   return (
     <Jump kind="cases" id={item.id} variant="ax-node">
       <Scale size={18} aria-hidden />
-      <span>
-        {item.reason || (ar ? 'ملف النزاع' : 'Dispute')}
-        <small>
-          <bdi>{item.id}</bdi>
-        </small>
-      </span>
+      <span>{item.reason || (ar ? 'ملف النزاع' : 'Dispute')}</span>
       <State value={item.status} />
     </Jump>
   );

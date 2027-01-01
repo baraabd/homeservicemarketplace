@@ -36,6 +36,7 @@ const summary: ActivitySummary = {
 const createdAt = '2026-09-10T09:00:00.000Z';
 const user: ActivityUser = {
   id: 'user-7',
+  publicCode: 'U274M9K2X',
   name: 'ليلى منصور',
   email: 'layla@example.com',
   phoneNumber: null,
@@ -50,6 +51,7 @@ const user: ActivityUser = {
 };
 const request = {
   id: 'request-12',
+  publicCode: 'R278K4M2P',
   service: 'Repairs',
   city: 'Aleppo',
   client: { id: user.id, name: user.name },
@@ -147,9 +149,12 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
   fireEvent.click(await screen.findByRole('button', { name: user.name }));
   expect(await screen.findByRole('heading', { name: user.name })).toBeVisible();
   expect(await screen.findByText(provider.name)).toBeVisible();
+  expect(screen.getByText('U274M9K2X')).toBeVisible();
+  expect(screen.queryByText(user.id)).toBeNull();
   expect(last('requests')).toEqual({ userId: user.id, limit: 20, page: 1 });
   fireEvent.click(button(/غير المنشورة/));
-  expect(await screen.findByText(draft.id)).toBeVisible();
+  expect(await screen.findByText(draft.service)).toBeVisible();
+  expect(screen.queryByText(draft.id)).toBeNull();
   expect(last('drafts').userId).toBe(user.id);
   fireEvent.click(button(/العروض المقبولة/));
   await waitFor(() =>
@@ -158,7 +163,8 @@ it('keeps the filtered Arabic directory and scopes every profile tab to the sele
   fireEvent.click(button(/العروض المقدمة/));
   await waitFor(() => expect(last('bids')).toEqual({ userId: user.id, page: 1, limit: 20 }));
   fireEvent.click(button(/المحادثات/));
-  expect(await screen.findByText(chat.id)).toBeVisible();
+  expect(await screen.findByText('فتح المحادثة')).toBeVisible();
+  expect(screen.queryByText(chat.id)).toBeNull();
   expect(last('chats').userId).toBe(user.id);
   expect(http.history.post).toHaveLength(0);
   fireEvent.click(button('رجوع'));
@@ -206,7 +212,8 @@ it('drills down from filtered analytics to the corresponding published requests'
   fireEvent.click(button('Apply'));
   await waitFor(() => expect(last('summary')).toMatchObject({ from: '2026-09-01' }));
   fireEvent.click(await screen.findByRole('button', { name: /Aleppo/ }));
-  expect(await screen.findByText(request.id)).toBeVisible();
+  expect(await screen.findByText(request.publicCode)).toBeVisible();
+  expect(screen.queryByText(request.id)).toBeNull();
   expect(last('requests')).toMatchObject({ city: 'Aleppo', from: '2026-09-01' });
 });
 
@@ -230,7 +237,8 @@ it('keeps the access log paginated and renders only the audited metadata', async
     ]);
   mount('?view=audit');
   expect(await screen.findByText('Read messages')).toBeVisible();
-  expect(screen.getByText('case-3')).toBeVisible();
+  expect(screen.queryByText('case-3')).toBeNull();
+  expect(screen.queryByText(chat.id)).toBeNull();
   expect(screen.queryByText('Hidden message')).toBeNull();
   fireEvent.click(button('Next'));
   expect(await screen.findByText('No recorded actions.')).toBeVisible();

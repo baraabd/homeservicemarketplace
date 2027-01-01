@@ -397,7 +397,6 @@ d('R07 — marketplace races and delivery recovery (real Postgres, real outbox w
                 phoneVerifiedAt: new Date(),
               }
             : {}),
-          passwordHash: 'x',
           firstName: 'R07',
           lastName: 'Fixture',
           // R17-E — accept re-decides the bidder's capability, which starts

@@ -1,5 +1,4 @@
 import { PrismaClient, seedWithTx, type PrismaTx } from '@homeservicemarketplace/database';
-import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
 import { lockAuthAccount } from '../../src/infrastructure/persistence/iam/auth-account-lock';
 import {
   assertActive,
@@ -17,49 +16,40 @@ import {
 import { createJourneys, providerId } from './journeys';
 
 type Operation = 'provision' | 'rotate' | 'revoke';
-type Credential = { person: Reviewer; password: string; code: string };
+type Credential = { person: Reviewer; code: string };
 
 function inputs(): Credential[] {
   const values = reviewers.map((person) => {
     const prefix = person === customer ? 'STORE_REVIEW_CUSTOMER' : 'STORE_REVIEW_PROFESSIONAL';
-    const password = process.env[prefix + '_PASSWORD'];
     const code = process.env[prefix + '_CODE'];
-    if (!password || !/^[!-~]{20,128}$/.test(password) || !code || !/^\d{6}$/.test(code))
-      throw new ReviewError('Supply two random 20–128 character passwords and six-digit codes.');
-    return { person, password, code };
+    if (!code || !/^\d{6}$/.test(code)) throw new ReviewError('Supply two random six-digit codes.');
+    return { person, code };
   });
-  if (values[0].password === values[1].password || values[0].code === values[1].code)
+  if (values[0].code === values[1].code)
     throw new ReviewError('Use distinct credentials for each reviewer.');
   return values;
 }
 
 async function applyCredential(tx: PrismaTx, input: Credential, create: boolean) {
-  const { person, password, code } = input;
-  const passwords = new PasswordService();
+  const { person, code } = input;
   const key = loginKey(person);
   const sealed = codeCipher().seal(key, { to: person.email, vars: code });
-  const auth = { passwordHash: await passwords.hash(password), passwordUpdatedAt: new Date() };
   if (create) {
     const { roles, ...identity } = person;
     await tx.user.create({
       data: {
         ...identity,
-        ...auth,
         emailVerifiedAt: new Date(),
         status: 'ACTIVE',
         userRoles: { create: roles.map((name) => ({ role: { connect: { name } } })) },
       },
     });
   } else {
-    const user = await tx.user.findUniqueOrThrow({ where: { id: person.id } });
-    if (
-      (await passwords.verify(user.passwordHash, password)) ||
-      (await readLoginCode(tx, person)) === code
-    )
-      throw new ReviewError('Rotation needs a new password and code for both accounts.');
+    if ((await readLoginCode(tx, person)) === code)
+      throw new ReviewError('Rotation needs a new code for both accounts.');
     await tx.user.update({
       where: { id: person.id },
-      data: { ...auth, lockedUntil: null, failedLoginCount: 0 },
+      data: { lockedUntil: null, failedLoginCount: 0 },
     });
   }
   const value = sealed.toString('base64');
@@ -104,7 +94,7 @@ async function apply(tx: PrismaTx, operation: Operation) {
   // Emergency revocation must still work if a key was lost or an account was deleted.
   await tx.user.updateMany({
     where: { id: userId },
-    data: { isActive: false, passwordHash: null },
+    data: { isActive: false },
   });
   await tx.providerWorkAccessGrant.updateMany({
     where: { providerProfileId: providerId, revokedAt: null },

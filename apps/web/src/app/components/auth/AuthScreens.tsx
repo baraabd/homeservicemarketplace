@@ -1,18 +1,19 @@
-import { useRef, useState } from 'react';
+import { lazy, useEffect, useRef, useState } from 'react';
 import { nativeRuntime } from '../../../runtime/environment';
 import { Link, useNavigate } from 'react-router';
-import { Mail, Lock, ArrowLeft } from 'lucide-react';
+import { Mail, ArrowLeft } from 'lucide-react';
 import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
-import { PasswordVisibilityButton } from './PasswordVisibilityButton';
+import { AsyncBoundary } from '../../AsyncBoundary';
 import { TextField } from '../ds/TextField';
 import { useLang, LangToggle } from '../../i18n/LanguageContext';
 import type { OtpChannel } from '../../../lib/auth-channel';
-import type { OtpResendResponse } from '../../../lib/auth-api';
+import type { OtpResendResponse, SignupDetails } from '../../../lib/auth-api';
 import { PhoneIdentityField } from './PhoneIdentityField';
 import { toE164Phone, isValidPhoneIdentity } from '../../../lib/phone-identity';
 import {
   AuthChannelNotice,
+  SwitchChannel,
   AuthConnectionNotice,
   type AuthConfigurationState,
 } from './AuthChannelNotice';
@@ -34,7 +35,9 @@ import {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // LOGIN SCREEN — server-selected identity (step 1) + OTP (step 2).
-// WhatsApp uses phone possession; email retains its password challenge.
+const CompleteSignup = lazy(() =>
+  import('./SignUpScreen').then(({ SignUpScreen }) => ({ default: SignUpScreen })),
+);
 //
 // onLogin returns the OTP challenge issued by the backend. When the login
 // response resolves, this screen transitions to the OTP panel in the same
@@ -47,17 +50,12 @@ interface LoginProps {
   configuration: AuthConfigurationState;
   whatsappAvailable?: boolean;
   channel?: OtpChannel;
-  onLogin: (
-    identity: string,
-    password: string | undefined,
-    channel?: OtpChannel,
-  ) => Promise<LoginOtpChallenge>;
-  onOtpVerify: (challengeId: string, code: string) => Promise<void>;
+  onLogin: (identity: string, channel?: OtpChannel) => Promise<LoginOtpChallenge>;
+  onOtpVerify: (challengeId: string, code: string, details?: SignupDetails) => Promise<void>;
   onOtpResend: (challengeId: string) => Promise<OtpResendResponse>;
   onChannelChanged?: () => Promise<void>;
-  onSignUp: (prefilledPhone?: string) => void;
-  onForgotPassword: () => void;
-  onRecoverVerification?: (email: string) => void;
+  onSignUp?: (prefilledPhone?: string) => void;
+  technical?: boolean;
   banner?: string;
   // Sprint 5.1.1: experience-aware theming. Defaults to seeker so any
   // call site that hasn't been threaded yet keeps the historical orange
@@ -75,8 +73,7 @@ export function LoginScreen({
   onOtpResend,
   onChannelChanged,
   onSignUp,
-  onForgotPassword,
-  onRecoverVerification,
+  technical = false,
   banner,
   experience = AUTH_EXPERIENCES[DEFAULT_EXPERIENCE_ID],
 }: LoginProps) {
@@ -89,19 +86,14 @@ export function LoginScreen({
   const configurationReady = configuration.status === 'ready';
   const identity =
     selectedChannel === 'whatsapp' ? toE164Phone(countryCode, localNumber) : email.trim();
-  const [password, setPassword] = useState('');
-  const [showPw, setShowPw] = useState(false);
+  const signupProof = useRef('');
+  const [completing, setCompleting] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState<{
     messages: Record<'en' | 'ar', string>;
-    code: string | null;
   }>();
   const [challenge, setChallenge] = useState<LoginOtpChallenge | null>(null);
-  const teamSignIn =
-    selectedChannel === 'email' && loginError?.code === 'AUTH_TECHNICAL_LOGIN_REQUIRED'
-      ? loginError.messages[lang]
-      : null;
-  const showTechnicalEntry = experience.id === 'admin' && !challenge && !teamSignIn;
+  const showTechnicalEntry = experience.id === 'admin' && !challenge;
   const brand = lang === 'ar' && experience.brand.ar ? experience.brand.ar : experience.brand;
   const teamSignInLabel = lang === 'ar' ? 'دخول الفريق التقني' : 'Technical team sign-in';
   const [challengeIdentity, setChallengeIdentity] = useState('');
@@ -116,6 +108,31 @@ export function LoginScreen({
   const requestFlight = useRef(false);
   const credentialsRevision = useRef(0);
 
+  const restart = () => {
+    if (requestFlight.current) return;
+    signupProof.current = '';
+    setCompleting(false);
+    setChallenge(null);
+    setExpiresAt(undefined);
+    setOtpRecovery(null);
+    setLoginError(undefined);
+    credentialsRevision.current += 1;
+    setOtpError(undefined);
+    setResendNotice(undefined);
+  };
+  useEffect(() => {
+    if (!completing || !expiresAt) return;
+    const timeout = window.setTimeout(
+      () => {
+        signupProof.current = '';
+        setCompleting(false);
+        setOtpRecovery('restart');
+      },
+      Math.max(0, expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [completing, expiresAt]);
+
   const acceptChallenge = (
     issued: LoginOtpChallenge,
     recipient: string,
@@ -125,7 +142,6 @@ export function LoginScreen({
       throw new Error('The verification request could not be confirmed.');
     // Preserve the issued channel and recipient if the administrator changes
     // policy while this challenge is still live. New requests use fresh policy.
-    setShowPw(false);
     setChallenge({ ...issued, channel: issued.channel ?? issuedChannel });
     setChallengeIdentity(recipient);
     setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
@@ -146,7 +162,7 @@ export function LoginScreen({
     setLoginError(undefined);
     if (
       !identity ||
-      (selectedChannel === 'email' && !password) ||
+      (selectedChannel === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(identity)) ||
       (selectedChannel === 'whatsapp' && !isValidPhoneIdentity(countryCode, localNumber))
     ) {
       setLoginError({
@@ -154,13 +170,12 @@ export function LoginScreen({
           en:
             selectedChannel === 'whatsapp'
               ? 'Enter a valid WhatsApp number.'
-              : 'Email Address / Password',
+              : 'Enter a valid email address.',
           ar:
             selectedChannel === 'whatsapp'
               ? 'أدخل رقم واتساب صحيحًا.'
-              : 'البريد الإلكتروني / كلمة المرور',
+              : 'أدخل عنوان بريد إلكتروني صحيحًا.',
         },
-        code: null,
       });
       return;
     }
@@ -168,11 +183,7 @@ export function LoginScreen({
     const revision = credentialsRevision.current;
     setIsLoading(true);
     try {
-      const out = await onLogin(
-        identity,
-        selectedChannel === 'email' ? password : undefined,
-        selectedChannel,
-      );
+      const out = await onLogin(identity, selectedChannel);
       // Inputs remain editable during the request. A reply for an earlier
       // draft must not offer recovery or an OTP challenge for the new draft.
       if (revision !== credentialsRevision.current) return;
@@ -183,16 +194,11 @@ export function LoginScreen({
       // render response.data.error.message verbatim. That used to leak raw
       // framework text like "Unauthorized Exception" onto the login form.
       const { code } = extractAuthError(err);
-      if (code === 'AUTH_TECHNICAL_LOGIN_REQUIRED') {
-        setPassword('');
-        setShowPw(false);
-      }
       setLoginError({
         messages: {
           en: loginErrorMessage(err, 'en', selectedChannel),
           ar: loginErrorMessage(err, 'ar', selectedChannel),
         },
-        code,
       });
       if (code === 'AUTH_CHANNEL_CHANGED') await onChannelChanged?.();
     } finally {
@@ -218,6 +224,12 @@ export function LoginScreen({
       // the saved returnTo path). No further UI change needed here.
     } catch (err: unknown) {
       const failure = extractAuthError(err);
+      if (!technical && failure.status === 409 && failure.code === 'AUTH_SIGNUP_REQUIRED') {
+        // Keep proof only in this mounted flow, until expiry, cancel or completion.
+        signupProof.current = code;
+        setCompleting(true);
+        return;
+      }
       setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
@@ -233,7 +245,7 @@ export function LoginScreen({
       !challenge ||
       requestFlight.current ||
       otpRecovery !== null ||
-      (challenge.channel === 'whatsapp' && resendCount >= 3) ||
+      resendCount >= 3 ||
       (expiresAt !== undefined && Date.now() >= expiresAt)
     )
       return;
@@ -266,9 +278,8 @@ export function LoginScreen({
     if (
       !configurationReady ||
       !challenge ||
-      selectedChannel !== 'whatsapp' ||
-      challenge.channel !== 'whatsapp' ||
-      !whatsappAvailable ||
+      selectedChannel !== challenge.channel ||
+      (selectedChannel === 'whatsapp' && !whatsappAvailable) ||
       requestFlight.current ||
       expiresAt === undefined ||
       Date.now() < expiresAt
@@ -279,24 +290,23 @@ export function LoginScreen({
     setOtpError(undefined);
     setResendNotice(undefined);
     try {
-      const issued = await onLogin(challengeIdentity, undefined, 'whatsapp');
-      acceptChallenge(issued, challengeIdentity, 'whatsapp');
+      const issued = await onLogin(challengeIdentity, selectedChannel);
+      acceptChallenge(issued, challengeIdentity, selectedChannel);
     } catch (error: unknown) {
       if (extractAuthError(error).code === 'AUTH_CHANNEL_CHANGED') {
         setChallenge(null);
         setExpiresAt(undefined);
         setLoginError({
           messages: {
-            en: loginErrorMessage(error, 'en', 'whatsapp'),
-            ar: loginErrorMessage(error, 'ar', 'whatsapp'),
+            en: loginErrorMessage(error, 'en', selectedChannel),
+            ar: loginErrorMessage(error, 'ar', selectedChannel),
           },
-          code: 'AUTH_CHANNEL_CHANGED',
         });
         await onChannelChanged?.();
       } else {
         setOtpError({
-          en: loginErrorMessage(error, 'en', 'whatsapp'),
-          ar: loginErrorMessage(error, 'ar', 'whatsapp'),
+          en: loginErrorMessage(error, 'en', selectedChannel),
+          ar: loginErrorMessage(error, 'ar', selectedChannel),
         });
       }
     } finally {
@@ -305,6 +315,43 @@ export function LoginScreen({
     }
   };
 
+  if (completing && challenge)
+    return (
+      <AsyncBoundary>
+        <CompleteSignup
+          configuration={configuration}
+          channel={challenge.channel}
+          experience={experience}
+          onBack={restart}
+          onOtpResend={onOtpResend}
+          onOtpVerify={onOtpVerify}
+          onVerifiedSignup={async (details) => {
+            if (
+              requestFlight.current ||
+              !signupProof.current ||
+              !expiresAt ||
+              Date.now() >= expiresAt
+            )
+              throw new Error('Verification expired');
+            requestFlight.current = true;
+            try {
+              await onOtpVerify(challenge.challengeId, signupProof.current, details);
+              signupProof.current = '';
+            } catch (error) {
+              if (otpRecoveryAction(error, 'verify') === 'restart') {
+                signupProof.current = '';
+                setCompleting(false);
+                setOtpError({ ...extractAuthError(error), kind: 'verify' });
+                setOtpRecovery('restart');
+              }
+              throw error;
+            } finally {
+              requestFlight.current = false;
+            }
+          }}
+        />
+      </AsyncBoundary>
+    );
   return (
     <div
       className="flex flex-col bg-white"
@@ -376,18 +423,6 @@ export function LoginScreen({
       <div
         className={`relative mx-auto w-full max-w-lg flex-1 bg-white rounded-t-3xl px-6 pb-6 ${embedded ? 'pt-4' : '-mt-6 pt-8'}`}
       >
-        {!challenge &&
-          selectedChannel === 'email' &&
-          loginError?.code === 'AUTH_ACCOUNT_UNVERIFIED' &&
-          onRecoverVerification && (
-            <button
-              type="button"
-              className="text-slate-700 underline mb-3"
-              onClick={() => onRecoverVerification(email.trim())}
-            >
-              {lang === 'ar' ? 'طلب رابط للتحقق من البريد' : 'Request email verification'}
-            </button>
-          )}
         {banner && (
           <div className="mb-4 rounded-xl bg-green-50 border border-green-200 px-4 py-3">
             <p className="text-green-800" style={{ fontSize: '13px', fontWeight: 500 }}>
@@ -410,7 +445,6 @@ export function LoginScreen({
           <>
             <AuthConnectionNotice configuration={configuration} tone={experience.id} />
             <DeferredOtpPanel
-              email={challenge.maskedDestination ?? challengeIdentity}
               channel={challenge.channel ?? selectedChannel}
               codeLength={challenge.codeLength}
               expiresAt={expiresAt}
@@ -419,33 +453,24 @@ export function LoginScreen({
               onResend={handleOtpResend}
               onRequestNewCode={
                 configurationReady &&
-                challenge.channel === 'whatsapp' &&
-                selectedChannel === 'whatsapp' &&
-                whatsappAvailable
+                selectedChannel === challenge.channel &&
+                (selectedChannel === 'email' || whatsappAvailable)
                   ? handleRequestNewCode
                   : undefined
               }
               isVerifying={isVerifying}
               isResending={isResending}
-              resendLimitReached={challenge.channel === 'whatsapp' && resendCount >= 3}
+              resendLimitReached={resendCount >= 3}
               verifyError={otpError && 'kind' in otpError ? otpError : otpError?.[lang]}
               recovery={otpRecovery}
               resendNotice={resendNotice?.[lang]}
               experience={experience}
-              onRestart={() => {
-                setChallenge(null);
-                setExpiresAt(undefined);
-                setOtpRecovery(null);
-                setPassword('');
-                setLoginError(undefined);
-                credentialsRevision.current += 1;
-                setOtpError(undefined);
-                setResendNotice(undefined);
-              }}
+              onRestart={restart}
             />
-            {selectedChannel === 'whatsapp' && (
+            {selectedChannel === 'whatsapp' && onSignUp && (
               <button
                 type="button"
+                disabled={isVerifying || isResending}
                 onClick={() => onSignUp(challengeIdentity)}
                 className={`mt-3 min-h-11 w-full rounded-xl border border-slate-200 px-3 py-2 font-semibold ${experience.classes.accentText}`}
                 data-testid="otp-start-signup"
@@ -458,7 +483,7 @@ export function LoginScreen({
           </>
         ) : (
           <div className="flex flex-col gap-4">
-            {!teamSignIn && (
+            {!technical && (
               <AuthChannelNotice
                 channel={selectedChannel}
                 available={whatsappAvailable}
@@ -486,94 +511,54 @@ export function LoginScreen({
             ) : (
               <TextField
                 contrast="strong"
-                label={t('emailAddress')}
+                label={technical && lang === 'en' ? 'Email' : t('emailAddress')}
                 type="email"
-                autoComplete="email"
+                autoComplete="username webauthn"
+                onEnter={() => void handleLogin()}
                 value={email}
                 onChange={(value) => {
                   setEmail(value);
                   setLoginError(undefined);
                   credentialsRevision.current += 1;
                 }}
-                error={teamSignIn ? undefined : loginError?.messages[lang]}
+                error={loginError?.messages[lang]}
                 leadingIcon={<Mail size={16} />}
               />
             )}
-            {selectedChannel === 'email' && (
-              <>
-                <TextField
-                  contrast="strong"
-                  label={t('password')}
-                  type={showPw ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  onEnter={() => {
-                    void handleLogin();
-                  }}
-                  value={password}
-                  onChange={(value) => {
-                    setPassword(value);
-                    setLoginError(undefined);
-                    credentialsRevision.current += 1;
-                  }}
-                  leadingIcon={<Lock size={16} />}
-                  trailingIcon={
-                    <PasswordVisibilityButton
-                      visible={showPw}
-                      onToggle={() => setShowPw((visible) => !visible)}
-                    />
-                  }
-                />
-
-                <div className="flex justify-end -mt-2">
-                  <button
-                    onClick={onForgotPassword}
-                    className={`${experience.classes.accentText} active:underline`}
-                    style={{ fontSize: '13px', fontWeight: 600 }}
-                  >
-                    {t('forgotPassword')}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {teamSignIn ? (
-              <div role="alert" className="text-sm text-slate-800">
-                <p>{teamSignIn}</p>
-                <Link
-                  to="/technical/login"
-                  className="mt-2 flex min-h-11 items-center justify-center rounded-xl bg-slate-800 px-3 font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-800"
-                >
-                  {teamSignInLabel}
-                </Link>
-              </div>
-            ) : (
-              <Button
-                contrast="strong"
-                variant="primary"
-                tone={experience.id}
-                state={
-                  isLoading
-                    ? 'loading'
-                    : !configurationReady || (selectedChannel === 'whatsapp' && !whatsappAvailable)
-                      ? 'disabled'
-                      : 'default'
-                }
-                fullWidth
-                onClick={handleLogin}
-              >
-                {selectedChannel === 'whatsapp'
+            <Button
+              contrast="strong"
+              variant="primary"
+              tone={experience.id}
+              loadingLabel={lang === 'ar' ? 'يرجى الانتظار…' : 'Please wait…'}
+              state={
+                isLoading
+                  ? 'loading'
+                  : !configurationReady || (selectedChannel === 'whatsapp' && !whatsappAvailable)
+                    ? 'disabled'
+                    : 'default'
+              }
+              fullWidth
+              onClick={handleLogin}
+            >
+              {technical
+                ? lang === 'ar'
+                  ? 'الدخول للفريق التقني'
+                  : 'Sign in to technical portal'
+                : selectedChannel === 'whatsapp'
                   ? lang === 'ar'
                     ? 'إرسال رمز التحقق'
                     : 'Send verification code'
                   : t('login')}
-              </Button>
-            )}
+            </Button>
+            <SwitchChannel
+              channel={selectedChannel}
+              available={whatsappAvailable}
+              configuration={configuration}
+              disabled={isLoading}
+              onChange={restart}
+            />
 
-            {/* OAuth providers (Google/Apple) and the local "demo login" hint
-              were removed here in the auth-ux-alignment pass — neither had
-              a real backend. Reintroduce only when OAuth is actually wired. */}
-
-            {!embedded && (
+            {!embedded && onSignUp && (
               <p className="text-center text-slate-500 pb-2" style={{ fontSize: '14px' }}>
                 {t('noAccount')}{' '}
                 <button

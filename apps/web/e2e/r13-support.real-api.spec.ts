@@ -51,12 +51,10 @@ interface Seeker extends Account {
 async function registerSeeker(tag: string): Promise<Seeker> {
   const jar = newJar();
   const email = `r13-${tag}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  const password = `R13-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'R13',
       lastName: 'Seeker',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -74,7 +72,7 @@ async function registerSeeker(tag: string): Promise<Seeker> {
     ]);
     return rows[0].id;
   });
-  return { email, password, jar, profileId: '', userId };
+  return { email, jar, profileId: '', userId };
 }
 
 async function applySession(context: BrowserContext, jar: Jar): Promise<void> {

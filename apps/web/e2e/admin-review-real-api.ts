@@ -66,7 +66,6 @@ export async function enterAdmin(page: Page): Promise<void> {
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await loginViaUi(page, {
     email: 'test1@admin.com',
-    password: 'DevAdmin123!',
     jar: newJar(),
     profileId: '',
   });

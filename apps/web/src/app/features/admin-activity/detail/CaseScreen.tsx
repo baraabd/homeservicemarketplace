@@ -37,7 +37,7 @@ function ReviewNotes({ id }: { id: string }) {
           <Jump key={pin.messageId} kind="chats" id={pin.conversationId} variant="ax-node">
             <BookmarkCheck aria-hidden size={18} />
             <span>
-              {ar ? 'مرجع رسالة محمي' : 'Protected message reference'} · <bdi>{pin.messageId}</bdi>
+              {ar ? 'مرجع رسالة محمي' : 'Protected message reference'}
               <small>
                 <bdi>{pin.authorName}</bdi> · <Stamp date={pin.createdAt} />
               </small>
@@ -150,7 +150,6 @@ export function CaseScreen({ item }: { item: ActivityCase }) {
   return (
     <>
       <Heading
-        id={item.id}
         title={item.reason || (ar ? 'ملف النزاع' : 'Dispute')}
         actions={<RequestActions id={request.id} />}
       >
@@ -162,7 +161,7 @@ export function CaseScreen({ item }: { item: ActivityCase }) {
           items={[
             [ar ? 'الأولوية' : 'Priority', activityLabel(item.priority, lang)],
             [ar ? 'تاريخ فتح النزاع' : 'Opened', <Stamp date={item.createdAt} />],
-            [ar ? 'الحجز' : 'Booking', <bdi>{booking.id}</bdi>],
+            [ar ? 'الحجز' : 'Booking', <State value={booking.status} />],
           ]}
         />
         {item.description && (

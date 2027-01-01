@@ -4,7 +4,7 @@
 // harness replays to build "the database an upgrade starts from".
 //
 // Extracted from verify-constraint-migrations.mjs so it can be tested without
-// a Postgres server, following scripts/runtime/reset-admin-password.lib.cjs.
+// a Postgres server.
 // CommonJS on purpose: the harness is ESM and loads it through createRequire,
 // and the jest suite (CommonJS ts-jest) requires it directly. One file, both
 // callers, no build step.

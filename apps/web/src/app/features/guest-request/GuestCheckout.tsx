@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import type { SignupDetails } from '../../../lib/auth-api';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@homeservicemarketplace/contracts';
 import { ChevronLeft, ShieldCheck } from 'lucide-react';
@@ -33,14 +33,14 @@ export default function GuestCheckout({
   const { login, verifyOtp, resendOtp } = useAuth();
   const client = useQueryClient();
   const ar = useLang().lang === 'ar';
-  const navigate = useNavigate();
+
   const [signup, setSignup] = useState<{ phone?: string } | null>(null);
   const backToLogin = () => setSignup(null);
-  const verify = async (challengeId: string, code: string) => {
+  const verify = async (challengeId: string, code: string, details?: SignupDetails) => {
     verification(true);
     let ownerId: string | undefined;
     try {
-      await verifyOtp(challengeId, code);
+      await verifyOtp(challengeId, code, details);
       ownerId = client.getQueryData<MeResponse>(['auth', 'me'])?.id;
       if (!ownerId) throw new Error('Session missing');
     } finally {
@@ -48,7 +48,7 @@ export default function GuestCheckout({
     }
   };
   return (
-    <AuthConfigurationGate experience={experience}>
+    <AuthConfigurationGate>
       {(channel, whatsappAvailable, configuration) =>
         signup ? (
           <DeferredRequestStep
@@ -103,23 +103,13 @@ export default function GuestCheckout({
               configuration={configuration}
               channel={channel}
               whatsappAvailable={whatsappAvailable}
-              onLogin={(identity, password, selected) =>
-                login(
-                  selected === 'whatsapp'
-                    ? { phoneNumber: identity }
-                    : { email: identity, password },
-                )
+              onLogin={(identity, selected) =>
+                login(selected === 'whatsapp' ? { phoneNumber: identity } : { email: identity })
               }
               onOtpVerify={verify}
               onOtpResend={resendOtp}
               onChannelChanged={() => client.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY })}
               onSignUp={(phone) => setSignup({ phone })}
-              onForgotPassword={() =>
-                navigate('/forgot-password', { state: { app: experience.id } })
-              }
-              onRecoverVerification={(email) =>
-                navigate('/check-email', { state: { app: experience.id, email } })
-              }
             />
           </section>
         )

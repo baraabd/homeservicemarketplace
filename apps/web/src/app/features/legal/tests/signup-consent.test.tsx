@@ -65,14 +65,12 @@ async function goToStep2() {
   await act(async () => next.click());
   await waitFor(() => expect(document.querySelector('input[type="email"]')).toBeTruthy());
   const email = document.querySelector('input[type="email"]') as HTMLInputElement;
-  const password = document.querySelector('input[type="password"]') as HTMLInputElement;
   await act(async () => {
     fireEvent.change(email, { target: { value: 'noura@example.com' } });
-    fireEvent.change(password, { target: { value: 'k02-Correct-Horse-9' } });
   });
   const consent = (await screen.findByRole('checkbox')) as HTMLInputElement;
   await waitFor(() => expect(consent.disabled).toBe(false));
-  return { email, password, consent };
+  return { email, consent };
 }
 
 beforeEach(() => {
@@ -114,7 +112,7 @@ describe('K02 signup consent', () => {
 
   it('opening a policy by pointer never toggles consent, and closing keeps every value and returnTo', async () => {
     renderSignup();
-    const { email, password, consent } = await goToStep2();
+    const { email, consent } = await goToStep2();
     const before = screen.getByTestId('where').textContent;
 
     const terms = screen.getByRole('link', { name: 'Read the Terms of Service' });
@@ -136,7 +134,6 @@ describe('K02 signup consent', () => {
     // Focus returns to the link that opened the dialog.
     await waitFor(() => expect(document.activeElement).toBe(terms));
     expect(email.value).toBe('noura@example.com');
-    expect(password.value).toBe('k02-Correct-Horse-9');
     expect(screen.getByTestId('where').textContent).toBe(before); // same route, same returnTo state
 
     // Ticking, then reading the privacy notice, leaves it ticked.
@@ -183,7 +180,7 @@ describe('K02 signup consent', () => {
     expect(consent.checked).toBe(false);
   });
 
-  it('sends the exact server versions and locale; never stores the password', async () => {
+  it('sends the exact server versions and locale; never stores contact data', async () => {
     mock.onPost('/v1/auth/register').reply(202, {
       otpRequired: true,
       challengeId: 'c1',
@@ -192,7 +189,7 @@ describe('K02 signup consent', () => {
     });
     renderSignup();
     const { consent } = await goToStep2();
-    expect(window.sessionStorage.getItem('hsm.signup.draft.v1')).not.toContain('Correct-Horse');
+    expect(window.sessionStorage.getItem('hsm.signup.draft.v1')).toBeNull();
     await act(async () => consent.click());
     const create = screen.getAllByRole('button').find((b) => /create/i.test(b.textContent ?? ''))!;
     await act(async () => create.click());
@@ -205,13 +202,7 @@ describe('K02 signup consent', () => {
       privacyVersion: CURRENT_LEGAL_DOCUMENTS.PRIVACY_NOTICE.version,
       locale: 'en',
     });
-    expect(Object.keys(body).sort()).toEqual([
-      'email',
-      'firstName',
-      'lastName',
-      'legalAcceptance',
-      'password',
-    ]);
+    expect(Object.keys(body).sort()).toEqual(['email', 'firstName', 'lastName', 'legalAcceptance']);
     // Draft cleared after a successful submission.
     expect(window.sessionStorage.getItem('hsm.signup.draft.v1')).toBeNull();
   });
@@ -254,42 +245,15 @@ describe('K02 signup consent', () => {
     expect(mock.history.post.some((req) => req.url === '/v1/auth/register')).toBe(false);
   });
 
-  it('restores the non-secret draft after a reload, without the password or consent', async () => {
+  it('discards any previously stored contact information', async () => {
     window.sessionStorage.setItem(
       'hsm.signup.draft.v1',
       JSON.stringify({ step: 2, name: 'Noura Alharbi', email: 'noura@example.com' }),
     );
     renderSignup();
-    await waitFor(() => expect(document.querySelector('input[type="email"]')).toBeTruthy());
-    expect((document.querySelector('input[type="email"]') as HTMLInputElement).value).toBe(
-      'noura@example.com',
-    );
-    expect((document.querySelector('input[type="password"]') as HTMLInputElement).value).toBe('');
-    expect(((await screen.findByRole('checkbox')) as HTMLInputElement).checked).toBe(false);
-  });
-
-  it.each(['en', 'ar'])('keeps focus and the exact password across toggles (%s)', async (lang) => {
-    renderSignup();
-    const { password } = await goToStep2();
-    if (lang === 'ar') fireEvent.click(screen.getByTestId('lang-toggle'));
-    const toggle = screen.getByRole('button', {
-      name: lang === 'ar' ? 'إظهار كلمة المرور' : 'Show password',
-    });
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    toggle.focus();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveFocus();
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    expect(password).toHaveAttribute('type', 'text');
-    expect(password).toHaveAttribute('spellcheck', 'false');
-    expect(password).toHaveValue('k02-Correct-Horse-9');
-    fireEvent.change(password, { target: { value: 'edited-Correct-Horse-8!' } });
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    expect(password).toHaveAttribute('type', 'password');
-    expect(password).toHaveAttribute('autocomplete', 'new-password');
-    expect(password).toHaveValue('edited-Correct-Horse-8!');
-    expect(mock.history.post.some((req) => req.url === '/v1/auth/register')).toBe(false);
+    expect(await screen.findByLabelText('Full Name')).toHaveValue('');
+    expect(window.sessionStorage.getItem('hsm.signup.draft.v1')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('noura@example.com');
   });
 
   it('page copy versions equal the server registry (drift guard)', () => {

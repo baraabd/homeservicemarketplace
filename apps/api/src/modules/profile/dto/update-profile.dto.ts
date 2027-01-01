@@ -6,8 +6,8 @@ import type { UpdateProfileRequest } from '@homeservicemarketplace/contracts';
 //
 // Only profile-editable fields are declared. The global ValidationPipe
 // is configured with `forbidNonWhitelisted: true`, so any payload that
-// tries to inject `email`, `userId`, `role`, `status`, `password`, or
-// `passwordHash` is rejected with 400 VALIDATION_ERROR before the
+// tries to inject `email`, `userId`, `role`, `status` or
+// `isActive` is rejected with 400 VALIDATION_ERROR before the
 // service is called.
 //
 // Trim transforms run BEFORE validation; an empty string post-trim is

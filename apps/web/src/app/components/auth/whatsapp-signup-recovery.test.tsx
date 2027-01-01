@@ -12,7 +12,6 @@ import { SIGNUP_CONSENT_COPY } from '../../features/legal/signup-consent';
 // Real signup page and OTP panel; only HTTP and the clock are controlled.
 // These verify the recovery/request contract, not WhatsApp delivery.
 const phoneNumber = '+966501234567';
-const password = 'original-registration-password';
 const challenge = {
   otpRequired: true,
   challengeId: 'initial-registration-challenge',
@@ -48,7 +47,6 @@ afterEach(() => {
 describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => {
   const freshLabel = lang === 'ar' ? 'طلب رمز جديد' : 'Request a new code';
   const restartLabel = lang === 'ar' ? 'استكمال التسجيل' : 'Continue registration';
-  const passwordLabel = lang === 'ar' ? 'كلمة المرور' : 'Password';
 
   async function openOtp() {
     localStorage.setItem('hsm.lang', lang);
@@ -77,7 +75,6 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
     const next = screen.getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next' });
     await waitFor(() => expect(next).toBeEnabled());
     fireEvent.click(next);
-    fireEvent.change(screen.getByLabelText(passwordLabel), { target: { value: password } });
     const consent = await screen.findByRole('checkbox', {
       name: SIGNUP_CONSENT_COPY[lang].statement,
     });
@@ -90,37 +87,29 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
     expect(screen.getByTestId('otp-countdown')).toHaveTextContent('00:12');
   }
 
-  function assertCredentialRecovery() {
+  function assertRetryReady() {
     expect(screen.queryByTestId('login-route')).toBeNull();
     expect(screen.queryByTestId('otp-input')).toBeNull();
-    expect(screen.getByLabelText(passwordLabel)).toHaveValue('');
-    expect(screen.getByLabelText(passwordLabel)).toHaveAttribute(
-      'autocomplete',
-      'current-password',
-    );
-    expect(screen.getByText(phoneNumber)).toBeVisible();
-    expect(screen.getByRole('button', { name: freshLabel })).toBeDisabled();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      lang === 'ar'
-        ? 'أدخل كلمة المرور التي اخترتها لهذا الرقم.'
-        : 'enter the password you chose for this number.',
-    );
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    expect(
+      screen.getByRole('button', { name: lang === 'ar' ? 'إنشاء الحساب' : 'Create Account' }),
+    ).toBeEnabled();
     for (const storage of [localStorage, sessionStorage]) {
       const values = Object.keys(storage)
         .map((key) => storage.getItem(key))
         .join(' ');
-      expect(values).not.toContain(password);
+      expect(values).not.toContain(phoneNumber);
     }
   }
 
-  it('recovers an expired signup through credentials and verifies only the fresh challenge', async () => {
+  it('recovers an expired signup after reconfirmation and verifies only the fresh challenge', async () => {
     await openOtp();
     fireEvent.change(screen.getByTestId('otp-input'), { target: { value: '123456' } });
     now += 12_000;
     act(() => document.dispatchEvent(new Event('visibilitychange')));
     expect(screen.getByTestId('otp-input')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: freshLabel }));
-    assertCredentialRecovery();
+    assertRetryReady();
     expect(mock.history.post.map((request) => request.url)).toEqual(['/v1/auth/register']);
 
     mock.onPost('/v1/auth/register').replyOnce(202, {
@@ -128,8 +117,9 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
       challengeId: 'recovered-registration-challenge',
       expiresInSeconds: 40,
     });
-    fireEvent.change(screen.getByLabelText(passwordLabel), { target: { value: password } });
-    const fresh = screen.getByRole('button', { name: freshLabel });
+    const fresh = screen.getByRole('button', {
+      name: lang === 'ar' ? 'إنشاء الحساب' : 'Create Account',
+    });
     fireEvent.click(fresh);
     fireEvent.click(fresh);
     await screen.findByTestId('otp-input');
@@ -137,7 +127,7 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
     expect(screen.getByTestId('otp-input')).toHaveValue('');
     const requests = mock.history.post.filter((request) => request.url === '/v1/auth/register');
     expect(requests).toHaveLength(2);
-    expect(JSON.parse(requests[1]!.data)).toMatchObject({ phoneNumber, password });
+    expect(JSON.parse(requests[1]!.data)).toMatchObject({ phoneNumber });
     expect(mock.history.post.some((request) => request.url === '/v1/auth/login')).toBe(false);
     expect(mock.history.post.some((request) => request.url === '/v1/auth/resend-otp')).toBe(false);
 
@@ -158,11 +148,11 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
   it('can leave a neutral signup challenge without a login or automatic resend request', async () => {
     await openOtp();
     fireEvent.click(screen.getByRole('button', { name: restartLabel }));
-    assertCredentialRecovery();
+    assertRetryReady();
     expect(mock.history.post.map((request) => request.url)).toEqual(['/v1/auth/register']);
   });
 
-  it('uses credential recovery from the header back control and waits for verification to finish', async () => {
+  it('uses registration retry from the header back control and waits for verification to finish', async () => {
     await openOtp();
     let finishVerification: ((response: [number, object]) => void) | undefined;
     mock.onPost('/v1/auth/verify-otp').reply(
@@ -177,13 +167,12 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
     const back = screen.getByRole('button', { name: lang === 'ar' ? 'رجوع' : 'Back' });
     fireEvent.click(back);
     expect(screen.getByTestId('otp-input')).toBeVisible();
-    expect(screen.queryByLabelText(passwordLabel)).toBeNull();
 
     await act(async () => {
       finishVerification!([400, { error: { code: 'AUTH_OTP_INVALID' } }]);
     });
     fireEvent.click(back);
-    assertCredentialRecovery();
+    assertRetryReady();
     expect(mock.history.post.map((request) => request.url)).toEqual([
       '/v1/auth/register',
       '/v1/auth/verify-otp',

@@ -92,7 +92,7 @@ export function activityUsers(q: ActivityQuery, scope: ReviewScope, id?: string)
     key: sql`u.id`,
     where,
     order,
-    project: sql`jsonb_build_object('id',u.id,'name',${userName},'email',u.email,'phoneNumber',u."phoneNumber",
+    project: sql`jsonb_build_object('id',u.id,'publicCode',u."publicCode",'name',${userName},'email',u.email,'phoneNumber',u."phoneNumber",
  'isPrimaryAdmin',COALESCE(u.id=${scope.primaryAdminId}::text,FALSE),
  'adminAccessRequestStatus',(SELECT ar.status FROM "AdminAccessRequest" ar WHERE ar."userId"=u.id
  ORDER BY ar."createdAt" DESC,ar.id DESC LIMIT 1),

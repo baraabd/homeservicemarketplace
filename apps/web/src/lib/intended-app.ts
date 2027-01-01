@@ -7,8 +7,7 @@
 //   seeker   → /home
 //
 // When the user clicks an experience card on /select, that selection MUST
-// survive every subsequent auth detour (login, signup, OTP, forgot/reset
-// password, email verification). Threading react-router `state.returnTo`
+// survive login, registration and verification. Threading router state
 // through every <Link>/<navigate> is fragile — any auth page that calls
 // `navigate('/login')` without forwarding state silently drops the intent
 // and the user lands on the default app (Seeker /home), which is exactly

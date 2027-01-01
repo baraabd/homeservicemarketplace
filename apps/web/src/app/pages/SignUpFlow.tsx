@@ -22,18 +22,16 @@ export default function SignUpFlow({ checkout, returnTo, experience, ...form }: 
     <SignUpScreen
       {...form}
       experience={experience}
-      onRecoverVerification={(email) =>
-        navigate('/check-email', { state: { app: experience.id, returnTo, email } })
-      }
       onBack={
         checkout?.onBack ?? (() => navigate('/login', { state: { app: experience.id, returnTo } }))
       }
       onCredentialsSubmit={async (data) => {
-        const [firstName, ...rest] = data.name.trim().split(' ');
+        const [firstName, ...rest] = data.name.trim().split(/\s+/u);
         const lastName = rest.join(' ') || firstName;
         const challenge = await doRegister({
-          ...(data.phoneNumber ? { phoneNumber: data.phoneNumber } : { email: data.email }),
-          password: data.password,
+          ...(data.phoneNumber !== undefined
+            ? { phoneNumber: data.phoneNumber }
+            : { email: data.email }),
           firstName,
           lastName,
           legalAcceptance: data.legalAcceptance,

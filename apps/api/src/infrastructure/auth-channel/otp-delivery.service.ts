@@ -15,19 +15,13 @@ export interface OtpDeliveryInput {
   destination: string;
   userId: string;
   rawCode: string;
-  purpose:
-    | 'REGISTRATION_OTP'
-    | 'LOGIN_OTP'
-    | 'PASSWORD_RESET_OTP'
-    | 'PHONE_VERIFICATION_OTP'
-    | 'EMAIL_CONTACT_OTP';
+  purpose: 'REGISTRATION_OTP' | 'LOGIN_OTP' | 'PHONE_VERIFICATION_OTP' | 'EMAIL_CONTACT_OTP';
   expiresAt: Date;
 }
 
 const OTP_TEMPLATES = {
   REGISTRATION_OTP: 'auth.registration_otp',
   LOGIN_OTP: 'auth.login_otp',
-  PASSWORD_RESET_OTP: 'auth.password_reset_otp',
   PHONE_VERIFICATION_OTP: 'auth.phone_verification_otp',
   EMAIL_CONTACT_OTP: 'auth.email_contact_otp',
 } as const satisfies Record<OtpDeliveryInput['purpose'], MailTemplateId>;

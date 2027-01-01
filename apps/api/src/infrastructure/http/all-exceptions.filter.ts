@@ -18,6 +18,61 @@ import { captureHttpFailure } from './capture-http-failure';
 import { TechnicalIncidentsService } from '../../modules/technical-monitor/technical-incidents.service';
 import { sanitizeServerDiagnosticCode } from '../../modules/technical-monitor/technical-incident-policy';
 
+import { AuthErrorCode } from '@homeservicemarketplace/contracts';
+
+// Never echo a framework exception, validator string, query or provider reply.
+// Only stable client protocol codes cross this boundary.
+const PUBLIC_HTTP_CODES = new Set<string>([
+  ...Object.values(AuthErrorCode),
+  'VALIDATION_ERROR',
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'NOT_FOUND',
+  'CONFLICT',
+  'RATE_LIMITED',
+  'INTERNAL_ERROR',
+  'DEPENDENCY_UNAVAILABLE',
+  'ACCOUNT_ACTIVE_BOOKING',
+  'ACCOUNT_ALREADY_EXISTS',
+  'ACCOUNT_CHANGED',
+  'ACCOUNT_OPEN_BID',
+  'ACCOUNT_OPEN_REQUEST',
+  'ACCOUNT_PAYMENT_PENDING',
+  'ACCOUNT_REAUTH_REQUIRED',
+  'ACCOUNT_STAFF',
+  'DISPUTE_ROLE_UNAVAILABLE',
+  'INCIDENT_ASSIGNEE_INVALID',
+  'INCIDENT_RESOLUTION_REQUIRED',
+  'INCIDENT_VERSION_CONFLICT',
+  'TECHNICAL_ROLE_UNAVAILABLE',
+  'TRACKING_INSTALL_CONFLICT',
+  'TRACKING_INVALID_INPUT',
+  'TRACKING_INVALID_SESSION',
+  'TRACKING_INVALID_SIGNATURE',
+  'TRACKING_LINK_NOT_FOUND',
+]);
+
+const CLIENT_REASONS = new Set([
+  'CURRENCY_NOT_APPROVED',
+  'TOO_MANY_FRACTION_DIGITS',
+  'MEDIA_STORAGE_MISCONFIGURED',
+  'MEDIA_STORAGE_ACCESS_DENIED',
+  'MEDIA_STORAGE_UNAVAILABLE',
+]);
+
+function safeDetails(status: number, authored: boolean | undefined, details: unknown) {
+  if (!authored || !details || typeof details !== 'object') return {};
+  if (status === 422 || status === 409) return { details };
+  if (
+    (status === 400 || status === 503) &&
+    'reason' in details &&
+    typeof details.reason === 'string' &&
+    CLIENT_REASONS.has(details.reason)
+  )
+    return { details: { reason: details.reason } };
+  return {};
+}
+
 interface ErrorBody {
   success: false;
   error: {
@@ -51,7 +106,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
   constructor(
-    private readonly config: AppConfigService,
+    _config: AppConfigService,
     @Optional() private readonly incidents?: TechnicalIncidentsService,
   ) {}
 
@@ -68,10 +123,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error: {
         code,
         message,
-        requestId,
-        ...(details !== undefined && (detailsAreAuthored || !this.config.isProduction)
-          ? { details }
-          : {}),
+        ...(requestId ? { requestId } : {}),
+        ...safeDetails(status, detailsAreAuthored, details),
       },
     };
 
@@ -93,7 +146,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
         code,
         requestId,
         path: pathOnly(req.originalUrl ?? req.url),
-        err: this.serializeError(exception),
       });
     } else {
       this.logger.debug({
@@ -135,10 +187,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
   private normalize(exception: unknown): NormalizedError {
     if (exception instanceof AppError) {
+      const code = PUBLIC_HTTP_CODES.has(exception.code)
+        ? exception.code
+        : this.mapHttpStatusToCode(exception.status);
       return {
         status: exception.status,
-        code: exception.code,
-        message: exception.message,
+        code,
+        message: this.defaultMessageFor(code, exception.status),
         details: exception.details,
         // AppError details are hand-built by domain code (e.g. the provider
         // onboarding 422's machine-readable missing-field list), never a raw
@@ -152,44 +207,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const resp = exception.getResponse();
-      // Honor a structured `code` in the response body. IAM throws
-      // `new UnauthorizedException({ code: 'AUTH_REFRESH_INVALID' })` etc.;
-      // the status-derived code ('UNAUTHORIZED') would erase that stable
-      // domain code. Falls back to the status-derived code for plain
-      // `new BadRequestException('bad body')` callers.
-      if (typeof resp === 'object' && resp !== null) {
-        const structured = resp as { code?: unknown; message?: string | string[] };
-        const code =
-          typeof structured.code === 'string' ? structured.code : this.mapHttpStatusToCode(status);
-        // NestJS's HttpException constructor derives `this.message` from the
-        // class name when the response object carries no `message` field —
-        // `new UnauthorizedException({ code: 'X' })` ends up with
-        // exception.message === "Unauthorized Exception". Falling back to
-        // that here leaks a framework artifact straight into the client
-        // (users literally saw "Unauthorized Exception" on the login form
-        // after a password reset). Only honor an explicit `message` from the
-        // payload; otherwise use the stable code/status mapping so the wire
-        // always carries a safe, user-facing string.
-        const explicit = structured.message;
-        const message =
-          explicit !== undefined
-            ? Array.isArray(explicit)
-              ? explicit.join('; ')
-              : explicit
-            : this.defaultMessageFor(code, status);
-        return {
-          status,
-          code,
-          message,
-          details: resp,
-        };
-      }
-      return {
-        status,
-        code: this.mapHttpStatusToCode(status),
-        message: resp,
-        details: undefined,
-      };
+      const candidate: unknown =
+        typeof resp === 'object' && resp !== null && 'code' in resp ? resp.code : undefined;
+      const code =
+        typeof candidate === 'string' && PUBLIC_HTTP_CODES.has(candidate)
+          ? candidate
+          : this.mapHttpStatusToCode(status);
+      return { status, code, message: this.defaultMessageFor(code, status) };
     }
 
     const err = exception as { code?: string; name?: string } | undefined;
@@ -260,9 +284,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     return {
       status: HttpStatus.INTERNAL_SERVER_ERROR,
       code: 'INTERNAL_ERROR',
-      message: this.config.isProduction
-        ? 'Internal server error'
-        : ((exception as Error)?.message ?? 'Internal server error'),
+      message: 'Internal server error',
     };
   }
 
@@ -291,13 +313,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private defaultMessageFor(code: string, status: number): string {
     switch (code) {
       case 'AUTH_INVALID_CREDENTIALS':
-        return 'Invalid email or password.';
+        return 'Unable to sign in.';
       case 'AUTH_ACCOUNT_LOCKED':
-        return 'Account temporarily locked. Please try again later or reset your password.';
+        return 'Account temporarily locked. Please try again later.';
       case 'AUTH_ACCOUNT_SUSPENDED':
         return 'This account has been suspended.';
-      case 'AUTH_TECHNICAL_LOGIN_REQUIRED':
-        return 'Sign in through the technical team portal.';
+      case 'AUTH_SIGNUP_REQUIRED':
+        return 'Complete your registration to continue.';
       case 'AUTH_ACCOUNT_UNVERIFIED':
         return 'Please verify your email before signing in.';
       case 'AUTH_REFRESH_INVALID':
@@ -358,16 +380,5 @@ export class AllExceptionsFilter implements ExceptionFilter {
       default:
         return status >= 500 ? 'INTERNAL_ERROR' : `HTTP_${status}`;
     }
-  }
-
-  private serializeError(exception: unknown): Record<string, unknown> {
-    if (exception instanceof Error) {
-      return {
-        name: exception.name,
-        message: exception.message,
-        stack: this.config.isProduction ? undefined : exception.stack,
-      };
-    }
-    return { value: String(exception) };
   }
 }

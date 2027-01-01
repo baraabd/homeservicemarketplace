@@ -1,6 +1,11 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { randomBytes, randomInt } from 'node:crypto';
-import type { PrismaTx, TokenPurpose, VerificationToken } from '@homeservicemarketplace/database';
+import type {
+  Prisma,
+  PrismaTx,
+  TokenPurpose,
+  VerificationToken,
+} from '@homeservicemarketplace/database';
 
 import { OTP_TTL_MINUTES } from '../../../../shared/identity/otp-policy';
 import { lockAuthAccount } from '../../../../infrastructure/persistence/iam/auth-account-lock';
@@ -10,12 +15,9 @@ import {
   assertOtpChallengeId,
   assertOtpCode,
   hashOtpCode,
-  isAnonymousWhatsAppChallenge,
   isWhatsAppLoginChallenge,
-  isWhatsAppRecoveryChallenge,
   OTP_HASH_PREFIX,
   WHATSAPP_LOGIN_CHALLENGE_PREFIX,
-  WHATSAPP_RECOVERY_CHALLENGE_PREFIX,
 } from '../helpers/otp-codec';
 
 // Limits. The numbers are conservative: short-lived, few attempts, fewer
@@ -27,11 +29,7 @@ export const OTP_MAX_RESENDS = 3;
 
 export type OtpPurpose = Extract<
   TokenPurpose,
-  | 'REGISTRATION_OTP'
-  | 'LOGIN_OTP'
-  | 'PASSWORD_RESET_OTP'
-  | 'PHONE_VERIFICATION_OTP'
-  | 'EMAIL_CONTACT_OTP'
+  'REGISTRATION_OTP' | 'LOGIN_OTP' | 'PHONE_VERIFICATION_OTP' | 'EMAIL_CONTACT_OTP'
 >;
 
 export interface IssuedOtpChallenge {
@@ -53,7 +51,18 @@ export interface OtpDeliveryBinding {
   destination: string;
 }
 
+interface OtpBinding {
+  sessionId?: string;
+  signupData?: Prisma.InputJsonObject;
+}
+
+interface SessionBinding {
+  userId: string;
+  sessionId: string;
+}
+
 export interface ConsumedOtp {
+  signupData?: Prisma.JsonValue;
   userId: string;
   purpose: OtpPurpose;
   channel?: 'email' | 'whatsapp';
@@ -74,12 +83,8 @@ export class OtpService {
   ): Promise<PreparedOtpChallenge> {
     const rawCode = generateNumericCode(OTP_CODE_LENGTH);
     const prefix =
-      delivery?.channel === 'whatsapp'
-        ? purpose === 'LOGIN_OTP'
-          ? WHATSAPP_LOGIN_CHALLENGE_PREFIX
-          : purpose === 'PASSWORD_RESET_OTP'
-            ? WHATSAPP_RECOVERY_CHALLENGE_PREFIX
-            : ''
+      delivery?.channel === 'whatsapp' && purpose === 'LOGIN_OTP'
+        ? WHATSAPP_LOGIN_CHALLENGE_PREFIX
         : '';
     const challengeId = prefix + randomBytes(24).toString('base64url');
     const tokenHash = await this.hashChallenge(rawCode, challengeId);
@@ -96,7 +101,21 @@ export class OtpService {
     tx?: PrismaTx,
     delivery?: OtpDeliveryBinding,
     prepared?: PreparedOtpChallenge,
+    binding: OtpBinding = {},
   ): Promise<IssuedOtpChallenge> {
+    const profileChannel =
+      purpose === 'EMAIL_CONTACT_OTP'
+        ? 'email'
+        : purpose === 'PHONE_VERIFICATION_OTP'
+          ? 'whatsapp'
+          : undefined;
+    if (
+      (profileChannel &&
+        (!binding.sessionId || !delivery?.destination || delivery.channel !== profileChannel)) ||
+      (!profileChannel && binding.sessionId !== undefined) ||
+      (binding.signupData !== undefined && purpose !== 'REGISTRATION_OTP')
+    )
+      throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
     if (tx) await lockAuthAccount(tx, userId);
     await this.repo.invalidateOutstanding(userId, purpose, tx);
 
@@ -106,6 +125,7 @@ export class OtpService {
     await this.repo.create(
       {
         userId,
+        ...binding,
         tokenHash,
         purpose,
         expiresAt,
@@ -138,16 +158,45 @@ export class OtpService {
     return this.verifyForPurposes(challengeId, rawCode, tx, ['REGISTRATION_OTP', 'LOGIN_OTP']);
   }
 
-  async verifyForPasswordReset(challengeId: string, rawCode: string, tx: PrismaTx) {
-    return this.verifyForPurposes(challengeId, rawCode, tx, ['PASSWORD_RESET_OTP']);
+  invalidateForUser(userId: string, tx: PrismaTx) {
+    return this.repo.invalidateAllForUser(userId, tx);
   }
 
-  async verifyForPhoneEnrollment(challengeId: string, rawCode: string, tx: PrismaTx) {
-    return this.verifyForPurposes(challengeId, rawCode, tx, ['PHONE_VERIFICATION_OTP']);
+  invalidateEnrollment(
+    userId: string,
+    purpose: 'PHONE_VERIFICATION_OTP' | 'EMAIL_CONTACT_OTP',
+    tx: PrismaTx,
+  ) {
+    return this.repo.invalidateOutstanding(userId, purpose, tx);
   }
 
-  async verifyForEmailEnrollment(challengeId: string, rawCode: string, tx: PrismaTx) {
-    return this.verifyForPurposes(challengeId, rawCode, tx, ['EMAIL_CONTACT_OTP']);
+  private async lockedChallenge(challengeId: string, tx?: PrismaTx): Promise<VerificationToken> {
+    let row = await this.repo.findByChallengeId(challengeId, tx);
+    if (row && tx) {
+      await lockAuthAccount(tx, row.userId);
+      row = await this.repo.findByChallengeId(challengeId, tx);
+    }
+    if (!row) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
+    assertChallengeScope(challengeId, row);
+    return row;
+  }
+
+  async verifyForPhoneEnrollment(
+    challengeId: string,
+    rawCode: string,
+    tx: PrismaTx,
+    owner: SessionBinding,
+  ) {
+    return this.verifyForPurposes(challengeId, rawCode, tx, ['PHONE_VERIFICATION_OTP'], owner);
+  }
+
+  async verifyForEmailEnrollment(
+    challengeId: string,
+    rawCode: string,
+    tx: PrismaTx,
+    owner: SessionBinding,
+  ) {
+    return this.verifyForPurposes(challengeId, rawCode, tx, ['EMAIL_CONTACT_OTP'], owner);
   }
 
   private async verifyForPurposes(
@@ -155,9 +204,10 @@ export class OtpService {
     rawCode: string,
     tx: PrismaTx,
     purposes: OtpPurpose[],
+    owner?: SessionBinding,
   ): Promise<{ consumed: ConsumedOtp } | { rejection: BadRequestException | ForbiddenException }> {
     try {
-      return { consumed: await this.verify(challengeId, rawCode, tx, purposes) };
+      return { consumed: await this.verify(challengeId, rawCode, tx, purposes, owner) };
     } catch (error) {
       if (error instanceof BadRequestException || error instanceof ForbiddenException)
         return { rejection: error };
@@ -176,37 +226,27 @@ export class OtpService {
     rawCode: string,
     tx?: PrismaTx,
     allowedPurposes: OtpPurpose[] = ['REGISTRATION_OTP', 'LOGIN_OTP'],
+    owner?: SessionBinding,
   ): Promise<ConsumedOtp> {
     assertOtpChallengeId(challengeId);
     assertOtpCode(rawCode);
-    // Anonymous WhatsApp requests pay the same one bounded KDF for unknown,
-    // expired, used, locked and live challenges before inspecting stored state.
-    const preparedHash = isAnonymousWhatsAppChallenge(challengeId)
-      ? await this.hashChallenge(rawCode, challengeId)
-      : undefined;
-    let row = await this.repo.findByChallengeId(challengeId, tx);
-    if (row && tx) {
-      await lockAuthAccount(tx, row.userId);
-      row = await this.repo.findByChallengeId(challengeId, tx);
-    }
-    if (!row) {
-      // Neutral envelopes must not be distinguishable by skipping verification
-      // work. Syntax was bounded above, so this always has the fixed KDF cost.
-      if (preparedHash === undefined) await this.hashChallenge(rawCode, challengeId);
-      throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
-    }
-    assertChallengeScope(challengeId, row);
-    if (!allowedPurposes.includes(row.purpose as OtpPurpose))
+    // Both channels perform exactly one bounded KDF for every well-formed
+    // request, including decoys. Never hold an account row lock during hashing.
+    const supplied = await this.hashChallenge(rawCode, challengeId);
+    const row = await this.lockedChallenge(challengeId, tx);
+    if (
+      !allowedPurposes.includes(row.purpose as OtpPurpose) ||
+      (owner
+        ? !owner.sessionId || row.userId !== owner.userId || row.sessionId !== owner.sessionId
+        : row.sessionId != null || !['REGISTRATION_OTP', 'LOGIN_OTP'].includes(row.purpose))
+    )
       throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
     assertLiveOtp(row);
 
-    // Re-check after the account lock. Reset revokes outstanding challenges
-    // before releasing that same lock; no pre-reset OTP can create a new session.
     // Pre-v4 codes require a resend; identity, destination and attempt counters
     // remain intact. Never compute a deprecated fast digest for verification.
     if (!row.tokenHash.startsWith(OTP_HASH_PREFIX))
       throw new BadRequestException({ code: 'AUTH_OTP_EXPIRED' });
-    const supplied = preparedHash ?? (await this.hashChallenge(rawCode, challengeId));
     const consumed = await this.repo.consumeByChallenge(
       challengeId,
       supplied,
@@ -237,6 +277,7 @@ export class OtpService {
       userId: consumed.userId,
       purpose: consumed.purpose as OtpPurpose,
       ...deliveryBinding(consumed),
+      ...(row.signupData == null ? {} : { signupData: row.signupData }),
     };
   }
 
@@ -257,44 +298,20 @@ export class OtpService {
     destination?: string;
   }> {
     assertOtpChallengeId(challengeId);
-    const preparedCode = isAnonymousWhatsAppChallenge(challengeId)
-      ? generateNumericCode(OTP_CODE_LENGTH)
-      : undefined;
-    const preparedHash =
-      preparedCode === undefined ? undefined : await this.hashChallenge(preparedCode, challengeId);
-    let row = await this.repo.findByChallengeId(challengeId, tx);
-    if (row && tx) {
-      await lockAuthAccount(tx, row.userId);
-      row = await this.repo.findByChallengeId(challengeId, tx);
-    }
-    if (!row) {
-      // Neutral registration/recovery envelopes contain well-formed random
-      // IDs too. A missing challenge performs the same one KDF as a live resend.
-      if (preparedHash === undefined)
-        await this.hashChallenge(generateNumericCode(OTP_CODE_LENGTH), challengeId);
+    const rawCode = generateNumericCode(OTP_CODE_LENGTH);
+    const tokenHash = await this.hashChallenge(rawCode, challengeId);
+    const row = await this.lockedChallenge(challengeId, tx);
+    // Session-bound profile challenges must be reissued via their own guarded endpoint.
+    if (row.sessionId != null || !['LOGIN_OTP', 'REGISTRATION_OTP'].includes(row.purpose))
       throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
-    }
-    assertChallengeScope(challengeId, row);
     assertLiveOtp(row);
-    if (row!.resendCount >= OTP_MAX_RESENDS) {
+    if (row.resendCount >= OTP_MAX_RESENDS) {
       throw new ForbiddenException({ code: 'AUTH_OTP_RESEND_EXCEEDED' });
     }
 
-    let rawCode: string;
-    let tokenHash: string;
-    if (preparedCode !== undefined && preparedHash !== undefined) {
-      // A one-in-a-million repeated code leaves the current challenge intact.
-      // Do not add account-dependent KDF work or send the same code as a rotation.
-      if (preparedHash === row.tokenHash)
-        throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
-      rawCode = preparedCode;
-      tokenHash = preparedHash;
-    } else {
-      do {
-        rawCode = generateNumericCode(OTP_CODE_LENGTH);
-        tokenHash = await this.hashChallenge(rawCode, challengeId);
-      } while (tokenHash === row.tokenHash);
-    }
+    // A repeated candidate leaves the current challenge intact. Never
+    // dispatch an old code or perform a variable number of KDF operations.
+    if (tokenHash === row.tokenHash) throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
     const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60 * 1000);
     const rotated = await this.repo.rotateLiveChallenge(
       challengeId,
@@ -314,8 +331,8 @@ export class OtpService {
 
     return {
       rawCode,
-      userId: row!.userId,
-      purpose: row!.purpose as OtpPurpose,
+      userId: row.userId,
+      purpose: row.purpose as OtpPurpose,
       expiresInSeconds: OTP_TTL_MINUTES * 60,
       ...deliveryBinding(row),
     };
@@ -347,13 +364,9 @@ function generateNumericCode(length: number): string {
 function assertLiveOtp(row: VerificationToken | null): asserts row is VerificationToken {
   if (
     !row ||
-    ![
-      'REGISTRATION_OTP',
-      'LOGIN_OTP',
-      'PASSWORD_RESET_OTP',
-      'PHONE_VERIFICATION_OTP',
-      'EMAIL_CONTACT_OTP',
-    ].includes(row.purpose)
+    !['REGISTRATION_OTP', 'LOGIN_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP'].includes(
+      row.purpose,
+    )
   ) {
     throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
   }
@@ -380,11 +393,8 @@ function deliveryBinding(row: VerificationToken): Partial<OtpDeliveryBinding> {
 
 function assertChallengeScope(challengeId: string, row: VerificationToken): void {
   if (
-    (isWhatsAppLoginChallenge(challengeId) &&
-      (!['LOGIN_OTP', 'REGISTRATION_OTP'].includes(row.purpose) ||
-        row.deliveryChannel !== 'whatsapp')) ||
-    (isWhatsAppRecoveryChallenge(challengeId) &&
-      (row.purpose !== 'PASSWORD_RESET_OTP' || row.deliveryChannel !== 'whatsapp'))
+    isWhatsAppLoginChallenge(challengeId) &&
+    (!['LOGIN_OTP', 'REGISTRATION_OTP'].includes(row.purpose) || row.deliveryChannel !== 'whatsapp')
   )
     throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
 }

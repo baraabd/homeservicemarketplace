@@ -31,6 +31,7 @@ function makeTx(): TransactionRunner {
 function makeProfile(over: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
     id: 'pp-1',
+    publicCode: 'P268K4M2P',
     userId: 'user-provider-1',
     displayName: 'Ada L.',
     initials: 'AL',
@@ -65,6 +66,7 @@ function makeBookingRow(
   const date = new Date('2026-05-02T10:00:00Z');
   return {
     id: 'bk-1',
+    publicCode: 'K268K4M2P',
     requestId: 'req-1',
     bidId: 'bid-1',
     seekerUserId: 'user-seeker-1',
@@ -80,6 +82,7 @@ function makeBookingRow(
     ...over,
     request: {
       id: 'req-1',
+      publicCode: 'R268K4M2P',
       seekerUserId: 'user-seeker-1',
       categoryId: 'cat-plumbing',
       customServiceText: null,
@@ -123,6 +126,7 @@ function makeBookingRow(
     } as ServiceRequest & { category: ServiceCategory | null },
     bid: {
       id: 'bid-1',
+      publicCode: 'B268K4M2P',
       isPriorityRanked: false,
       requestId: 'req-1',
       providerId: profile.id,

@@ -35,16 +35,6 @@ import {
   type TechnicalIncidentUpdateRequest,
 } from '@homeservicemarketplace/contracts';
 
-export class TechnicalLoginDto {
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
-  )
-  @IsEmail()
-  @MaxLength(254)
-  email!: string;
-  @IsString() @Length(1, 128) password!: string;
-}
-
 export class CreateTechnicalAccountDto implements TechnicalAccountCreateRequest {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
@@ -52,7 +42,6 @@ export class CreateTechnicalAccountDto implements TechnicalAccountCreateRequest 
   @IsEmail()
   @MaxLength(254)
   email!: string;
-  @IsString() @Length(12, 128) @Matches(/\S/) password!: string;
   @IsString() @Length(1, 80) @Matches(/\S/) firstName!: string;
   @IsString() @Length(1, 80) @Matches(/\S/) lastName!: string;
 }
@@ -61,11 +50,6 @@ export class UpdateTechnicalAccountDto implements TechnicalAccountUpdateRequest 
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   active?: boolean;
-  @ValidateIf((_object, value: unknown) => value !== undefined)
-  @IsString()
-  @Length(12, 128)
-  @Matches(/\S/)
-  password?: string;
 }
 
 class IncidentDiagnosticsDto implements TechnicalIncidentDiagnostics {

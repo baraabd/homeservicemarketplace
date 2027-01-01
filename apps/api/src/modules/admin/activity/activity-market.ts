@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type { ActivityQuery } from '@homeservicemarketplace/contracts';
 import {
   and,
@@ -100,7 +101,7 @@ export function activityRequests(
     order: q.sort === 'bids' ? bids : sql`r."createdAt"`,
     where: and(
       jobFilters(q),
-      id && sql`r.id=${id}`,
+      id && (isValidEntityCode(id, 'serviceRequest') ? sql`r."publicCode"=${id}` : sql`r.id=${id}`),
       q.userId && sql`r."seekerUserId"=${q.userId}`,
       q.status && sql`r.status::text=${q.status}`,
       dateRange(sql`r."createdAt"`, q),

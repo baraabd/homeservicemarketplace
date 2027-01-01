@@ -3,7 +3,7 @@ import type { AdminAccessRequestStatus } from '../../../iam/admin-access/enums/a
 import type { AdminUserStatus } from '../request/list-admin-users.query';
 
 // Wire shape of one user row as the admin sees it. Deliberately omits
-// passwordHash, mfaSecret, refreshToken, and any session columns —
+// mfaSecret, refreshToken, and any session columns —
 // admin operations don't need them and exposing them would widen the
 // blast radius of a token leak.
 //
@@ -15,6 +15,7 @@ import type { AdminUserStatus } from '../request/list-admin-users.query';
 //   roles                     what may it do?
 //   adminAccessRequestStatus  where does its request for admin stand?
 export interface AdminUserSummary {
+  publicCode?: string;
   id: string;
   /** Protected administrator identity. Never accepted as mutation input. */
   isPrimaryAdmin?: boolean;

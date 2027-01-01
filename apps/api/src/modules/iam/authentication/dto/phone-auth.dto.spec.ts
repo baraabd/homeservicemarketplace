@@ -1,13 +1,15 @@
+import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
-import { PhoneEnrollmentDto, PhoneIdentityDto, ResetPasswordOtpDto } from './phone-auth.dto';
+import { VerifyOtpDto } from './verify-otp.dto';
+import { PhoneEnrollmentDto, EmailEnrollmentDto } from './phone-auth.dto';
 
 const validationOptions = { whitelist: true, forbidNonWhitelisted: true };
 
 describe('phone authentication DTO boundaries', () => {
   it('accepts canonical international phone numbers', async () => {
-    const input = plainToInstance(PhoneIdentityDto, { phoneNumber: '+966501234567' });
+    const input = plainToInstance(PhoneEnrollmentDto, { phoneNumber: '+966501234567' });
     await expect(validate(input, validationOptions)).resolves.toEqual([]);
   });
 
@@ -23,40 +25,44 @@ describe('phone authentication DTO boundaries', () => {
     'rejects noncanonical phone input %p before database or delivery work',
     async (phoneNumber) => {
       const errors = await validate(
-        plainToInstance(PhoneIdentityDto, { phoneNumber }),
+        plainToInstance(PhoneEnrollmentDto, { phoneNumber }),
         validationOptions,
       );
       expect(errors.some((error) => error.property === 'phoneNumber')).toBe(true);
     },
   );
 
-  it('requires the current password when requesting a phone proof', async () => {
-    const errors = await validate(
-      plainToInstance(PhoneEnrollmentDto, { phoneNumber: '+966501234567' }),
-      validationOptions,
-    );
-    expect(errors.some((error) => error.property === 'password')).toBe(true);
+  it('accepts a new contact without an extra credential or user identifier', async () => {
+    await expect(
+      validate(
+        plainToInstance(EmailEnrollmentDto, { email: 'ada@example.test' }),
+        validationOptions,
+      ),
+    ).resolves.toEqual([]);
+    expect(
+      await validate(
+        plainToInstance(EmailEnrollmentDto, { email: 'ada@example.test', userId: 'other-user' }),
+        validationOptions,
+      ),
+    ).not.toEqual([]);
   });
 
-  it('accepts recovery only with an opaque challenge, six digits and a policy-compliant password', async () => {
+  it('accepts only a challenge and exactly six digits', async () => {
     const valid = {
       challengeId: 'challenge-identifier-long',
       code: '123456',
-      newPassword: 'a-long-replacement-password',
     };
     await expect(
-      validate(plainToInstance(ResetPasswordOtpDto, valid), validationOptions),
+      validate(plainToInstance(VerifyOtpDto, valid), validationOptions),
     ).resolves.toEqual([]);
     for (const malformed of [
       { ...valid, challengeId: 'short' },
       { ...valid, code: '12345' },
       { ...valid, code: '12a456' },
-      { ...valid, newPassword: 'short' },
-      { ...valid, newPassword: 'x'.repeat(129) },
       { ...valid, userId: 'other-user' },
     ]) {
       expect(
-        await validate(plainToInstance(ResetPasswordOtpDto, malformed), validationOptions),
+        await validate(plainToInstance(VerifyOtpDto, malformed), validationOptions),
       ).not.toEqual([]);
     }
   });

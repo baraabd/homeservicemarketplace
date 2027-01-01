@@ -164,6 +164,12 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
         (await admin.request(draftAccess, { method: 'POST', body: reason })).body.description,
       ).toEqual(privateDraft);
       const job = await admin.request<ActivityRequest>(root + '/requests/' + requestId);
+      expect(job.body.publicCode).toMatch(/^R[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/u);
+      const byCode = await admin.request<ActivityRequest>(
+        root + '/requests/' + job.body.publicCode,
+      );
+      expect(byCode.body.publicCode).toBe(job.body.publicCode);
+      expect(byCode.body.id).toBe(requestId);
       expect(job.body.winner?.id).toBe(booking.bidId);
       expect(job.body.invited?.providerId).toBe(alternate.id);
       expect(job.body.bidCount).toBe(2);

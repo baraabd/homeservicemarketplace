@@ -263,12 +263,10 @@ const northOf = (from: { lat: number; lng: number }, km: number) => ({
 async function registerSeeker(): Promise<Account> {
   const jar = newJar();
   const email = `r09-seeker-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  const password = `R09-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'R09',
       lastName: 'Seeker',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -280,7 +278,7 @@ async function registerSeeker(): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'R09 seeker OTP should verify').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 /**

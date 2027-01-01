@@ -13,7 +13,7 @@ const provider = {
   displayName: 'Ada Provider',
   status: 'DRAFT',
   availableActions: ['approve', 'reject'],
-  passwordHash: 'SECRET_HASH',
+  codeHash: 'SECRET_HASH',
   mfaSecret: 'SECRET_TOKEN',
 };
 const empty = { items: [], nextCursor: null };

@@ -80,7 +80,6 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
    *  concurrency tests below would start failing for the wrong reason, and a
    *  real regression in them would be invisible behind the lock. */
   const PROVIDER_C = addr('durable-c');
-  const PASSWORD = 'Durable!Passw0rd';
 
   /**
    * The outbox queue, held SHARED for this suite's whole run.
@@ -108,6 +107,8 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
 
   const ENV: Record<string, string> = {
     NODE_ENV: 'test',
+    // This disposable app shares one loopback address across its synthetic users.
+    AUTH_REGISTER_THROTTLE_LIMIT: '500',
     JWT_ACCESS_SECRET: SECRET,
     AUTH_REQUIRE_EMAIL_VERIFICATION: 'true',
     // Off: this suite is about DRAFT persistence. The work-access and
@@ -152,9 +153,9 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
       (m) => m.to === email,
     );
     const last = messages[messages.length - 1];
-    if (!last) throw new Error(`no mail was sent to ${email}`);
+    if (!last) throw new Error('No mail was sent to the fixture');
     const code = /\b(\d{6})\b/.exec(`${last.text ?? ''} ${last.html ?? ''}`);
-    if (!code) throw new Error(`no 6-digit code in the mail to ${email}`);
+    if (!code) throw new Error('No six-digit code in the delivery');
     return code[1];
   }
 
@@ -178,7 +179,6 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
       .post('/v1/auth/register')
       .send({
         email,
-        password: PASSWORD,
         firstName: 'Dur',
         lastName: 'Able',
         legalAcceptance: currentLegalAcceptance(),
@@ -206,7 +206,7 @@ d('Phase 4 — onboarding persistence is durable across sessions (real Postgres 
     const challenge = await request(http)
       .post('/v1/auth/login')
       .set('X-Client-Kind', 'web')
-      .send({ email, password: PASSWORD })
+      .send({ email })
       .expect(200);
 
     const verified = await request(http)

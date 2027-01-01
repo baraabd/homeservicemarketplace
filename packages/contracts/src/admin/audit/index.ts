@@ -7,7 +7,7 @@
 // service layer of the admin sprints (6.1, 6.2, 6.3, 6.5).
 //
 // Sensitive keys in `metadata.previousValue` / `metadata.newValue`
-// (passwordHash, JWT_SECRET, DATABASE_URL, refreshToken, STRIPE_SECRET)
+// (JWT_SECRET, DATABASE_URL, refreshToken, STRIPE_SECRET)
 // are redacted server-side to "<redacted>" before they leave the API.
 
 // ─── Legacy surface ─────────────────────────────────────────────
@@ -59,7 +59,7 @@ export function adminAuditCategory(type: string): AdminAuditCategory {
   if (type.startsWith('VERIFICATION_')) return 'IDENTITY';
   if (/^(ADMIN_)?(DISPUTE|SUPPORT)_/.test(type)) return 'SUPPORT';
   if (
-    /^(LOGIN|LOGOUT|PASSWORD|REFRESH|SESSION|MFA|OAUTH|OTP|PHONE|EMAIL|USER|ROLE|ADMIN_ACCESS|ADMIN_USER)_?/.test(
+    /^(LOGIN|LOGOUT|REFRESH|SESSION|MFA|OAUTH|OTP|PHONE|EMAIL|USER|ROLE|ADMIN_ACCESS|ADMIN_USER)_?/.test(
       type,
     )
   )

@@ -1,4 +1,4 @@
-import { lazy, useState, type FormEvent } from 'react';
+import { lazy, useState } from 'react';
 import {
   Link,
   NavLink,
@@ -8,8 +8,9 @@ import {
   useNavigate,
   useParams,
 } from 'react-router';
-import { isAxiosError } from 'axios';
-import { Activity, LockKeyhole, LogOut, Radio, ShieldCheck } from 'lucide-react';
+import { LoginScreen } from '../../components/auth/AuthScreens';
+import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
+import { Activity, LogOut, Radio, ShieldCheck } from 'lucide-react';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useAuth } from '../../../lib/auth-provider';
 import { sanitizeAuthReturnTo } from '../../../lib/auth-return-to';
@@ -18,28 +19,6 @@ import { TechnicalMonitor } from './TechnicalMonitor';
 import './technical-monitor.css';
 
 const RealtimeDashboard = lazy(() => import('./RealtimeDashboard'));
-
-const signInErrors = {
-  credentials: {
-    ar: 'تعذر الدخول بهذه البيانات. تحقق من البريد وكلمة المرور المخصصين للفريق التقني.',
-    en: 'Sign-in failed. Check your dedicated team email and password.',
-  },
-  limit: {
-    ar: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
-    en: 'Too many attempts. Wait a little before trying again.',
-  },
-  unavailable: {
-    ar: 'تعذر تأكيد الدخول الآن. تحقق من الاتصال ثم أعد المحاولة.',
-    en: 'Sign-in could not be confirmed. Check your connection and try again.',
-  },
-};
-
-function signInIssue(failure: unknown): keyof typeof signInErrors {
-  const status = isAxiosError(failure) ? failure.response?.status : undefined;
-  if (status === 429) return 'limit';
-  if (status === 400 || status === 401 || status === 403) return 'credentials';
-  return 'unavailable';
-}
 
 function safeTechnicalTarget(raw: unknown) {
   const target = sanitizeAuthReturnTo(raw);
@@ -60,10 +39,9 @@ export function TechnicalLoginPage() {
 function TechnicalLogin() {
   const { lang, dir } = useLang();
   const ar = lang === 'ar';
-  const { user, isLoading, isAuthenticated, technicalLogin, logout, logoutState } = useAuth();
+  const { user, isLoading, isAuthenticated, login, verifyOtp, resendOtp, logout, logoutState } =
+    useAuth();
   const location = useLocation();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<keyof typeof signInErrors | null>(null);
   const returnTo = safeTechnicalTarget((location.state as { returnTo?: unknown } | null)?.returnTo);
   if (isLoading)
     return (
@@ -71,34 +49,7 @@ function TechnicalLogin() {
         {ar ? 'جارٍ التحقق من الجلسة…' : 'Checking session…'}
       </p>
     );
-  // Only a confirmed team session can enter the portal, including after a fresh sign-in.
   if (user?.roles.includes('technical')) return <Navigate to={returnTo} replace />;
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-    const form = event.currentTarget;
-    const fields = new FormData(form);
-    setPending(true);
-    setError(null);
-    try {
-      await technicalLogin(
-        String(fields.get('email') ?? '').trim(),
-        String(fields.get('password') ?? ''),
-      );
-      form.reset();
-    } catch (failure) {
-      setError(signInIssue(failure));
-      const password = form.elements.namedItem('password');
-      if (password instanceof HTMLInputElement) {
-        password.value = '';
-        password.focus();
-      }
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
     <main className="tm-login tm-panel" dir={dir} lang={lang}>
       <section className="tm-card tm-login-card tm-stack" aria-labelledby="technical-login-title">
@@ -109,14 +60,14 @@ function TechnicalLogin() {
           <LangToggle />
         </div>
         <div>
-          <p className="tm-muted">FixNow · {ar ? 'الفريق التقني' : 'Technical team'}</p>
+          <p className="tm-muted">BAmrak · {ar ? 'الفريق التقني' : 'Technical team'}</p>
           <h1 id="technical-login-title" className="tm-heading">
             {ar ? 'بوابة مراقبة الأخطاء' : 'Incident response portal'}
           </h1>
           <p className="tm-muted">
             {ar
-              ? 'استخدم البريد وكلمة المرور اللذين زوّدك بهما مدير المنصة. لا تحتاج إلى رمز تحقق.'
-              : 'Use the team email and password provided by your administrator. No verification code is needed.'}
+              ? 'استخدم البريد الإلكتروني المخصص للفريق لتلقّي رمز تحقق.'
+              : 'Use your team email to receive a verification code.'}
           </p>
         </div>
         {isAuthenticated ? (
@@ -131,44 +82,17 @@ function TechnicalLogin() {
             </button>
           </div>
         ) : (
-          <form
-            className="tm-stack"
-            aria-busy={pending}
-            onSubmit={(event) => void submit(event)}
-            onInput={() => setError(null)}
-          >
-            <label className="tm-field">
-              {ar ? 'البريد الإلكتروني' : 'Email'}
-              <input
-                className="tm-input"
-                name="email"
-                type="email"
-                dir="ltr"
-                autoComplete="username"
-                maxLength={254}
-                required
-                readOnly={pending}
-              />
-            </label>
-            <label className="tm-field">
-              {ar ? 'كلمة المرور' : 'Password'}
-              <input
-                className="tm-input"
-                name="password"
-                type="password"
-                dir="ltr"
-                autoComplete="current-password"
-                maxLength={128}
-                required
-                readOnly={pending}
-                aria-describedby={error ? 'technical-login-error' : undefined}
-              />
-            </label>
-            {error && (
-              <p className="tm-error" role="alert" id="technical-login-error">
-                {signInErrors[error][lang]}
-              </p>
-            )}
+          <div className="tm-stack">
+            <LoginScreen
+              embedded
+              technical
+              channel="email"
+              configuration={{ status: 'ready' }}
+              experience={AUTH_EXPERIENCES.admin}
+              onLogin={(email) => login({ email })}
+              onOtpVerify={verifyOtp}
+              onOtpResend={resendOtp}
+            />
             {logoutState === 'unconfirmed' && (
               <p className="tm-warning">
                 {ar
@@ -176,22 +100,12 @@ function TechnicalLogin() {
                   : 'The server could not confirm the previous sign-out.'}
               </p>
             )}
-            <button className="tm-button tm-button-primary w-full" disabled={pending}>
-              <LockKeyhole size={17} aria-hidden="true" />
-              {pending
-                ? ar
-                  ? 'جارٍ الدخول…'
-                  : 'Signing in…'
-                : ar
-                  ? 'الدخول للفريق التقني'
-                  : 'Sign in to technical portal'}
-            </button>
-          </form>
+          </div>
         )}
         <p className="tm-muted">
           {ar
-            ? 'لإنشاء حساب أو استعادة كلمة المرور، تواصل مع مدير المنصة.'
-            : 'For account creation or password recovery, contact your platform administrator.'}
+            ? 'لإنشاء حساب تقني، تواصل مع مدير المنصة.'
+            : 'For account creation, contact your platform administrator.'}
         </p>
         <div className="tm-row tm-between">
           {!isAuthenticated && (

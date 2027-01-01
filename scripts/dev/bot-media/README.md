@@ -1,8 +1,8 @@
 # Local electrician account
 
-Run `pnpm --filter @homeservicemarketplace/api build` then `node scripts/dev/provider-bot.cjs` in the repository root with the native development API, a migrated and development-seeded local database, local disk storage and local Mailpit. The second command prompts for a password without displaying it. It never resets an existing account. Stop API watch mode before the build and restart it afterwards.
+Run `pnpm --filter @homeservicemarketplace/api build` then `node scripts/dev/provider-bot.cjs` in the repository root with the native development API, a migrated and development-seeded local database, local disk storage and local Mailpit. It never resets an existing account. Stop API watch mode before the build and restart it afterwards.
 
-Choose the provider app and sign in with `bot@bot.com`, the password you entered and the code from [Mailpit](http://localhost:8025). The local admin must have selected email under authentication settings. Switching the channel affects all local sign-ins. The command never changes the channel.
+Choose the provider app and sign in with `bot@bot.com`, the code from [Mailpit](http://localhost:8025). Select email to use the local SMTP sink.
 
 The generated images in this directory are synthetic. The robot tile is the only permitted identity placeholder. Approval and verification represent test data only. This command creates no production accounts and sends no email.
 

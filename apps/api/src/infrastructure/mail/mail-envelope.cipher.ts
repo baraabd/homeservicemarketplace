@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } f
 
 // R21 — sealing for EmailDelivery.envelope.
 //
-// An AUTH intent carries a one-time code or reset token until the provider
+// An AUTH intent carries a one-time code until the provider
 // accepts it, so it must not sit in Postgres in clear text: a database backup,
 // a read replica or an operator query would otherwise be an account-takeover
 // kit. AES-256-GCM with the row's messageKey as associated data: a ciphertext

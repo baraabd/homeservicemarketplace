@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { PrismaTx, TokenPurpose, VerificationToken } from '@homeservicemarketplace/database';
+import {
+  Prisma,
+  type PrismaTx,
+  type TokenPurpose,
+  type VerificationToken,
+} from '@homeservicemarketplace/database';
 
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -8,7 +13,8 @@ export interface CreateVerificationTokenInput {
   tokenHash: string;
   purpose: TokenPurpose;
   expiresAt: Date;
-  // OTP-only. Link tokens leave these null.
+  sessionId?: string;
+  signupData?: Prisma.InputJsonObject;
   challengeId?: string | null;
   deliveryChannel?: string | null;
   deliveryTarget?: string | null;
@@ -26,36 +32,15 @@ export class VerificationTokenRepository {
     return this.db(tx).verificationToken.create({ data: input });
   }
 
-  findByHash(tokenHash: string, tx?: PrismaTx): Promise<VerificationToken | null> {
-    return this.db(tx).verificationToken.findUnique({ where: { tokenHash } });
-  }
-
-  // Use the database clock at the conditional write, not a timestamp captured
-  // before waiting for another transaction. Purpose and single-use are atomic.
-  // Prisma stores these timestamp-without-time-zone fields as UTC. Normalize
-  // the database clock so expiry and usedAt do not depend on the session zone.
-  async consume(
-    tokenHash: string,
-    purpose: TokenPurpose,
-    tx?: PrismaTx,
-  ): Promise<VerificationToken | null> {
-    const rows = await this.db(tx).$queryRaw<VerificationToken[]>`
-      UPDATE "VerificationToken" SET "usedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
-      WHERE "tokenHash" = ${tokenHash} AND "purpose"::text = ${purpose}
-        AND "usedAt" IS NULL AND "expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
-      RETURNING *`;
-    return rows[0] ?? null;
-  }
-
   invalidateAllForUser(userId: string, tx: PrismaTx): Promise<{ count: number }> {
     return tx.verificationToken.updateMany({
       where: { userId, usedAt: null },
-      data: { usedAt: new Date() },
+      data: { usedAt: new Date(), signupData: Prisma.DbNull },
     });
   }
 
   // Invalidate any outstanding tokens of a purpose for a user. Used when
-  // re-issuing: prevents multiple live reset codes from coexisting.
+  // re-issuing: prevents multiple live codes from coexisting.
   invalidateOutstanding(
     userId: string,
     purpose: TokenPurpose,
@@ -63,7 +48,7 @@ export class VerificationTokenRepository {
   ): Promise<{ count: number }> {
     return this.db(tx).verificationToken.updateMany({
       where: { userId, purpose, usedAt: null },
-      data: { usedAt: new Date() },
+      data: { usedAt: new Date(), signupData: Prisma.DbNull },
     });
   }
 
@@ -80,11 +65,11 @@ export class VerificationTokenRepository {
     maxAttempts = 5,
   ): Promise<VerificationToken | null> {
     const rows = await this.db(tx).$queryRaw<VerificationToken[]>`
-      UPDATE "VerificationToken" SET "usedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+      UPDATE "VerificationToken" SET "usedAt" = (clock_timestamp() AT TIME ZONE 'UTC'), "signupData" = NULL
       WHERE "challengeId" = ${challengeId} AND "tokenHash" = ${tokenHash}
         AND "usedAt" IS NULL AND "expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
         AND "attemptCount" < ${maxAttempts}
-        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP', 'PASSWORD_RESET_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP')
+        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP')
       RETURNING *`;
     return rows[0] ?? null;
   }
@@ -103,7 +88,7 @@ export class VerificationTokenRepository {
       WHERE "challengeId" = ${challengeId} AND "tokenHash" = ${expectedHash}
         AND "usedAt" IS NULL AND "expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
         AND "attemptCount" < ${maxAttempts}
-        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP', 'PASSWORD_RESET_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP')
+        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP')
       RETURNING *`;
     return rows[0] ?? null;
   }
@@ -126,7 +111,8 @@ export class VerificationTokenRepository {
       WHERE "challengeId" = ${challengeId} AND "tokenHash" = ${expectedHash}
         AND "usedAt" IS NULL AND "expiresAt" > (clock_timestamp() AT TIME ZONE 'UTC')
         AND "attemptCount" < ${limits.attempts} AND "resendCount" < ${limits.resends}
-        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP', 'PASSWORD_RESET_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP')
+        AND "purpose" IN ('REGISTRATION_OTP', 'LOGIN_OTP')
+        AND "sessionId" IS NULL
       RETURNING "id"`;
     return rows.length === 1;
   }

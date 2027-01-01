@@ -1,6 +1,6 @@
 import type { RoleName } from '../enums/role-name';
 
-// Returned by /auth/login and /auth/refresh.
+// Returned by /auth/verify-otp and /auth/refresh.
 //
 // Web clients receive tokens via HttpOnly cookies and therefore see
 // `tokens: null`. Mobile clients receive `tokens: { accessToken, refreshToken,
@@ -13,6 +13,7 @@ export interface AuthTokens {
 
 export interface AuthResponse {
   userId: string;
+  publicCode?: string;
   roles: RoleName[];
   mfaRequired: boolean;
   tokens: AuthTokens | null;

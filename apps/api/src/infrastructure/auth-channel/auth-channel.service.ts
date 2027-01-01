@@ -44,7 +44,7 @@ export class AuthChannelService {
   async getPublicConfig(tx?: PrismaTx): Promise<AuthChannelConfiguration> {
     // Availability is a separate capability: losing provider configuration must
     // not hide the selected method or prevent an operator's explicit rollback.
-    // New sign-ins use only this selected method; sending still fails closed.
+    // This is the preferred channel. Each challenge has its own immutable destination.
     return {
       otpChannel: await this.getSelectedChannel(tx),
       whatsappAvailable: this.whatsapp.isConfigured(),
@@ -62,7 +62,7 @@ export class AuthChannelService {
 
   /** Run under the settings transaction and account lock. A switch cannot
    * remove the operator's own verified way back into the platform. New sign-ins
-   * use only the selected method; issued challenges retain their bound contact. */
+   * default to the selected method. Existing challenges retain their bound contact. */
   async assertSelectable(channel: unknown, adminUserId: string, tx: PrismaTx): Promise<void> {
     // The global channel also controls the primary administrator's next login.
     // Only that account may switch it or restore the default once designated.

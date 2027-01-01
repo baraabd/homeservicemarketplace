@@ -1226,7 +1226,7 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
     expect(live.events).toEqual([]);
   });
 
-  it.each(['logout-all', 'password-reset'] as const)(
+  it.each(['logout-all'] as const)(
     'applies committed %s session authority to both replicas and leaves another user connected',
     async (reason) => {
       const owner = await actor(`revoke-${reason}`);
@@ -1250,7 +1250,6 @@ d('R25 two API replicas, real PostgreSQL/Redis and authorized REST recovery', ()
       const secondSocket = await connect(b, second);
       const unaffected = await connect(a, actors.get('other')!);
       // Exercise the same durable repository and post-commit bus used by IAM.
-      // Endpoint/password-hash validation remains in the existing IAM suite.
       expect(await b.app.get(SessionRepository).revokeAllForUser(owner.id)).toEqual({ count: 2 });
       b.app.get(SecurityEventsBus).emitAllSessionsRevoked({ userId: owner.id, reason });
       await eventually(

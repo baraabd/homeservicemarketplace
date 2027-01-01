@@ -46,13 +46,11 @@ async function apiGeneration(jar) {
 async function verifiedAccount(role) {
   const jar = newJar();
   const email = `r27-${role}-${tag()}@perf.local`;
-  const password = `R27-${randomUUID()}-Aa1!`;
   const registered = expectStatus(
     await api(jar, '/v1/auth/register', {
       method: 'POST',
       body: {
         email,
-        password,
         firstName: 'Perf',
         lastName: role,
         ...((await apiGeneration(jar)).legalAcceptance
@@ -209,15 +207,14 @@ export async function acceptBid(seeker, requestId, bidId) {
   return accepted.body.booking.id;
 }
 
-/** The seeded development admin, signed in by password + OTP. */
+/** The seeded development admin, signed in by OTP. */
 export async function adminSession() {
   const jar = newJar();
   const email = 'test1@admin.com';
   const login = expectStatus(
     await api(jar, '/v1/auth/login', {
       method: 'POST',
-      // Development seed credential printed by `database seed`; lane-only DB.
-      body: { email, password: 'DevAdmin123!' },
+      body: { email },
     }),
     200,
     'admin login',

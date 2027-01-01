@@ -8,28 +8,15 @@ import {
   Patch,
   Post,
   Query,
-  Req,
-  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { randomBytes } from 'node:crypto';
-import type { Request, Response } from 'express';
-import type { AuthResponse } from '@homeservicemarketplace/contracts';
-import { AppConfigService } from '../../config/app-config.service';
 import { RateLimitStore } from '../../infrastructure/throttle/rate-limit.store';
 import { AppError } from '../../shared/errors/app-error';
 import { CurrentUser } from '../iam/authentication/decorators/current-user.decorator';
-import { Public } from '../iam/authentication/decorators/public.decorator';
 import { TechnicalAccess } from '../iam/authentication/decorators/technical-access.decorator';
 import { CsrfGuard } from '../iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../iam/authentication/guards/jwt-auth.guard';
-import {
-  accessCookieOptions,
-  authCookieNames,
-  csrfCookieOptions,
-  refreshCookieOptions,
-} from '../iam/authentication/helpers/cookies';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { Permissions } from '../iam/authorization/decorators/permissions.decorator';
 import { Roles } from '../iam/authorization/decorators/roles.decorator';
@@ -47,56 +34,10 @@ import {
   CreateTechnicalAccountDto,
   ListTechnicalIncidentsDto,
   ReportTechnicalIncidentDto,
-  TechnicalLoginDto,
   UpdateTechnicalAccountDto,
   UpdateTechnicalIncidentDto,
 } from './technical-monitor.dto';
 import { TechnicalStaffGuard } from './technical-staff.guard';
-
-@Controller({ path: 'technical/auth', version: '1' })
-export class TechnicalAuthController {
-  constructor(
-    private readonly auth: TechnicalAuthService,
-    private readonly config: AppConfigService,
-  ) {}
-
-  @Public()
-  @Post('login')
-  @HttpCode(HttpStatus.OK)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  async login(
-    @Body() body: TechnicalLoginDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthResponse> {
-    const result = await this.auth.login(body.email, body.password, {
-      device: {
-        ipAddress: req.ip ?? 'unknown',
-        userAgent: req.header('user-agent') ?? 'unknown',
-        clientKind: 'WEB',
-      },
-      requestId: typeof req.id === 'string' ? req.id : null,
-    });
-    const names = authCookieNames(this.config);
-    res.cookie(
-      names.access,
-      result.issued.access.token,
-      accessCookieOptions(this.config, result.issued.access.ttlSeconds),
-    );
-    res.cookie(
-      names.refresh,
-      result.issued.refresh.raw,
-      refreshCookieOptions(this.config, result.issued.refresh.expiresAt),
-    );
-    res.cookie(
-      names.csrf,
-      randomBytes(24).toString('base64url'),
-      csrfCookieOptions(this.config, result.issued.refresh.expiresAt),
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    return { userId: result.user.id, roles: ['technical'], mfaRequired: false, tokens: null };
-  }
-}
 
 @TechnicalAccess()
 @UseGuards(JwtAuthGuard, CsrfGuard)

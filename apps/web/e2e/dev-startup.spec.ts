@@ -106,7 +106,7 @@ test('the public selector renders when the API is unavailable', async ({ page })
   await phone.fill('2025550123');
   await phone.press('Enter');
   await expect(phone).toHaveValue('2025550123');
-  await expect(page.locator('input[type="email"], input[type="password"]')).toHaveCount(0);
+  await expect(page.locator('input[type="email"]')).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Send verification code', exact: true }),
   ).toBeDisabled();

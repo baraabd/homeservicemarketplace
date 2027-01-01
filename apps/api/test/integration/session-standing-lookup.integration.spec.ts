@@ -78,7 +78,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       expiresAt: expect.any(Date),
       user: { id: userId, status: 'ACTIVE', isActive: true, deletedAt: null },
     });
-    expect(queries[0]).not.toMatch(/passwordHash|tokenHash|mfaSecret/);
+    expect(queries[0]).not.toMatch(/tokenHash|mfaSecret/);
     expect(queries[0]).toContain('$1');
     expect(queries[0]).not.toContain(sessionId);
   });

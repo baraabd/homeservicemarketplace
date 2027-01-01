@@ -45,7 +45,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   // runs (ignoreExpiration is false, and issuer/audience are pinned).
   //
   // The stateful half is here. Previously this only asked whether the ACCOUNT
-  // was in good standing, which meant logout / logout-all / password reset /
+  // was in good standing, which meant logout / logout-all /
   // refresh rotation left the already-issued access token working until it
   // expired. It now validates the specific Session row the token was minted
   // for, so those revocations take effect on the very next request. See

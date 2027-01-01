@@ -876,6 +876,7 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
   const latestBooking = row.bookings && row.bookings.length > 0 ? row.bookings[0] : null;
   return {
     id: row.id,
+    publicCode: row.publicCode,
     ...(row.targetProviderId ? { isDirectBooking: true } : {}),
     currency: requestCurrency(row.currency),
     amountScale: APPROVED_CURRENCY_SCALES[requestCurrency(row.currency)],

@@ -2,8 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 // D-2 / D-4 — post-commit security notifications.
 //
-// When a security-sensitive mutation commits (logout, logout-all, password
-// reset, admin suspend/lock, role change, provider status change), two things
+// When a security-sensitive mutation commits (logout, logout-all, account changes, admin suspend/lock, role change, provider status change), two things
 // must happen:
 //
 //   1. the REST surface must stop accepting the affected access tokens — that
@@ -46,7 +45,7 @@ export interface SessionRevokedEvent {
 export interface AllSessionsRevokedEvent {
   userId: string;
   /** Why every session was killed — audit/log context only, never authz. */
-  reason: 'logout-all' | 'password-reset' | 'account-suspended' | 'roles-changed';
+  reason: 'logout-all' | 'account-suspended' | 'roles-changed';
 }
 
 export interface RolesChangedEvent {

@@ -172,7 +172,6 @@ d('Sprint 9B.22 public profile preview (real Postgres)', () => {
         data: {
           id: userId,
           email: `${userId}@example.test`,
-          passwordHash: 'x',
           firstName: 'A',
           lastName: 'B',
         },

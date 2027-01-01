@@ -18,7 +18,6 @@ const viewer = {
 vi.mock('../../../lib/auth-provider', () => ({ useAuth: () => ({ user: viewer }) }));
 
 const ACCOUNTS = '/v1/technical/accounts';
-const PASSWORD = 'Synthetic-password-2026!';
 const RAW_FAILURE = 'private-server-detail /restricted/storage token=do-not-display';
 const account: TechnicalAccountSummary = {
   id: 'technical-member',
@@ -74,19 +73,11 @@ function fillCreationForm(lang: 'en' | 'ar' = 'en') {
   fireEvent.change(screen.getByLabelText(ar ? 'البريد الإلكتروني' : 'Email'), {
     target: { value: 'new-responder@example.test' },
   });
-  fireEvent.change(
-    screen.getByLabelText(
-      ar ? 'كلمة مرور جديدة (12 حرفًا على الأقل)' : 'New password (at least 12 characters)',
-    ),
-    { target: { value: PASSWORD } },
-  );
 }
 
 async function expectMutationCredentialsReleased() {
   // An observer reset alone is insufficient if the cache retains variables or an Axios config.
   await waitFor(() => expect(client.getMutationCache().getAll()).toHaveLength(0));
-  expect(JSON.stringify(client.getQueryData(technicalKeys.accounts))).not.toContain(PASSWORD);
-  expect(document.body.textContent).not.toContain(PASSWORD);
   expect(document.body.textContent).not.toContain(RAW_FAILURE);
 }
 
@@ -132,7 +123,7 @@ describe('administrator technical team accounts', () => {
   });
 
   it.each(['en', 'ar'] as const)(
-    '%s: creates a dedicated account, refreshes the list and clears password state',
+    '%s: creates a dedicated account, refreshes the list and clears form state',
     async (lang) => {
       const ar = lang === 'ar';
       const created = {
@@ -157,10 +148,6 @@ describe('administrator technical team accounts', () => {
         '/technical/login',
       );
       fillCreationForm(lang);
-      const passwordLabel = ar
-        ? 'كلمة مرور جديدة (12 حرفًا على الأقل)'
-        : 'New password (at least 12 characters)';
-      expect(screen.getByLabelText(passwordLabel)).toHaveAttribute('type', 'password');
       fireEvent.click(
         screen.getByRole('button', {
           name: ar ? 'إنشاء حساب تقني' : 'Create technical account',
@@ -175,7 +162,6 @@ describe('administrator technical team accounts', () => {
       expect(mock.history.post).toHaveLength(1);
       expect(JSON.parse(mock.history.post[0].data)).toEqual({
         email: 'new-responder@example.test',
-        password: PASSWORD,
         firstName: 'New',
         lastName: 'Responder',
       });
@@ -183,38 +169,31 @@ describe('administrator technical team accounts', () => {
       expect(client.getQueryState(['admin', 'users', 'list', {}])?.isInvalidated).toBe(true);
       expect(client.getQueryState(['admin', 'roles'])?.isInvalidated).toBe(true);
       expect(mock.history.get.filter((request) => request.url === ACCOUNTS)).toHaveLength(2);
-      expect(screen.queryByLabelText(passwordLabel)).toBeNull();
       await expectMutationCredentialsReleased();
 
       fireEvent.click(screen.getByRole('button', { name: ar ? 'إضافة عضو' : 'Add team member' }));
-      expect(screen.getByLabelText(passwordLabel)).toHaveValue('');
       expect(screen.getByLabelText(ar ? 'البريد الإلكتروني' : 'Email')).toHaveValue('');
     },
   );
 
   it.each([
     [409, 'This email belongs to an existing account. Use a dedicated team email.'],
-    [400, 'Check both names, the email address and the password (12–128 characters).'],
+    [400, 'Check both names and the email address.'],
     [403, 'You do not have permission to create technical accounts.'],
     [429, 'The creation limit has been reached. Wait before trying again.'],
     [503, 'Could not confirm account creation. Refresh the team list before trying again.'],
   ])(
     'handles creation failure %i without exposing server details or retaining mutation credentials',
     async (status, notice) => {
-      mock.onPost(ACCOUNTS).reply(status, { message: RAW_FAILURE, password: PASSWORD });
+      mock.onPost(ACCOUNTS).reply(status, { message: RAW_FAILURE });
       show();
       await screen.findByText(account.displayName);
       fillCreationForm();
       fireEvent.click(screen.getByRole('button', { name: 'Create technical account' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(notice);
-      expect(screen.getByLabelText('New password (at least 12 characters)')).toHaveValue('');
       expect(screen.getByRole('button', { name: 'Create technical account' })).toBeEnabled();
       expect(screen.getByLabelText('Email')).toHaveValue('new-responder@example.test');
-      expect(screen.getByLabelText('New password (at least 12 characters)')).toHaveAttribute(
-        'type',
-        'password',
-      );
       expect(screen.queryByText(/Technical account created/)).toBeNull();
       expect(mock.history.get).toHaveLength(1);
       await expectMutationCredentialsReleased();
@@ -241,8 +220,6 @@ describe('administrator technical team accounts', () => {
     ['First name', '    '],
     ['Last name', '  '],
     ['Email', 'team@local'],
-    ['New password (at least 12 characters)', ' '.repeat(12)],
-    ['New password (at least 12 characters)', '🌻'.repeat(6)],
   ])('focuses invalid %s and prevents a rejected request', async (name, value) => {
     show();
     await screen.findByText(account.displayName);
@@ -278,7 +255,7 @@ describe('administrator technical team accounts', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
     expect(await screen.findByText('Inactive')).toBeVisible();
     expect(JSON.parse(mock.history.patch[0].data)).toEqual({ active: false });
-    expect(screen.getByRole('status')).toHaveTextContent('deactivation revoke existing sessions');
+    expect(screen.getByRole('status')).toHaveTextContent('Deactivation revokes existing sessions');
     await expectMutationCredentialsReleased();
 
     fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
@@ -286,55 +263,6 @@ describe('administrator technical team accounts', () => {
     expect(mock.history.patch).toHaveLength(2);
     expect(JSON.parse(mock.history.patch[1].data)).toEqual({ active: true });
     expect(screen.getByRole('button', { name: 'Deactivate' })).toBeEnabled();
-    await expectMutationCredentialsReleased();
-  });
-
-  it('resets the password field immediately, sends only the password intent and releases cached secrets', async () => {
-    let finish!: () => void;
-    const response = new Promise<[number, TechnicalAccountSummary]>((resolve) => {
-      finish = () => resolve([200, account]);
-    });
-    mock.onPatch(`${ACCOUNTS}/${account.id}`).reply(() => response);
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
-    const password = screen.getByLabelText('New password');
-    expect(password).toHaveAttribute('type', 'password');
-    fireEvent.change(password, { target: { value: PASSWORD } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-
-    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
-    expect(JSON.parse(mock.history.patch[0].data)).toEqual({ password: PASSWORD });
-    expect(password).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled();
-    finish();
-    await screen.findByText(
-      'Account updated. Password changes and deactivation revoke existing sessions.',
-    );
-    expect(screen.queryByLabelText('New password')).toBeNull();
-    await expectMutationCredentialsReleased();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
-    expect(screen.getByLabelText('New password')).toHaveValue('');
-    expect(screen.getByText('Active')).toBeVisible();
-  });
-
-  it('keeps the existing account state and hides raw details after a refused password update', async () => {
-    mock.onPatch(`${ACCOUNTS}/${account.id}`).reply(503, {
-      message: RAW_FAILURE,
-      password: PASSWORD,
-    });
-    show();
-    fireEvent.click(await screen.findByRole('button', { name: 'Change password' }));
-    fireEvent.change(screen.getByLabelText('New password'), { target: { value: PASSWORD } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save password' }));
-
-    expect(await screen.findByRole('status')).toHaveTextContent(
-      'Account update failed. Please retry.',
-    );
-    expect(screen.getByLabelText('New password')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'Save password' })).toBeEnabled();
-    expect(screen.getByText('Active')).toBeVisible();
-    expect(screen.queryByText(/Account updated/)).toBeNull();
     await expectMutationCredentialsReleased();
   });
 

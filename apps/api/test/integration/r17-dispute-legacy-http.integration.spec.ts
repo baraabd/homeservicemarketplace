@@ -1,7 +1,7 @@
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // R17-C — the legacy admin dispute tickets through the real AppModule: real
-// password/OTP sessions, real JWT/Roles/CSRF guards, real PostgreSQL. Nothing
+// OTP sessions, real JWT/Roles/CSRF guards, real PostgreSQL. Nothing
 // is stubbed between the HTTP request and the database.
 //
 // docs/production-readiness/r17/R17_C_DISPUTES.md

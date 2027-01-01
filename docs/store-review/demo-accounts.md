@@ -4,14 +4,14 @@ The review service runs an isolated copy of the real API and UI with a synthetic
 
 ## Reviewer instructions
 
-Give each reviewer the **review build** pointing at the dedicated review API. In the private app access fields for the relevant store, supply the matching email, password and six-digit verification code from the operator's secret vault. Keep these out of the app bundle, repository, support tickets and screenshots.
+Give each reviewer the **review build** pointing at the dedicated review API. In the private app access fields for the relevant store, supply the matching email and six-digit verification code from the operator's secret vault. Keep these out of the app bundle, repository, support tickets and screenshots.
 
 | Sign in with email                       | Try this journey                                                                                                                     |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `customer@store-review.example.test`     | Browse services, open the scheduled plumbing job in Bookings and message the technician. Another request has a 35,000 SYP quotation. |
 | `professional@store-review.example.test` | Open the professional workspace and My offers. View the accepted 50,000 SYP job, reply to chat or open the pending bid.              |
 
-Enter the supplied code on the normal verification screen. No mailbox, personal phone or SMS is needed. The password and code stay valid until rotation or revocation. Each successful login consumes its challenge. Fresh challenges and resends for the same account accept the same review code. Failed attempts, challenge expiry, session expiry and lockouts still apply.
+Enter the supplied code on the normal verification screen. No mailbox, personal phone or SMS is needed. The code stays valid until rotation or revocation. Each successful login consumes its challenge. Fresh challenges and resends for the same account accept the same review code. Failed attempts, challenge expiry, session expiry and lockouts still apply.
 
 The approved professional has a local work grant, no identity-verification claim and no paid subscription. The scheduled job occupies a free-plan slot. Finish it before bidding on another open request. Changes, completed jobs and deletions persist, so reserve destructive journeys for a separate disposable instance. Use synthetic data only. Real deliveries, charges, push and outbound communications are unavailable here.
 
@@ -39,13 +39,12 @@ The approved professional has a local work grant, no identity-verification claim
 
 3. Inject the following secrets using a secret manager. Never print them or pass values on a command line.
 
-   | Variable                                                               | Required value                                                                                                       |
-   | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-   | `DATABASE_URL`                                                         | `postgresql://hsm_store_review:<encoded-password>@127.0.0.1:55458/hsm_store_review` with no query or fragment        |
-   | `JWT_ACCESS_SECRET`                                                    | Independent cryptographically random signing secret of at least 32 characters                                        |
-   | `STORE_REVIEW_CODE_KEY`                                                | Separate 32 random bytes, standard Base64 encoded. Persist alongside the database backup in separate secure custody. |
-   | `STORE_REVIEW_CUSTOMER_PASSWORD`, `STORE_REVIEW_PROFESSIONAL_PASSWORD` | Two distinct randomly generated passwords of 20–128 printable ASCII characters without spaces                        |
-   | `STORE_REVIEW_CUSTOMER_CODE`, `STORE_REVIEW_PROFESSIONAL_CODE`         | Two distinct independently generated six-digit strings                                                               |
+   | Variable                                                       | Required value                                                                                                       |
+   | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+   | `DATABASE_URL`                                                 | `postgresql://hsm_store_review:<encoded-password>@127.0.0.1:55458/hsm_store_review` with no query or fragment        |
+   | `JWT_ACCESS_SECRET`                                            | Independent cryptographically random signing secret of at least 32 characters                                        |
+   | `STORE_REVIEW_CODE_KEY`                                        | Separate 32 random bytes, standard Base64 encoded. Persist alongside the database backup in separate secure custody. |
+   | `STORE_REVIEW_CUSTOMER_CODE`, `STORE_REVIEW_PROFESSIONAL_CODE` | Two distinct independently generated six-digit strings                                                               |
 
 4. Set nonsecret configuration. Replace the illustrative frontend origin and private path with your dedicated values. For local screenshots only set `FRONTEND_URL=http://127.0.0.1:5173` and `COOKIE_SECURE=false` instead. Leave `CORS_ORIGINS`, `COOKIE_DOMAIN`, `REDIS_URL`, telemetry and all external service credentials unset, including store integrations.
 
@@ -62,7 +61,6 @@ The approved professional has a local work grant, no identity-verification claim
    node "$review" check
    pnpm --filter @homeservicemarketplace/database exec prisma migrate deploy
    node "$review" provision
-   unset STORE_REVIEW_CUSTOMER_PASSWORD STORE_REVIEW_PROFESSIONAL_PASSWORD
    unset STORE_REVIEW_CUSTOMER_CODE STORE_REVIEW_PROFESSIONAL_CODE
    node "$review" serve
    ```
@@ -72,9 +70,9 @@ The approved professional has a local work grant, no identity-verification claim
 ## Lifecycle and isolation
 
 - `check` verifies the database name, user and privileges. Stop on failure. Use no general development seeds or production deploy scripts. Initial provisioning populates only access reference data, the service catalog, two identities and the sample journeys. Provisioning again validates the existing instance and preserves its history.
-- The API uses normal password hashing and verification. Only the two exact active identities, with the expected roles and verified email, can receive login challenges here. The test provider decrypts a per-account AES-GCM envelope to prepare the challenge through the ordinary issuance API. The mail transport discards delivery. The running service needs the sealing key and signing secret, never the cleartext operator credentials.
+- Only the two exact active identities, with the expected roles and verified email, can receive login challenges here. The test provider decrypts a per-account AES-GCM envelope to prepare the challenge through the ordinary issuance API. The mail transport discards delivery. The running service needs the sealing key and signing secret, never the cleartext operator credentials.
 - To rotate, stop the server, inject four fresh credential values and run `node "$review" rotate`. This replaces both pairs atomically and invalidates outstanding challenges, sessions and device registrations. Remove those four variables before restarting. Update both stores' private access fields. Preserve the sealing key between restarts.
-- To retire, stop the server and run `node "$review" revoke`. This disables both accounts, removes their password hashes and encrypted codes, revokes sessions and the work grant, and prevents reseeding. Revocation also works after loss of the sealing key. Retire the volumes and remaining secrets under your retention policy. For a fresh review after revocation or account deletion, start from a new empty isolated cluster.
+- To retire, stop the server and run `node "$review" revoke`. This disables both accounts, removes their encrypted codes, revokes sessions and the work grant, and prevents reseeding. Revocation also works after loss of the sealing key. Retire the volumes and remaining secrets under your retention policy. For a fresh review after revocation or account deletion, start from a new empty isolated cluster.
 
 ## Verification
 

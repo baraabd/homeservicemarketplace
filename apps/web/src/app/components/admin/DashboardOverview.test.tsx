@@ -17,7 +17,7 @@ import { AdminDashboard } from './AdminDashboard';
 //    GET /v1/admin/analytics/revenue (no MONTHLY_DATA mock).
 //  - KPI cards render the API values, not hardcoded numbers.
 //  - Range chip selector triggers a refetch with from/to query params.
-//  - The wire never carries passwordHash / Stripe-style secrets.
+//  - The wire never carries codeHash / Stripe-style secrets.
 
 const ADMIN_ME = {
   id: 'u-admin-1',
@@ -301,7 +301,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
     expect(typeof last.to).toBe('string');
   });
 
-  it('does not leak passwordHash / payment secrets in the rendered DOM', async () => {
+  it('does not leak codeHash / payment secrets in the rendered DOM', async () => {
     mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, OVERVIEW);
     mock.onGet('/v1/admin/analytics/revenue').reply(200, REVENUE);
@@ -313,7 +313,7 @@ describe('AdminDashboard — DashboardOverview (Sprint 6.4)', () => {
       ).toBeInTheDocument(),
     );
     const dom = document.body.textContent ?? '';
-    expect(dom).not.toContain('passwordHash');
+    expect(dom).not.toContain('codeHash');
     expect(dom).not.toContain('STRIPE_SECRET');
     expect(dom).not.toContain('JWT_SECRET');
   });

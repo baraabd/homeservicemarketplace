@@ -357,8 +357,6 @@ export class AdminAccessService {
       this.securityEvents.emitRolesChanged({ userId: row.userId });
       this.logger.log({
         msg: 'admin-access.granted',
-        requestId,
-        reviewerUserId,
       });
     }
 

@@ -387,7 +387,7 @@ describe('R23 privacy: logs, spans and metrics carry no synthetic secret', () =>
   it('isolates generated correlation ids across concurrent requests', () => {
     expect(new Set(concurrentIds).size).toBe(12);
     for (const id of concurrentIds) {
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+      expect(id).toMatch(/^req_[A-Za-z0-9_-]{22}$/u);
     }
   });
 });

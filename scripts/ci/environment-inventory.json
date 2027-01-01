@@ -20,6 +20,22 @@
     "Five sprint12-* workflows are branch-scoped historical transfers and never run for develop."
   ],
   "workflows": {
+    "admin-request-lookup.yml": {
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "jobs": {
+        "lookup": {
+          "owner": "Admin request lookup",
+          "executes": "GitHub-hosted: ubuntu-latest",
+          "location": "ubuntu-latest",
+          "requiredOnFinalSha": false,
+          "checkName": "Lookup card and permission checks",
+          "services": [],
+          "containers": [],
+          "composeFiles": [],
+          "gates": []
+        }
+      }
+    },
     "bamrak-images.yml": {
       "triggers": ["pull_request", "workflow_run", "workflow_dispatch"],
       "jobs": {
@@ -966,7 +982,6 @@
     "RUN_DB_INTEGRATION": {
       "owner": "Platform integration (real PostgreSQL)",
       "suites": [
-        "apps/api/test/e2e/password-reset.e2e.spec.ts",
         "apps/api/test/integration/access-reference-bootstrap.integration.spec.ts",
         "apps/api/test/integration/admin-phone-bootstrap.integration.spec.ts",
         "apps/api/test/integration/admin-provider-directory.integration.spec.ts",
@@ -975,6 +990,8 @@
         "apps/api/test/integration/admin-verification-policy.integration.spec.ts",
         "apps/api/test/integration/auth-channel-policy.integration.spec.ts",
         "apps/api/test/integration/auth-flow.integration.spec.ts",
+        "apps/api/test/integration/entity-code.integration.spec.ts",
+        "apps/api/test/integration/otp-profile-binding.integration.spec.ts",
         "apps/api/test/integration/auth-state-diagnostic.integration.spec.ts",
         "apps/api/test/integration/availability-schedule.integration.spec.ts",
         "apps/api/test/integration/dispute-decision-boundaries.integration.spec.ts",
@@ -1000,7 +1017,6 @@
         "apps/api/test/integration/money-access.integration.spec.ts",
         "apps/api/test/integration/onboarding-review-submit.integration.spec.ts",
         "apps/api/test/integration/outbox.integration.spec.ts",
-        "apps/api/test/integration/password-reset.integration.spec.ts",
         "apps/api/test/integration/passwordless-whatsapp-browser.integration.spec.ts",
         "apps/api/test/integration/passwordless-whatsapp-login.integration.spec.ts",
         "apps/api/test/integration/pending-specialty-deadlock.integration.spec.ts",

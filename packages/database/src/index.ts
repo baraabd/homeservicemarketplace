@@ -12,7 +12,7 @@ const globalForPrisma = globalThis as unknown as {
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+    log: [],
   });
 
 if (process.env.NODE_ENV !== 'production') {
@@ -89,4 +89,9 @@ export {
 } from './market-init';
 export type { MarketInitOutcome, MarketInitSummary } from './market-init';
 
-export { grantInitialOperator, grantInitialOperatorWithTx, parseInitialOperatorArgs } from './initial-operator-grant';
+export {
+  grantInitialOperator,
+  grantInitialOperatorWithTx,
+  parseInitialOperatorArgs,
+} from './initial-operator-grant';
+export { retryPublicCodeCollision, isPublicCodeCollision } from './public-code-retry';

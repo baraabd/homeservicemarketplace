@@ -262,7 +262,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
     const dom = document.body.textContent ?? '';
     expect(dom).not.toContain('JWT_SECRET');
     expect(dom).not.toContain('DATABASE_URL');
-    expect(dom).not.toContain('passwordHash');
+    expect(dom).not.toContain('codeHash');
   });
 });
 

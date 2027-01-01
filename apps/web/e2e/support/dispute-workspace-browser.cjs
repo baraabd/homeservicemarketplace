@@ -33,7 +33,12 @@ process.on('message', async (msg) => {
       process.send({ kind: 'complete' });
       process.exit(0);
     } catch (error) {
-      process.send({ kind: 'failure', error: String(error.stack || error) });
+      // Playwright errors can include request bodies or OTP input values.
+      const source = /[a-z0-9-]+-browser\.cjs:\d+:\d+/u.exec(error?.stack ?? '')?.[0];
+      process.send({
+        kind: 'failure',
+        error: source ? `Browser check failed at ${source}` : 'Browser check failed',
+      });
       process.exit(1);
     }
   }
@@ -68,7 +73,6 @@ async function run(data) {
       await expect(page.getByTestId('auth-channel-email')).toBeVisible({ timeout: 30000 });
       await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
       await page.locator('input[type=email]').fill(data.credentials[role].email);
-      await page.locator('input[type=password]').fill(data.credentials[role].password);
       const response = page.waitForResponse(
         (r) => r.url() === `${data.api}/v1/auth/login` && r.request().method() === 'POST',
       );
@@ -82,7 +86,7 @@ async function run(data) {
       expect((await otp).status()).toBe(200);
       await expect(page.getByTestId('otp-input')).toHaveCount(0);
     }
-    check('four real password/OTP sessions');
+    check('four real OTP sessions');
     const c = pages.seeker,
       p = pages.provider,
       a = pages.reviewer,

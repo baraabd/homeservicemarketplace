@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type {
   ActivityAccessAuditItem,
   ActivityAccessReason,
@@ -55,17 +56,14 @@ export function ActivityAudit() {
                 <bdi>{entry.actorName || '—'}</bdi>
               </p>
             </div>
-            <div>
-              {targets[entry.targetType][lang]}
-              <p className="ar-muted">
-                <bdi>{entry.targetId}</bdi>
-              </p>
-            </div>
+            <div>{targets[entry.targetType][lang]}</div>
             <div>
               {entry.reason ? reasons[entry.reason][lang] : '—'}
-              <p>
-                <bdi>{entry.reference}</bdi>
-              </p>
+              {isValidEntityCode(entry.reference) && (
+                <p>
+                  <bdi dir="ltr">{entry.reference}</bdi>
+                </p>
+              )}
             </div>
             <Stamp date={entry.createdAt} />
           </li>

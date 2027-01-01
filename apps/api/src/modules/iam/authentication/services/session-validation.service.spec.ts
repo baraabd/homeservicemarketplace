@@ -10,7 +10,7 @@ import { SessionValidationService } from './session-validation.service';
 // D-2 — the authoritative per-request session check.
 //
 // This suite replaces the previous account-only "in good standing" cache
-// tests. That design could not see logout, logout-all, password reset, or
+// tests. That design could not see logout, logout-all, or
 // refresh rotation at all — it only asked whether the USER was allowed to hold
 // a session — so those revocations left an already-issued access token working
 // until it expired. Every account-standing case the old suite covered is still

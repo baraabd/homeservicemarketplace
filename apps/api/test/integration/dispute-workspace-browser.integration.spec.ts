@@ -61,7 +61,7 @@ const enabled = process.env.RUN_DISPUTE_BROWSER === '1';
     const credentials = Object.fromEntries(
       Object.entries(h.fixture.users).map(([role, id]) => [
         role,
-        { id, email: `${id}@example.test`, password: h.fixture.password },
+        { id, email: `${id}@example.test` },
       ]),
     );
     const child = fork(join(webRoot, 'e2e/support/dispute-workspace-browser.cjs'), [], {

@@ -273,7 +273,6 @@ d(
           data: {
             id,
             email: `${id}@r06-request-media.invalid`,
-            passwordHash: 'x',
             firstName: 'R06',
             lastName: 'Media',
           },

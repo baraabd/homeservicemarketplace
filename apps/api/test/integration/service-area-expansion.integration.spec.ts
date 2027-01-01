@@ -226,7 +226,6 @@ d('Sprint 9B.20 earned service-area expansion (real Postgres)', () => {
       data: {
         id: ADMIN_ID,
         email: `${P}admin@example.test`,
-        passwordHash: 'x',
         firstName: 'A',
         lastName: 'B',
       },

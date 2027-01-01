@@ -1,5 +1,5 @@
 import { lazy, useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth-provider';
 import {
@@ -7,7 +7,6 @@ import {
   peekSignupPhone,
   prepareSignupPhone,
 } from '../../lib/auth-phone-handoff';
-import * as authApi from '../../lib/auth-api';
 import { sanitizeAuthReturnTo, selectAuthReturnTo } from '../../lib/auth-return-to';
 import { getIntendedApp } from '../../lib/intended-app';
 import { useAuthExperience } from '../../lib/use-auth-experience';
@@ -17,12 +16,6 @@ import { AuthConfigurationGate } from '../components/auth/AuthConfigurationGate'
 import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
 import { AsyncBoundary } from '../AsyncBoundary';
 
-// Login does not fetch sign-up policy orchestration or recovery-only forms.
-const ForgotPasswordScreen = lazy(() =>
-  import('../components/auth/ForgotPasswordScreen').then((module) => ({
-    default: module.ForgotPasswordScreen,
-  })),
-);
 // Fetch channel policy in parallel with the form. Registration callbacks
 // travel with the form, so ordinary login does not load them.
 const SignUpFlow = lazy(() => import('./SignUpFlow'));
@@ -48,7 +41,6 @@ export function LoginPage() {
   const state = location.state as {
     registered?: boolean;
     returnTo?: string;
-    email?: string;
     // Some internal navigations (e.g. an "Admin login" button on a
     // landing page) can pass an explicit experience id so the theme
     // resolves without waiting for sessionStorage to kick in.
@@ -69,22 +61,20 @@ export function LoginPage() {
   });
 
   return (
-    <AuthConfigurationGate experience={experience}>
+    <AuthConfigurationGate>
       {(channel, whatsappAvailable, configuration) => (
         <LoginScreen
           configuration={configuration}
           channel={channel}
           whatsappAvailable={whatsappAvailable}
           experience={experience}
-          onLogin={async (identity, password, selectedChannel) => {
+          onLogin={async (identity, selectedChannel) => {
             return login(
-              selectedChannel === 'whatsapp'
-                ? { phoneNumber: identity }
-                : { email: identity, password },
+              selectedChannel === 'whatsapp' ? { phoneNumber: identity } : { email: identity },
             );
           }}
-          onOtpVerify={async (challengeId: string, code: string) => {
-            await verifyOtp(challengeId, code);
+          onOtpVerify={async (challengeId, code, signup) => {
+            await verifyOtp(challengeId, code, signup);
             // After OTP verify the auth provider has refetched /me. The
             // destination resolver applies the full precedence chain;
             // experienceId is the load-bearing fallback when no intent
@@ -110,18 +100,12 @@ export function LoginPage() {
           onChannelChanged={() =>
             queryClient.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY })
           }
-          onRecoverVerification={(email) =>
-            navigate('/check-email', { state: { app: experience.id, returnTo, email } })
-          }
           onSignUp={(phoneNumber) => {
             // A phone may be carried only in memory. React Router history.state
             // can persist across reloads and must not hold sensitive contact.
             prepareSignupPhone(phoneNumber);
             navigate('/signup', { state: { app: experience.id, returnTo } });
           }}
-          onForgotPassword={() =>
-            navigate('/forgot-password', { state: { app: experience.id, returnTo } })
-          }
           banner={justRegistered ? 'Your account is ready. Sign in to continue.' : undefined}
         />
       )}
@@ -148,7 +132,7 @@ export function SignUpPage() {
   const experience = useAuthExperience({ explicit: state?.app, returnTo });
 
   return (
-    <AuthConfigurationGate experience={experience}>
+    <AuthConfigurationGate>
       {(channel, whatsappAvailable, configuration) => (
         <AsyncBoundary>
           <SignUpFlow
@@ -161,42 +145,6 @@ export function SignUpPage() {
           />
         </AsyncBoundary>
       )}
-    </AuthConfigurationGate>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// FORGOT-PASSWORD PAGE  /forgot-password
-// Wires the form to POST /v1/auth/forgot-password for real. Backend always
-// returns 202 (anti-enumeration); the UI shows the "check inbox" state on
-// any 2xx and a generic error on network / 5xx.
-// ─────────────────────────────────────────────────────────────────────────────
-export function ForgotPasswordPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const state = location.state as {
-    app?: 'seeker' | 'provider' | 'admin';
-    returnTo?: string;
-  } | null;
-  const returnTo = sanitizeAuthReturnTo(state?.returnTo);
-  const experience = useAuthExperience({ explicit: state?.app, returnTo });
-  return (
-    <AuthConfigurationGate experience={experience} requireConfirmation>
-      {(channel) =>
-        channel === 'whatsapp' ? (
-          <Navigate to="/login" replace state={{ app: experience.id, returnTo }} />
-        ) : (
-          <AsyncBoundary>
-            <ForgotPasswordScreen
-              experience={experience}
-              onBack={() => navigate('/login', { state: { app: experience.id, returnTo } })}
-              onSubmit={async (email) => {
-                await authApi.forgotPassword(email);
-              }}
-            />
-          </AsyncBoundary>
-        )
-      }
     </AuthConfigurationGate>
   );
 }

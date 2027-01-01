@@ -49,10 +49,8 @@ import {
 } from '../../src/modules/iam/authentication/services/authentication.service';
 import { LoginAttemptService } from '../../src/modules/iam/authentication/services/login-attempt.service';
 import { OtpService } from '../../src/modules/iam/authentication/services/otp.service';
-import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
 import { TokenService } from '../../src/modules/iam/authentication/services/token.service';
-import { VerificationService } from '../../src/modules/iam/authentication/services/verification.service';
 import { LegalAcceptanceService } from '../../src/modules/iam/legal/legal-acceptance.service';
 import { SecurityEventsBus } from '../../src/shared/security-events/security-events.bus';
 import { createIsolatedDatabase, type IsolatedDatabase } from '../support/isolated-database';
@@ -61,7 +59,7 @@ import { makeTestSecret } from '../support/test-secrets';
 const suite = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
 jest.setTimeout(120_000);
 
-// Real PostgreSQL, authentication policy, password/OTP services, role lookup,
+// Real PostgreSQL, authentication policy, OTP services, role lookup,
 // session signing, encrypted durable delivery and the GREEN-API transport.
 // Only external HTTP delivery is replaced. Spies below observe real methods;
 // they do not stub policy, transactions, counters, issuance or consumption.
@@ -74,15 +72,12 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
   let settings: AdminSettingsService;
   let channels: AuthChannelService;
   let tokens: TokenService;
-  let passwordHash: string;
   let sequence = 0;
   let sent: Array<{ phone: string; code: string }>;
   let fetcher: jest.SpyInstance<Promise<Response>, Parameters<typeof fetch>>;
   let dispatched: jest.SpyInstance<Promise<void>, [MailTicket]>;
-  let passwordChecks: jest.SpyInstance<Promise<boolean>, Parameters<PasswordService['verify']>>;
   const secret = makeTestSecret('passwordless-whatsapp-login-session');
   const providerToken = makeTestSecret('passwordless-whatsapp-login-provider');
-  const password = 'synthetic-passwordless-compatibility-passphrase';
   const ctx = {
     device: {
       ipAddress: '127.0.0.1',
@@ -150,10 +145,8 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         PlatformSettingRepository,
         PlatformSettingHistoryRepository,
         TransactionRunner,
-        PasswordService,
         TokenService,
         SessionService,
-        VerificationService,
         OtpService,
         LoginAttemptService,
         AuditService,
@@ -172,7 +165,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     settings = module.get(AdminSettingsService);
     channels = module.get(AuthChannelService);
     tokens = module.get(TokenService);
-    passwordHash = await module.get(PasswordService).hash(password);
     await prisma.role.createMany({
       data: ['customer', 'provider', 'admin'].map((name) => ({ name, isSystem: true })),
       skipDuplicates: true,
@@ -182,6 +174,7 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
   beforeEach(async () => {
     await selectPolicy('whatsapp');
     sent = [];
+    module!.get<InMemoryMailAdapter>(MAIL_TRANSPORT).clear();
     fetcher = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = new URL(String(input));
       expect(url.origin).toBe('https://7107.api.greenapi.com');
@@ -199,7 +192,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
       throw new Error('Unexpected external request in passwordless integration.');
     });
     dispatched = jest.spyOn(module!.get(OtpDeliveryService), 'dispatch');
-    passwordChecks = jest.spyOn(module!.get(PasswordService), 'verify');
   });
 
   afterEach(async () => {
@@ -221,7 +213,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
   function registrationInput(phone: string) {
     return {
       phoneNumber: phone,
-      password,
       firstName: 'Original',
       lastName: 'Registration profile',
       legalAcceptance: {
@@ -259,7 +250,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         firstName: 'Synthetic',
         lastName: 'Passwordless integration',
         status: 'ACTIVE',
-        passwordHash,
         ...changes,
         userRoles: { create: { role: { connect: { name: role } } } },
       },
@@ -300,162 +290,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     expect(result.challengeId).toMatch(/^wa_login_[A-Za-z0-9_-]{32}$/);
   }
 
-  describe('anonymous WhatsApp recovery over real HTTP and PostgreSQL', () => {
-    async function recovery(phone: string): Promise<string> {
-      const response = await request(app!.getHttpServer())
-        .post('/v1/auth/forgot-password-otp')
-        .send({ phoneNumber: phone });
-      expect(response.status).toBe(202);
-      expect(response.body).toMatchObject({
-        otpRequired: true,
-        channel: 'whatsapp',
-        codeLength: 6,
-        expiresInSeconds: 300,
-        challengeId: expect.stringMatching(/^wa_reset_[A-Za-z0-9_-]{32}$/u),
-      });
-      expect(response.headers['set-cookie']).toBeUndefined();
-      return response.body.challengeId as string;
-    }
-
-    async function resend(challengeId: string): Promise<void> {
-      const response = await request(app!.getHttpServer())
-        .post('/v1/auth/resend-otp')
-        .send({ challengeId });
-      expect(response.status).toBe(202);
-      expect(response.body).toEqual({ success: true, expiresInSeconds: 300 });
-      expect(response.headers['set-cookie']).toBeUndefined();
-    }
-
-    it('keeps known, unknown and unverified recovery/resend indistinguishable without fake deliveries or sessions', async () => {
-      const known = await account();
-      const unverified = await account({ phoneVerifiedAt: null });
-      const knownId = await recovery(known.phoneNumber!);
-      const unknownId = await recovery(phoneNumber());
-      const unverifiedId = await recovery(unverified.phoneNumber!);
-      for (const id of [knownId, unknownId, unverifiedId]) await resend(id);
-      await drainDispatches();
-
-      expect(
-        await prisma.verificationToken.findUnique({ where: { challengeId: knownId } }),
-      ).toMatchObject({
-        purpose: 'PASSWORD_RESET_OTP',
-        deliveryChannel: 'whatsapp',
-        resendCount: 1,
-        attemptCount: 0,
-      });
-      expect(
-        await prisma.verificationToken.count({
-          where: { challengeId: { in: [unknownId, unverifiedId] } },
-        }),
-      ).toBe(0);
-      expect(sent.map((message) => message.phone)).toEqual([known.phoneNumber, known.phoneNumber]);
-      expect(
-        await prisma.session.count({ where: { userId: { in: [known.id, unverified.id] } } }),
-      ).toBe(0);
-    });
-
-    it.each([
-      ['expired', { expiresAt: new Date(0) }],
-      ['used', { usedAt: new Date() }],
-      ['locked', { attemptCount: 5 }],
-      ['resend exhausted', { resendCount: 3 }],
-    ] as const)(
-      'acknowledges %s recovery neutrally without rotating or delivering',
-      async (_state, patch) => {
-        const user = await account();
-        const challengeId = await recovery(user.phoneNumber!);
-        await drainDispatches();
-        await prisma.verificationToken.update({ where: { challengeId }, data: patch });
-        const before = await prisma.verificationToken.findUniqueOrThrow({ where: { challengeId } });
-        sent.length = 0;
-        await resend(challengeId);
-        await resend(`wa_reset_${'z'.repeat(32)}`);
-        await drainDispatches();
-        const after = await prisma.verificationToken.findUniqueOrThrow({ where: { challengeId } });
-        expect(after).toMatchObject({
-          tokenHash: before.tokenHash,
-          attemptCount: before.attemptCount,
-          resendCount: before.resendCount,
-          usedAt: before.usedAt,
-          expiresAt: before.expiresAt,
-        });
-        expect(sent).toEqual([]);
-      },
-    );
-
-    it('enforces the persisted resend and attempt ceilings while both public verifiers stay neutral', async () => {
-      const user = await account();
-      const challengeId = await recovery(user.phoneNumber!);
-      for (let attempt = 0; attempt < 4; attempt += 1) await resend(challengeId);
-      const correct = await deliveredCode(user.phoneNumber!);
-      const wrong = correct === '000000' ? '000001' : '000000';
-      expect(sent).toHaveLength(4); // initial plus three permitted resends
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        for (const id of [challengeId, `wa_reset_${'z'.repeat(32)}`]) {
-          const response = await request(app!.getHttpServer())
-            .post('/v1/auth/reset-password-otp')
-            .send({
-              challengeId: id,
-              code: wrong,
-              newPassword: 'Replacement-valid-password-2026!',
-            });
-          expect(response.status).toBe(400);
-          expect(response.body.error.code).toBe('AUTH_OTP_INVALID');
-          expect(response.headers['set-cookie']).toBeUndefined();
-        }
-      }
-      const login = await request(app!.getHttpServer())
-        .post('/v1/auth/verify-otp')
-        .send({ challengeId, code: correct });
-      expect(login.status).toBe(400);
-      expect(login.body.error.code).toBe('AUTH_OTP_INVALID');
-      expect(login.headers['set-cookie']).toBeUndefined();
-      await resend(challengeId);
-      await drainDispatches();
-      expect(
-        await prisma.verificationToken.findUniqueOrThrow({ where: { challengeId } }),
-      ).toMatchObject({ resendCount: 3, attemptCount: 5, usedAt: null });
-      expect(sent).toHaveLength(4);
-      expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
-    });
-
-    it('never reinterprets a recovery ID as login and consumes the original reset code only once', async () => {
-      const user = await account();
-      const challengeId = await recovery(user.phoneNumber!);
-      const code = await deliveredCode(user.phoneNumber!);
-      const forged = challengeId.replace(/^wa_reset_/u, 'wa_login_');
-      await resend(forged);
-      for (const id of [challengeId, forged]) {
-        const response = await request(app!.getHttpServer())
-          .post('/v1/auth/verify-otp')
-          .send({ challengeId: id, code });
-        expect(response.status).toBe(400);
-        expect(response.body.error.code).toBe('AUTH_OTP_INVALID');
-        expect(response.headers['set-cookie']).toBeUndefined();
-      }
-      expect(
-        await prisma.verificationToken.findUniqueOrThrow({ where: { challengeId } }),
-      ).toMatchObject({ resendCount: 0, attemptCount: 0, usedAt: null });
-      const newPassword = 'Replacement-valid-password-2026!';
-      const reset = await request(app!.getHttpServer())
-        .post('/v1/auth/reset-password-otp')
-        .send({ challengeId, code, newPassword });
-      expect(reset.status).toBe(200);
-      expect(reset.body).toEqual({ success: true });
-      expect(reset.headers['set-cookie']).toBeUndefined();
-      const replay = await request(app!.getHttpServer())
-        .post('/v1/auth/reset-password-otp')
-        .send({ challengeId, code, newPassword });
-      expect(replay.status).toBe(400);
-      expect(replay.body.error.code).toBe('AUTH_OTP_INVALID');
-      expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
-      const updated = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(await module!.get(PasswordService).verify(updated.passwordHash!, newPassword)).toBe(
-        true,
-      );
-    });
-  });
-
   describe('initial signup recovery from passwordless phone login', () => {
     async function pendingSignup() {
       const input = registrationInput(phoneNumber());
@@ -484,7 +318,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         where: { challengeId: registered.body.challengeId },
         data: { expiresAt: new Date(Date.now() - 1_000) },
       });
-      passwordChecks.mockClear();
       const requested = await request(app!.getHttpServer())
         .post('/v1/auth/login')
         .send({ phoneNumber: input.phoneNumber });
@@ -493,7 +326,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
       expect(requested.headers['set-cookie']).toBeUndefined();
       const { otpRequired: _otpRequired, ...challenge } = requested.body;
       assertEnvelope(challenge);
-      expect(passwordChecks).not.toHaveBeenCalled();
       await deliveredCode(input.phoneNumber);
       await expect(
         prisma.verificationToken.findUniqueOrThrow({
@@ -523,9 +355,22 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         .post('/v1/auth/verify-otp')
         .send({ challengeId: registered.body.challengeId, code: originalCode });
       expect(old.status).toBe(400);
-      const verified = await request(app!.getHttpServer())
+      const needsSignup = await request(app!.getHttpServer())
         .post('/v1/auth/verify-otp')
         .send({ challengeId: challenge.challengeId, code });
+      expect(needsSignup.status).toBe(409);
+      expect(needsSignup.body.error.code).toBe('AUTH_SIGNUP_REQUIRED');
+      expect(needsSignup.headers['set-cookie']).toBeUndefined();
+      expect(roles).toEqual([]);
+      expect(consent).toEqual([]);
+      const signup = {
+        firstName: input.firstName,
+        lastName: input.lastName,
+        legalAcceptance: input.legalAcceptance,
+      };
+      const verified = await request(app!.getHttpServer())
+        .post('/v1/auth/verify-otp')
+        .send({ challengeId: challenge.challengeId, code, signup });
       expect(verified.status).toBe(200);
       expect(verified.headers['set-cookie']).toBeDefined();
       const after = await prisma.user.findUniqueOrThrow({ where: { id: before.id } });
@@ -534,17 +379,11 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         phoneVerifiedAt: expect.any(Date),
         email: null,
         emailVerifiedAt: null,
-        passwordHash: before.passwordHash,
-        firstName: before.firstName,
-        lastName: before.lastName,
+        firstName: input.firstName,
+        lastName: input.lastName,
       });
-      expect(await prisma.userRole.findMany({ where: { userId: before.id } })).toEqual(roles);
-      expect(
-        await prisma.userLegalAcceptance.findMany({
-          where: { userId: before.id },
-          orderBy: { documentKind: 'asc' },
-        }),
-      ).toEqual(consent);
+      expect(await prisma.userRole.count({ where: { userId: before.id } })).toBe(1);
+      expect(await prisma.userLegalAcceptance.count({ where: { userId: before.id } })).toBe(2);
       expect(await prisma.session.count({ where: { userId: before.id } })).toBe(1);
       const replay = await request(app!.getHttpServer())
         .post('/v1/auth/verify-otp')
@@ -672,7 +511,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         await auth.register(input, ctx);
         await deliveredCode(input.phoneNumber);
       }
-      passwordChecks.mockClear();
       const concurrent = await Promise.all(
         Array.from({ length: 5 }, () => auth.login({ phoneNumber: input.phoneNumber }, ctx)),
       );
@@ -710,11 +548,14 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         AUTH_THROTTLE.limit,
       );
       expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(user);
-      await expect(auth.verifyOtp(challenge.challengeId, code, ctx)).resolves.toHaveProperty(
-        'issued.session.id',
-      );
+      await expect(
+        auth.verifyOtp(challenge.challengeId, code, ctx, {
+          firstName: input.firstName,
+          lastName: input.lastName,
+          legalAcceptance: input.legalAcceptance,
+        }),
+      ).resolves.toHaveProperty('issued.session.id');
       expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
-      expect(passwordChecks).not.toHaveBeenCalled();
     });
 
     it('rechecks suspension committed while login waits for its account lock', async () => {
@@ -834,14 +675,9 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
       await expect(
         prisma.emailDelivery.count({ where: { userId: before.id, status: 'ACCEPTED' } }),
       ).resolves.toBe(2);
-      await expect(
-        prisma.auditEvent.findMany({ where: { userId: before.id, type: 'USER_REGISTERED' } }),
-      ).resolves.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ metadata: { outcome: 'created' } }),
-          expect.objectContaining({ metadata: { outcome: 'verification-restarted' } }),
-        ]),
-      );
+      expect(
+        await prisma.auditEvent.count({ where: { userId: before.id, type: 'USER_REGISTERED' } }),
+      ).toBe(0);
       await expect(auth.verifyOtp(original.challengeId, originalCode, ctx)).rejects.toMatchObject({
         response: { code: 'AUTH_OTP_INVALID' },
       });
@@ -857,47 +693,30 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
       await expect(prisma.session.count({ where: { userId: before.id } })).resolves.toBe(1);
     });
 
-    it('keeps wrong-password and already verified duplicate signups neutral without touching the existing challenge', async () => {
+    it('signs an existing user in without overwriting their profile on duplicate registration', async () => {
       const input = registrationInput(phoneNumber());
       const original = await auth.register(input, ctx);
       const originalCode = await deliveredCode(input.phoneNumber);
       const before = await prisma.user.findFirstOrThrow({
         where: { phoneNumber: input.phoneNumber },
       });
-      const originalToken = await prisma.verificationToken.findUniqueOrThrow({
-        where: { challengeId: original.challengeId },
-      });
-
-      const neutral = await auth.register(
-        { ...input, password: 'incorrect-synthetic-password' },
-        ctx,
-      );
-
-      await expect(
-        prisma.verificationToken.findUnique({ where: { challengeId: neutral.challengeId } }),
-      ).resolves.toBeNull();
-      await expect(
-        prisma.verificationToken.findUniqueOrThrow({ where: { id: originalToken.id } }),
-      ).resolves.toEqual(originalToken);
-      await expect(prisma.user.findUniqueOrThrow({ where: { id: before.id } })).resolves.toEqual(
-        before,
-      );
-      await expect(prisma.emailDelivery.count({ where: { userId: before.id } })).resolves.toBe(1);
-      expect(sent.filter((message) => message.phone === input.phoneNumber)).toHaveLength(1);
-
       await auth.verifyOtp(original.challengeId, originalCode, ctx);
-      const activeDuplicate = await auth.register(input, ctx);
-
+      const activeDuplicate = await auth.register({ ...input, firstName: 'Different' }, ctx);
       await expect(
         prisma.verificationToken.findUnique({
           where: { challengeId: activeDuplicate.challengeId },
         }),
-      ).resolves.toBeNull();
-      await expect(prisma.verificationToken.count({ where: { userId: before.id } })).resolves.toBe(
-        1,
+      ).resolves.toMatchObject({ purpose: 'LOGIN_OTP', userId: before.id, signupData: null });
+      await auth.verifyOtp(
+        activeDuplicate.challengeId,
+        await deliveredCode(input.phoneNumber),
+        ctx,
       );
-      await expect(prisma.emailDelivery.count({ where: { userId: before.id } })).resolves.toBe(1);
-      await expect(prisma.session.count({ where: { userId: before.id } })).resolves.toBe(1);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: before.id } })).firstName).toBe(
+        input.firstName,
+      );
+      expect(await prisma.userLegalAcceptance.count({ where: { userId: before.id } })).toBe(2);
+      await expect(prisma.session.count({ where: { userId: before.id } })).resolves.toBe(2);
     });
 
     it('rolls challenge replacement and recovery audit back when durable delivery fails', async () => {
@@ -977,32 +796,23 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
         releaseActivation();
       }
       await activation;
-      const neutral = await recovery!;
-
+      const resumed = await recovery!;
       await expect(
-        prisma.verificationToken.findUnique({ where: { challengeId: neutral.challengeId } }),
-      ).resolves.toBeNull();
-      await expect(
-        prisma.verificationToken.findUniqueOrThrow({
-          where: { challengeId: original.challengeId },
-        }),
-      ).resolves.toMatchObject({ usedAt: null });
-      await expect(prisma.verificationToken.count({ where: { userId: before.id } })).resolves.toBe(
-        1,
-      );
-      await expect(prisma.emailDelivery.count({ where: { userId: before.id } })).resolves.toBe(1);
+        prisma.verificationToken.findUnique({ where: { challengeId: resumed.challengeId } }),
+      ).resolves.toMatchObject({ purpose: 'LOGIN_OTP', userId: before.id, signupData: null });
+      expect(resumed.challengeId).not.toBe(original.challengeId);
+      await expect(prisma.emailDelivery.count({ where: { userId: before.id } })).resolves.toBe(2);
       await expect(prisma.session.count({ where: { userId: before.id } })).resolves.toBe(0);
     });
   });
 
   it.each(['customer', 'provider', 'admin'])(
-    'issues no session or password check before phone proof, then one session with the existing %s role',
+    'issues no session before phone proof, then one session with the existing %s role',
     async (role) => {
       const expiredLock = new Date(Date.now() - 1000);
       const user = await account({ failedLoginCount: 2, lockedUntil: expiredLock }, role);
       const challenge = await auth.login({ phoneNumber: user.phoneNumber! }, ctx);
       assertEnvelope(challenge);
-      expect(passwordChecks).not.toHaveBeenCalled();
       expect(challenge.maskedDestination).not.toBe(user.phoneNumber);
       await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
       await expect(
@@ -1051,7 +861,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
   );
 
   it.each([
-    'unknown',
     'unverified',
     'pending',
     'suspended',
@@ -1063,35 +872,25 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     'returns a neutral marked challenge for an %s phone without sending or creating a session',
     async (state) => {
       const phone = phoneNumber();
-      const user =
-        state === 'unknown'
-          ? null
-          : await account({
-              phoneNumber: phone,
-              ...(state === 'unverified' ? { phoneVerifiedAt: null } : {}),
-              ...(state === 'pending'
-                ? { status: 'PENDING_VERIFICATION', phoneVerifiedAt: null }
-                : {}),
-              ...(state === 'suspended' ? { status: 'SUSPENDED' } : {}),
-              ...(state === 'locked-status' ? { status: 'LOCKED' } : {}),
-              ...(state === 'locked-until' ? { lockedUntil: new Date(Date.now() + 60_000) } : {}),
-              ...(state === 'inactive' ? { isActive: false } : {}),
-              ...(state === 'deleted' ? { deletedAt: new Date() } : {}),
-            });
+      const user = await account({
+        phoneNumber: phone,
+        ...(state === 'unverified' ? { phoneVerifiedAt: null } : {}),
+        ...(state === 'pending' ? { status: 'PENDING_VERIFICATION', phoneVerifiedAt: null } : {}),
+        ...(state === 'suspended' ? { status: 'SUSPENDED' } : {}),
+        ...(state === 'locked-status' ? { status: 'LOCKED' } : {}),
+        ...(state === 'locked-until' ? { lockedUntil: new Date(Date.now() + 60_000) } : {}),
+        ...(state === 'inactive' ? { isActive: false } : {}),
+        ...(state === 'deleted' ? { deletedAt: new Date() } : {}),
+      });
       const challenge = await auth.login({ phoneNumber: phone }, ctx);
       assertEnvelope(challenge);
-      expect(passwordChecks).not.toHaveBeenCalled();
       await expect(
         prisma.verificationToken.findUnique({ where: { challengeId: challenge.challengeId } }),
       ).resolves.toBeNull();
       expect(dispatched).not.toHaveBeenCalled();
       expect(fetcher).not.toHaveBeenCalled();
-      if (user) {
-        await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
-        await expect(prisma.emailDelivery.count({ where: { userId: user.id } })).resolves.toBe(0);
-      } else {
-        await expect(prisma.user.findUnique({ where: { phoneNumber: phone } })).resolves.toBeNull();
-      }
+      await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
+      await expect(prisma.emailDelivery.count({ where: { userId: user.id } })).resolves.toBe(0);
     },
   );
 
@@ -1101,25 +900,23 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     await prisma.userProfile.create({ data: { userId: user.id, phoneNumber: phone } });
     const challenge = await auth.login({ phoneNumber: phone }, ctx);
     assertEnvelope(challenge);
-    expect(passwordChecks).not.toHaveBeenCalled();
-    expect(fetcher).not.toHaveBeenCalled();
-    await expect(prisma.verificationToken.count({ where: { userId: user.id } })).resolves.toBe(0);
+    const registration = await prisma.verificationToken.findUniqueOrThrow({
+      where: { challengeId: challenge.challengeId },
+    });
+    expect(registration.purpose).toBe('REGISTRATION_OTP');
+    expect(registration.userId).not.toBe(user.id);
     await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
   });
 
-  it('rejects off-policy identities before password checks or challenge creation', async () => {
+  it('offers email and configured WhatsApp independently of the default', async () => {
     const user = await account();
-    await expect(auth.login({ email: user.email!, password }, ctx)).rejects.toMatchObject({
-      response: { code: 'AUTH_CHANNEL_CHANGED' },
-    });
+    const email = await auth.login({ email: user.email! }, ctx);
+    expect(email.channel).toBe('email');
     await selectPolicy('email');
-    await expect(auth.login({ phoneNumber: user.phoneNumber! }, ctx)).rejects.toMatchObject({
-      response: { code: 'AUTH_CHANNEL_CHANGED' },
-    });
-    expect(passwordChecks).not.toHaveBeenCalled();
-    expect(fetcher).not.toHaveBeenCalled();
-    await expect(prisma.verificationToken.count({ where: { userId: user.id } })).resolves.toBe(0);
-    await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
+    const phone = await auth.login({ phoneNumber: user.phoneNumber! }, ctx);
+    assertEnvelope(phone);
+    await deliveredCode(user.phoneNumber!);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
   });
 
   it('keeps expired verification and resend strict, then issues a fresh phone-only challenge', async () => {
@@ -1148,7 +945,6 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     await expect(auth.verifyOtp(fresh.challengeId, freshCode, ctx)).resolves.toHaveProperty(
       'issued.session.id',
     );
-    expect(passwordChecks).not.toHaveBeenCalled();
   });
 
   it('resends a live challenge without clearing its attempt count and rejects the replaced code', async () => {
@@ -1182,15 +978,12 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     await deliveredCode(user.phoneNumber!);
     await settings.updateBulk(admin.id, { 'auth.otpChannel': 'email' });
     await expect(channels.getPublicConfig()).resolves.toMatchObject({ otpChannel: 'email' });
-    await expect(auth.login({ phoneNumber: user.phoneNumber! }, ctx)).rejects.toMatchObject({
-      response: { code: 'AUTH_CHANNEL_CHANGED' },
-    });
     await auth.resendOtp(challenge.challengeId, ctx);
     const code = await deliveredCode(user.phoneNumber!);
     await expect(
       prisma.verificationToken.findUniqueOrThrow({ where: { challengeId: challenge.challengeId } }),
     ).resolves.toMatchObject({ deliveryChannel: 'whatsapp', deliveryTarget: user.phoneNumber });
-    expect(module!.get<InMemoryMailAdapter>(MAIL_TRANSPORT).outbox).toHaveLength(0);
+    expect(module!.get<InMemoryMailAdapter>(MAIL_TRANSPORT).outbox.length).toBe(0);
     await expect(auth.verifyOtp(challenge.challengeId, code, ctx)).resolves.toHaveProperty(
       'issued.session.id',
     );
@@ -1245,6 +1038,5 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     await expect(auth.verifyOtp(current.challengeId!, code, ctx)).resolves.toHaveProperty(
       'issued.session.id',
     );
-    expect(passwordChecks).not.toHaveBeenCalled();
   });
 });

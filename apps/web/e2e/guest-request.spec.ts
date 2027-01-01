@@ -30,12 +30,16 @@ async function prepare(page: Page, channel: 'email' | 'whatsapp' = 'email') {
     if (path === '/v1/auth/config')
       return json({ otpChannel: channel, whatsappAvailable: channel === 'whatsapp' });
     if (path === '/v1/auth/login' || path === '/v1/auth/register')
-      return json({
-        challengeId: 'guest-test',
-        channel,
-        expiresInSeconds: 120,
-        codeLength: 6,
-      });
+      return json(
+        {
+          otpRequired: true,
+          challengeId: 'guest-test',
+          channel,
+          expiresInSeconds: 120,
+          codeLength: 6,
+        },
+        path === '/v1/auth/register' ? 202 : 200,
+      );
     if (path === '/v1/auth/verify-otp') {
       if (req.postDataJSON().code !== '654321')
         return json({ error: { code: 'AUTH_OTP_INVALID' } }, 400);
@@ -111,7 +115,6 @@ test('guest draft survives reload, returns from OTP, and replays a lost response
   await dialog.getByText('Back to request').click();
   await next.click();
   await dialog.locator('input[type=email]').fill('test@example.com');
-  await dialog.locator('input[type=password]').fill('example-password');
   await dialog.getByRole('button', { name: 'Log In', exact: true }).click();
   await dialog.getByTestId('otp-input').fill('012345');
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -434,7 +437,6 @@ test('WhatsApp registration returns to confirmation and keeps the draft private 
   await dialog.locator('input[type=text]').first().fill('Sam Customer');
   await dialog.locator('input[type=tel]').fill('+963944123456');
   await dialog.getByRole('button', { name: 'Next', exact: true }).click();
-  await dialog.locator('input[type=password]').fill('example-password');
   const create = dialog.getByRole('button', { name: 'Create Account', exact: true });
   await expect(create).toBeDisabled();
   await dialog.getByRole('checkbox').check();

@@ -29,6 +29,7 @@ import type { ReviewLanguage } from '../admin-provider-review/copy';
 import { areaLabel } from './activity-labels';
 import { activityScope, readLegacyFilters, type ActivitySearch } from './activity-filters';
 import { areaPath, useActivityNavigation, type ActivityArea, type ProfileTab } from './navigation';
+import { RequestLookupCard } from './lookup/RequestLookupCard';
 import { ActivityFilters } from './ActivityFilters';
 import { SavedSearches } from './SavedSearches';
 import { ActivityInsights, Metrics, type DrillDown } from './ActivityInsights';
@@ -57,7 +58,7 @@ type Props = { lang: ReviewLanguage; summary: ActivitySummary };
 
 export default function ActivityDesk({ lang, summary }: Props) {
   const { user, isDegraded, logoutState } = useAuth();
-  const { area, detail, userId, back } = useActivityNavigation();
+  const { area, detail, userId, back, open } = useActivityNavigation();
   const navigate = useNavigate();
   const location = useLocation();
   const [filters, setFilters] = useState<Record<string, ActivityQuery>>(() => ({
@@ -103,6 +104,9 @@ export default function ActivityDesk({ lang, summary }: Props) {
       (section === 'drafts' && !summary.canReadDrafts);
     return (
       <section className="ar-card ad-results" key={scope}>
+        {section === 'requests' && !userId && (
+          <RequestLookupCard lang={lang} onOpen={(code) => open('requests', code)} />
+        )}
         <ActivityFilters
           key={JSON.stringify(current)}
           lang={lang}

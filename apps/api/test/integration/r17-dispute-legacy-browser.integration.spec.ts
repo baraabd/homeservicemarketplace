@@ -165,7 +165,7 @@ const enabled = process.env.RUN_DISPUTE_BROWSER === '1';
         output,
         ticketId,
         reason,
-        admin: { email: `${users.reviewer}@example.test`, password: h.fixture.password },
+        admin: { email: `${users.reviewer}@example.test` },
       },
     });
     await completed;

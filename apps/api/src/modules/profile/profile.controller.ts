@@ -18,7 +18,7 @@ import { ProfileService } from './profile.service';
 // @CurrentUser. The PATCH body DTO declares only firstName / lastName
 // / phoneNumber / city / bio; the global ValidationPipe's
 // `forbidNonWhitelisted: true` rejects payloads that try to inject
-// email / userId / role / status / password.
+// email / userId / role / status.
 @UseGuards(JwtAuthGuard)
 @Controller({ path: 'me/profile', version: '1' })
 export class ProfileController {

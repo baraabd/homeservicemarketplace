@@ -21,7 +21,7 @@
 
 const API = argValue('--api', process.env.API_URL || 'http://localhost:4300');
 const MAILPIT = argValue('--mailpit', process.env.MAILPIT_URL || 'http://localhost:8025');
-const SEEKER = { email: 'test@admin.com', password: '1qaz2wsx3edc!!' };
+const SEEKER = { email: 'test@admin.com' };
 
 function argValue(name, fallback) {
   const i = process.argv.indexOf(name);

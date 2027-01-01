@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type { ActivitySection } from '@homeservicemarketplace/contracts';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -85,7 +86,9 @@ export function ActivityProfile({ userId, onOpen, children }: Props) {
           <div>
             <dt>{ar ? 'الحساب' : 'Account'}</dt>
             <dd>
-              <bdi>{user.id}</bdi>
+              <bdi dir="ltr">
+                {isValidEntityCode(user.publicCode, 'user') ? user.publicCode : '—'}
+              </bdi>
               {user.city && (
                 <p>
                   <bdi>{user.city}</bdi>

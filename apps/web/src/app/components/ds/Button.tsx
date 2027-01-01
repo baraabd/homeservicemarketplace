@@ -13,6 +13,7 @@ export type ButtonTone = 'seeker' | 'provider' | 'admin';
 export interface ButtonProps {
   variant?: ButtonVariant;
   state?: ButtonState;
+  loadingLabel?: string;
   size?: ButtonSize;
   tone?: ButtonTone;
   /** Opt-in for auth controls; leaves existing product button palettes unchanged. */
@@ -122,6 +123,7 @@ const STRONG_SEEKER_VARIANTS: Record<ButtonVariant, string> = {
 export function Button({
   variant = 'primary',
   state = 'default',
+  loadingLabel,
   size = 'md',
   tone = 'seeker',
   contrast = 'default',
@@ -148,6 +150,7 @@ export function Button({
     <button
       data-tone={tone}
       disabled={disabled || loading}
+      aria-busy={loading}
       onClick={onClick}
       className={[
         'inline-flex items-center justify-center font-semibold transition-all duration-150 select-none',
@@ -159,7 +162,9 @@ export function Button({
     >
       {loading && <Spinner white={variant === 'primary'} tone={tone} />}
       {!loading && leadingIcon && <span className="flex-shrink-0">{leadingIcon}</span>}
-      <span>{loading ? (variant === 'text' ? 'Loading…' : 'Please wait…') : children}</span>
+      <span>
+        {loading ? (loadingLabel ?? (variant === 'text' ? 'Loading…' : 'Please wait…')) : children}
+      </span>
     </button>
   );
 }

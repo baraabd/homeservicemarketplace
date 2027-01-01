@@ -83,19 +83,11 @@ const ProviderSessionExpiredPage = lazyPage(() =>
 const SignUpPage = lazyPage(() =>
   import('./pages/AuthPages').then((module) => ({ default: module.SignUpPage })),
 );
-const ForgotPasswordPage = lazyPage(() =>
-  import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })),
-);
-const CheckEmailPage = lazyPage(() => import('./pages/CheckEmailPage'));
-const VerifyEmailPage = lazyPage(() =>
-  import('./pages/VerifyEmailPage').then((module) => ({ default: module.VerifyEmailPage })),
-);
 // K02 — public Arabic/English legal, operator, contact and subscription
 // pages. No guard: they must open signed out, on a direct link and on reload.
 const LegalPage = lazyPage(() =>
   import('./features/legal/routes/LegalPage').then((module) => ({ default: module.LegalPage })),
 );
-const ResetPasswordPage = lazyPage(() => import('./pages/ResetPasswordPage'));
 const ProviderOnboardingHubPage = lazyPage(() =>
   import('./pages/ProviderOnboardingPage').then((module) => ({
     default: module.ProviderOnboardingHubPage,
@@ -207,10 +199,6 @@ export const router = createBrowserRouter([
           { path: 'directory/:handle', Component: CertifiedDirectoryPage },
         ],
       },
-      // Email-link landing pages — must be reachable whether the user is
-      // logged in or not (e.g. opening the link on a different device).
-      { path: 'verify-email', Component: VerifyEmailPage },
-      { path: 'reset-password', Component: ResetPasswordPage },
       { path: 'legal/:page', Component: LegalPage },
 
       // ── Guest-only (redirect to /home if already authed) ────────────
@@ -220,8 +208,6 @@ export const router = createBrowserRouter([
           { path: 'login', Component: LoginPage },
           { path: 'provider/session-expired', Component: ProviderSessionExpiredPage },
           { path: 'signup', Component: SignUpPage },
-          { path: 'forgot-password', Component: ForgotPasswordPage },
-          { path: 'check-email', Component: CheckEmailPage },
         ],
       },
 

@@ -1,7 +1,5 @@
 'use strict';
 // Explicit local fixture only. No package install, seed, migration or app startup calls it.
-const { createInterface } = require('node:readline/promises');
-const { Writable } = require('node:stream');
 const { readApiEnvironment, validatedApiPort } = require('./api-endpoint.cjs');
 const { ROOT } = require('../runtime/toolchain.cjs');
 const { join } = require('node:path');
@@ -46,35 +44,6 @@ function assertLocal(env) {
     );
   }
   if (!env.JWT_ACCESS_SECRET) throw new FixtureError('Set the local API JWT_ACCESS_SECRET first.');
-}
-
-async function passwordFromTerminal() {
-  const provided = process.env.BOT_TEST_PASSWORD;
-  delete process.env.BOT_TEST_PASSWORD;
-  if (provided !== undefined) return provided;
-  if (!process.stdin.isTTY || !process.stdout.isTTY)
-    throw new FixtureError(
-      'Use an interactive terminal or supply BOT_TEST_PASSWORD in the process environment.',
-    );
-  const prompt = createInterface({
-    input: process.stdin,
-    output: new Writable({
-      write(_chunk, _encoding, done) {
-        done();
-      },
-    }),
-    terminal: true,
-    historySize: 0,
-  });
-  const abort = new AbortController();
-  prompt.once('SIGINT', () => abort.abort());
-  try {
-    process.stdout.write('Choose the local Bot password (hidden): ');
-    return await prompt.question('', { signal: abort.signal });
-  } finally {
-    prompt.close();
-    process.stdout.write('\n');
-  }
 }
 
 function schedule() {
@@ -199,7 +168,6 @@ async function loadProfileInputs(tx, now) {
 async function createProvider(
   tx,
   { roles, city, category, fields, intervals, plan },
-  passwordHash,
   avatarUrl,
   now,
 ) {
@@ -213,7 +181,6 @@ async function createProvider(
       firstName: 'Bot',
       lastName: '',
       emailVerifiedAt: now,
-      passwordHash,
       status: 'ACTIVE',
       userRoles: { create: roles.map(({ id }) => ({ roleId: id })) },
       userProfile: { create: { avatarUrl, bio: fields.bio, city: city.labelEn } },
@@ -314,13 +281,13 @@ async function recordVerification(tx, providerProfileId, requirementsSnapshot, m
   });
 }
 
-async function createFixture(tx, { passwordHash, media, now }) {
+async function createFixture(tx, { media, now }) {
   const { CURRENT_PUBLICATION_ACK_VERSION } = require('../../packages/contracts/dist');
   const {
     readProviderReviewSnapshot,
   } = require('../../apps/api/dist/modules/provider/onboarding/review/provider-review-snapshot');
   const inputs = await loadProfileInputs(tx, now);
-  const providerProfileId = await createProvider(tx, inputs, passwordHash, media.avatarUrl, now);
+  const providerProfileId = await createProvider(tx, inputs, media.avatarUrl, now);
   await recordVerification(tx, providerProfileId, inputs.verification, media, now);
   // An existing gallery may exceed a later plan limit. Exercise that real state
   // without changing Basic or giving the next upload any special treatment.
@@ -380,24 +347,16 @@ async function fixtureExists(db) {
 
 async function run(db, values) {
   if (await fixtureExists(db)) {
-    console.log('Bot already exists. Existing profile, media and password left unchanged.');
+    console.log('Bot already exists. Existing profile and media left unchanged.');
     return;
   }
-  const password = await passwordFromTerminal();
-  if (password.length < 12 || password.length > 128 || !password.trim())
-    throw new FixtureError('Choose a password with 12–128 characters.');
-  const {
-    PasswordService,
-  } = require('../../apps/api/dist/modules/iam/authentication/services/password.service');
-  const passwordHash = await new PasswordService().hash(password);
   const { prepareMedia } = require('./provider-bot-media.cjs');
   const media = await prepareMedia(USER_ID, values);
   let result;
   try {
-    result = await db.$transaction(
-      (tx) => createFixture(tx, { passwordHash, media, now: new Date() }),
-      { timeout: 15000 },
-    );
+    result = await db.$transaction((tx) => createFixture(tx, { media, now: new Date() }), {
+      timeout: 15000,
+    });
   } catch (error) {
     // A lost commit acknowledgement must never remove committed files.
     const committed = await db.mediaAsset.count({
@@ -427,14 +386,7 @@ async function main() {
       ...values,
       PUBLIC_API_URL: `http://localhost:${validatedApiPort(values.PORT)}`,
     });
-    const row = await db.platformSetting.findUnique({ where: { key: 'auth.otpChannel' } });
-    if (row?.value !== 'email')
-      console.log(
-        'Email login is off. An eligible local admin can select email in /admin/settings for all users. No login policy was changed.',
-      );
-    console.log(
-      'With email sign-in enabled, use bot@bot.com, your chosen password and the OTP in http://localhost:8025.',
-    );
+    console.log('Use email sign-in and the OTP in http://localhost:8025.');
   } finally {
     await db.$disconnect();
   }

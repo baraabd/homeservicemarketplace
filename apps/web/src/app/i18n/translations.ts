@@ -12,8 +12,6 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     welcomeBack: 'Welcome back 👋',
     signInContinue: 'Sign in to your account to continue',
     emailAddress: 'Email Address',
-    password: 'Password',
-    forgotPassword: 'Forgot Password?',
     login: 'Log In',
     demoLogin: 'Demo login',
     orContinueWith: 'or continue with',
@@ -31,27 +29,12 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     nameOnId: 'As it appears on your ID',
     phoneNumber: 'Phone Number',
     phoneHint: 'e.g. +966 5X XXX XXXX',
-    // K02 — the form and the API both require 12 characters (RegisterDto).
-    minPassword: 'At least 12 characters',
     agreeTerms: 'I agree to the',
     termsConditions: 'Terms & Conditions',
     andWord: 'and',
     privacyPolicy: 'Privacy Policy',
     alreadyHaveAccount: 'Already have an account?',
     register: 'Create Account',
-
-    // ── Auth – Forgot ────────────────────────────────────────────────────────
-    resetPassword: 'Reset Password',
-    forgotPasswordTitle: 'Forgot password?',
-    forgotPasswordDesc:
-      "No worries! Enter your registered email and we'll send you a secure reset link.",
-    sendResetLink: 'Send Reset Link',
-    checkInbox: 'Check your inbox!',
-    sentResetTo: "We've sent a password reset link to",
-    backToLogin: 'Back to Login',
-    resendEmail: 'Resend email',
-    resetExpiry:
-      "The reset link expires in 15 minutes. Check your spam folder if you don't see it.",
 
     // ── Home – Header ────────────────────────────────────────────────────────
     greeting: 'Welcome back 👋',
@@ -244,8 +227,6 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     welcomeBack: 'مرحباً بعودتك 👋',
     signInContinue: 'سجّل دخولك للمتابعة',
     emailAddress: 'البريد الإلكتروني',
-    password: 'كلمة المرور',
-    forgotPassword: 'نسيت كلمة المرور؟',
     login: 'دخول',
     demoLogin: 'بيانات تجريبية',
     orContinueWith: 'أو تابع بـ',
@@ -263,24 +244,12 @@ export const TRANSLATIONS: Record<Lang, Record<string, string>> = {
     nameOnId: 'كما هو في الهوية الوطنية',
     phoneNumber: 'رقم الجوال',
     phoneHint: 'مثال: +966 5X XXX XXXX',
-    minPassword: '12 حرفاً على الأقل',
     agreeTerms: 'أوافق على',
     termsConditions: 'الشروط والأحكام',
     andWord: 'و',
     privacyPolicy: 'سياسة الخصوصية',
     alreadyHaveAccount: 'لديك حساب بالفعل؟',
     register: 'إنشاء الحساب',
-
-    // ── Auth – Forgot ────────────────────────────────────────────────────────
-    resetPassword: 'استعادة كلمة المرور',
-    forgotPasswordTitle: 'نسيت كلمة المرور؟',
-    forgotPasswordDesc: 'لا تقلق! أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين.',
-    sendResetLink: 'إرسال رابط الاستعادة',
-    checkInbox: 'تحقق من بريدك!',
-    sentResetTo: 'أرسلنا رابط استعادة كلمة المرور إلى',
-    backToLogin: 'العودة لتسجيل الدخول',
-    resendEmail: 'إعادة الإرسال',
-    resetExpiry: 'ينتهي الرابط خلال 15 دقيقة. تحقق من مجلد البريد غير المرغوب.',
 
     // ── Home – Header ────────────────────────────────────────────────────────
     greeting: 'مرحباً بك 👋',

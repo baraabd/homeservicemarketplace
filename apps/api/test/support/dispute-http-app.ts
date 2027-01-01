@@ -28,6 +28,8 @@ export async function disputeHttpApp(
   const previous = { ...process.env };
   Object.assign(process.env, {
     NODE_ENV: 'test',
+    // This disposable app shares one loopback address across its synthetic users.
+    AUTH_REGISTER_THROTTLE_LIMIT: '500',
     JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
     REDIS_HOST: redis.hostname,
     REDIS_PORT: redis.port || '6379',
@@ -162,14 +164,14 @@ export function httpSession(h: DisputeHttpApp) {
       // server's Retry-After (bounded) instead of weakening the limit.
       let start = await this.request<{ challengeId: string }>('/v1/auth/login', {
         method: 'POST',
-        body: { email, password: h.fixture.password },
+        body: { email },
       });
       for (let attempt = 1; start.status === 429 && attempt < 3; attempt++) {
         const seconds = Math.min(Number(start.headers.get('retry-after')) || 60, 65);
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
         start = await this.request<{ challengeId: string }>('/v1/auth/login', {
           method: 'POST',
-          body: { email, password: h.fixture.password },
+          body: { email },
         });
       }
       if (start.status !== 200) throw new Error(`Login HTTP ${start.status}`);

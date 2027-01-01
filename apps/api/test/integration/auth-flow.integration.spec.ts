@@ -46,7 +46,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
   //
   // This used to be a table-wide TRUNCATE of the whole IAM graph. That is a
   // correct reset only while nothing else is running: under parallel workers
-  // it deleted the users password-reset and sprint02-constraints were still
+  // it deleted the users that sprint02-constraints were still
   // asserting on, and those suites failed for a defect that was never theirs.
   //
   // Every account here is registered under this suite's own email domain, so
@@ -95,16 +95,10 @@ d('IAM end-to-end flow (real Postgres)', () => {
     const {
       AuditEventRepository,
     } = require('../../src/infrastructure/persistence/iam/audit-event.repository');
-    const {
-      PasswordService,
-    } = require('../../src/modules/iam/authentication/services/password.service');
     const { TokenService } = require('../../src/modules/iam/authentication/services/token.service');
     const {
       SessionService,
     } = require('../../src/modules/iam/authentication/services/session.service');
-    const {
-      VerificationService,
-    } = require('../../src/modules/iam/authentication/services/verification.service');
     const {
       LoginAttemptService,
     } = require('../../src/modules/iam/authentication/services/login-attempt.service');
@@ -129,8 +123,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
           JWT_AUDIENCE: 'hsm-clients',
           JWT_ACCESS_TTL_SECONDS: 600,
           JWT_REFRESH_TTL_DAYS: 30,
-          EMAIL_VERIFICATION_TTL_HOURS: 24,
-          PASSWORD_RESET_TTL_MINUTES: 15,
           AUTH_LOCKOUT_THRESHOLD: 5,
           AUTH_LOCKOUT_MINUTES: 15,
           STARTUP_MAX_RETRIES: 1,
@@ -168,9 +160,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     const verifRepo = new VerificationTokenRepository(prismaSvc);
     const auditRepo = new AuditEventRepository(prismaSvc);
 
-    const passwords = new PasswordService();
-    await passwords.onModuleInit();
-
     const jwt = new JwtService({
       secret: SECRET,
       signOptions: { algorithm: 'HS256', issuer: 'hsm-api', audience: 'hsm-clients' },
@@ -179,7 +168,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     const tokens = new TokenService(jwt, config);
     const audit = new AuditService(auditRepo);
     const sessionSvc = new SessionService(sessionsRepo, tokens, tx, audit);
-    const verification = new VerificationService(verifRepo, tokens, config);
     const attempts = new LoginAttemptService(prismaSvc, config);
     const otp = new OtpService(verifRepo, config);
     const mail = new InMemoryMailAdapter();
@@ -190,8 +178,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     const auth = new AuthenticationService(
       users,
       roles,
-      passwords,
-      verification,
       otp,
       sessionSvc,
       attempts,
@@ -199,7 +185,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
       audit,
       config,
       securityEvents,
-      mail,
       legalAcceptanceServiceFor(config),
       ...emailAuthenticationServices(config, mail),
     );
@@ -208,7 +193,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
       auth,
       sessionSvc,
       tokens,
-      verification,
       mail,
       users,
       sessionsRepo,
@@ -233,8 +217,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     requestId: 'req-int',
   };
 
-  const PASSWORD = 'a-reasonable-passphrase';
-
   // Pull the six-digit OTP the service just emailed. The code is never
   // persisted in plaintext, so the outbox is the only place to read it — which
   // is exactly how a real client gets it.
@@ -246,14 +228,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     return code!;
   }
 
-  function resetTokenFromMail(email: string): string {
-    const msg = services.mail.lastSentTo(email);
-    expect(msg).toBeDefined();
-    const token = msg!.text.match(/token=([A-Za-z0-9_-]+)/)?.[1];
-    expect(token).toBeDefined();
-    return token!;
-  }
-
   // register → emailed REGISTRATION_OTP → verifyOtp. Since the email-OTP
   // phase, verifyOtp is what activates the account AND issues the first
   // session; register() alone returns only an opaque challenge.
@@ -261,7 +235,6 @@ d('IAM end-to-end flow (real Postgres)', () => {
     const challenge = await services.auth.register(
       {
         email,
-        password: PASSWORD,
         firstName: 'Int',
         lastName: 'Est',
         legalAcceptance: currentLegalAcceptance(),
@@ -274,7 +247,7 @@ d('IAM end-to-end flow (real Postgres)', () => {
   // login → emailed LOGIN_OTP → verifyOtp. login() no longer returns a
   // session; it returns a challenge.
   async function signIn(email: string) {
-    const challenge = await services.auth.login({ email, password: PASSWORD }, ctx);
+    const challenge = await services.auth.login({ email }, ctx);
     return services.auth.verifyOtp(challenge.challengeId, otpFromMail(email), ctx);
   }
 
@@ -321,43 +294,5 @@ d('IAM end-to-end flow (real Postgres)', () => {
         requestId: 'r3',
       }),
     ).rejects.toThrow();
-  });
-
-  it('reset-password revokes every active session for the user', async () => {
-    await signUp(addr('reset'));
-    // Two more "device" sessions on top of the one signUp issued.
-    await signIn(addr('reset'));
-    await signIn(addr('reset'));
-
-    const user = await services.users.findByEmail(addr('reset'));
-    expect(await services.sessionsRepo.listActiveByUser(user!.id)).not.toHaveLength(0);
-
-    services.mail.clear();
-    await services.auth.forgotPassword(addr('reset'), ctx);
-    await services.auth.resetPassword(
-      resetTokenFromMail(addr('reset')),
-      'a-completely-new-passphrase',
-      ctx,
-    );
-
-    const active = await services.sessionsRepo.listActiveByUser(user!.id);
-    expect(active).toHaveLength(0);
-  });
-
-  it('anti-enumeration: forgot-password on an unknown email is silent (no DB row, no mail)', async () => {
-    services.mail.clear();
-    await services.auth.forgotPassword(addr('ghost'), ctx);
-    expect(services.mail.outbox.length).toBe(0);
-    // No verification-token row created.
-    //
-    // Scoped to the ghost address on purpose. A bare count() is a global read:
-    // it saw the tokens password-reset had legitimately created and failed a
-    // test about an account that does not exist. Counting the rows that WOULD
-    // belong to this email is both parallel-safe and a sharper statement of
-    // the property under test.
-    const rows = await prisma.verificationToken.count({
-      where: { user: { email: addr('ghost') } },
-    });
-    expect(rows).toBe(0);
   });
 });

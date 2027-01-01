@@ -2,7 +2,7 @@
 'use strict';
 
 // Operator-only, read-only inspection of the SAME database used by the API.
-// This is deliberately not an HTTP route, password checker, or account repair.
+// This is deliberately not an HTTP route, proof verifier, or account repair.
 const { createHash } = require('node:crypto');
 const path = require('node:path');
 
@@ -15,10 +15,10 @@ DATABASE_URL must target the affected API's database. Existing process variables
 take precedence over .env. In a configured server environment omit --env-file.
 Build the database package first: pnpm --filter @homeservicemarketplace/database build
 
-The JSON report excludes emails, user IDs, password hashes, tokens, IP addresses,
+The JSON report excludes emails, user IDs, challenge hashes, tokens, IP addresses,
 connection strings and arbitrary audit metadata. A matching request is inspected
 only within the last 24 hours. An empty audit result does not prove no request ran.
-Credentials are never tested; normal login still requires the real password and OTP.
+Credentials are never tested; normal login still requires a valid OTP.
 `;
 
 class DiagnosticError extends Error {
@@ -75,7 +75,6 @@ function accountProjection(row) {
     active: row.active === true,
     deleted: row.deleted === true,
     emailVerified: row.emailVerified === true,
-    passwordConfigured: row.passwordConfigured === true,
     temporarilyLocked: row.temporarilyLocked === true,
     lockedUntil: row.lockedUntil ? new Date(row.lockedUntil).toISOString() : null,
     failedLoginCount: Number.isSafeInteger(row.failedLoginCount) ? row.failedLoginCount : null,
@@ -100,7 +99,6 @@ async function inspectAuthState(client, input) {
           SELECT u.status::text AS status, u."isActive" AS active,
             (u."deletedAt" IS NOT NULL) AS deleted,
             (u."emailVerifiedAt" IS NOT NULL) AS "emailVerified",
-            (COALESCE(length(u."passwordHash"), 0) > 0) AS "passwordConfigured",
             (u."lockedUntil" IS NOT NULL AND
               u."lockedUntil" > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')) AS "temporarilyLocked",
             u."lockedUntil", u."failedLoginCount",

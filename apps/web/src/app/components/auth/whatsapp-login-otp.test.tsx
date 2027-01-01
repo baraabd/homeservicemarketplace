@@ -14,7 +14,7 @@ let now: number;
 const phoneNumber = '+966501234567';
 const challenge = {
   otpRequired: true,
-  challengeId: 'opaque-passwordless-challenge',
+  challengeId: 'opaque-login-challenge',
   codeLength: 6,
   expiresInSeconds: 12,
   channel: 'whatsapp',

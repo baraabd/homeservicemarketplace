@@ -278,21 +278,16 @@ const baseEnvSchema = z.object({
   // window left to configure. Unknown env keys are stripped by this schema,
   // so a deployment that still sets the old variable boots normally.
 
-  EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().positive().default(24),
-  PASSWORD_RESET_TTL_MINUTES: z.coerce.number().int().positive().default(15),
-
   AUTH_LOCKOUT_THRESHOLD: z.coerce.number().int().positive().default(5),
   AUTH_LOCKOUT_MINUTES: z.coerce.number().int().positive().default(15),
 
   // Lower bound on response time for anti-enumeration endpoints
-  // (register / forgot-password / resend-verification). Must exceed the
+  // (identifier challenge / resend). Must exceed the
   // upper envelope of the existing-user code path or timing leaks the answer.
   // Set to 0 in test environments to keep tests fast.
   AUTH_ANTI_ENUM_DELAY_MS: z.coerce.number().int().nonnegative().default(200),
 
-  // When false, registration auto-verifies the user (sets emailVerifiedAt +
-  // status=ACTIVE) so login works immediately without real mail delivery.
-  // Must be true in production. Safe to set false for local dev and QA.
+  // Deployment invariant only. Authentication never allows skipping proof.
   AUTH_REQUIRE_EMAIL_VERIFICATION: trueish.default(true),
 
   // Draft rehearsal requires explicit opt-in on APP_ENV=staging, even with NODE_ENV=production.

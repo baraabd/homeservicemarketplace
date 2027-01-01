@@ -34,7 +34,6 @@ import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 // that is visibly absent.
 
 const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
-const PASSWORD = 'a-reasonable-passphrase-1';
 
 /** Statuses seen on any provider-scoped request, recorded per URL. */
 type StatusLog = Array<{ url: string; status: number }>;
@@ -62,7 +61,6 @@ test.describe('provider activation → session sync → V2 (real browser, real A
       method: 'POST',
       body: {
         email,
-        password: PASSWORD,
         firstName: 'Sam',
         lastName: 'Seeker',
         legalAcceptance: LEGAL_ACCEPTANCE,
@@ -96,7 +94,6 @@ test.describe('provider activation → session sync → V2 (real browser, real A
   async function signIn(page: Page, email: string): Promise<void> {
     await page.goto('/login');
     await page.locator('input[type="email"]').fill(email);
-    await page.locator('input[type="password"]').fill(PASSWORD);
     await page.getByRole('button', { name: 'Log In', exact: true }).click();
 
     const otpInput = page.getByTestId('otp-input');

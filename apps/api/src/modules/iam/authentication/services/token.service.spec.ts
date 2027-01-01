@@ -90,14 +90,7 @@ describe('TokenService', () => {
     for (const key of Object.keys(claims)) {
       expect(allowed.has(key)).toBe(true);
     }
-    for (const forbidden of [
-      'email',
-      'firstName',
-      'lastName',
-      'phone',
-      'passwordHash',
-      'mfaSecret',
-    ]) {
+    for (const forbidden of ['email', 'firstName', 'lastName', 'phone', 'mfaSecret']) {
       expect(claims[forbidden]).toBeUndefined();
     }
   });

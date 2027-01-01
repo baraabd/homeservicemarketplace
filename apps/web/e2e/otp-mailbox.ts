@@ -39,5 +39,5 @@ export async function readOtpFromMailbox(mailpit: string, email: string): Promis
     }
     await new Promise((r) => setTimeout(r, 400));
   }
-  throw new Error(`no OTP mail arrived for ${email}`);
+  throw new Error('No OTP mail arrived for the fixture');
 }

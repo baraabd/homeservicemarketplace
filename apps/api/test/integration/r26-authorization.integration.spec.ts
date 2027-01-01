@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
-// Real AppModule, password/OTP sessions, PostgreSQL and Redis. The shared
+// Real AppModule, OTP sessions, PostgreSQL and Redis. The shared
 // fixture serializes seed ownership; every session has an independent cookie jar.
 // Its mail/scanner adapters are test components, not SMTP/malware acceptance.
 const enabled = process.env.RUN_DB_INTEGRATION === '1';

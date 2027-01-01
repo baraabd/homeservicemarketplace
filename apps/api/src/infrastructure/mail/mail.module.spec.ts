@@ -15,7 +15,7 @@ import { MailEnvelopeCipher } from './mail-envelope.cipher';
 //
 // The in-memory adapter is the right default for dev and CI: it captures
 // messages so a test can read an OTP out of one. In production it is a SILENT
-// HOLE. Registration, email verification and password reset all answer 202 and
+// HOLE. Registration and email verification all answer 202 and
 // log `mail.sent`, while nothing is delivered — so every new account is
 // unreachable and every locked-out user stays locked out, with a green health
 // check and no error anywhere to notice.
@@ -89,9 +89,7 @@ describe('MailModule adapter selection', () => {
       // An operator reading a boot failure needs the consequence, not just the
       // variable name — otherwise the temptation is to assume the check is
       // over-strict and delete it.
-      await expect(buildModule({ ...JWT }, true)).rejects.toThrow(
-        /verification and password reset are unusable/,
-      );
+      await expect(buildModule({ ...JWT }, true)).rejects.toThrow(/email OTP is unusable/);
     });
 
     it('boots normally once a host IS configured', async () => {

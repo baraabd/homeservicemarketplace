@@ -114,14 +114,11 @@ export function otpFor(email: string): Promise<string> {
 
 export interface Account {
   email: string;
-  password: string;
   jar: Jar;
   /** The provider profile opened by `upgrade`. The admin queue is keyed by
    *  this, not by the account's email. */
   profileId: string;
 }
-
-const PASSWORD = 'a-reasonable-passphrase-1';
 
 /**
  * A real, verified provider account.
@@ -147,17 +144,12 @@ export async function registerProvider(): Promise<Account> {
   // That is an environment warm-up artefact, not the contract — the same
   // retry, for the same reason, is in auth-cookies.spec.ts.
   //
-  // The retry uses a NEW address on purpose: a 500 from the mail step means
-  // the account may already have been created before the send failed, so
-  // reusing the address would collide with it and turn a warm-up blip into a
-  // 409 that looks like a registration bug. A 4xx is NOT retried — that is a
-  // real refusal and must fail here.
+  // A fresh address ensures late delivery from a failed attempt cannot supply a stale code.
   let email = freshEmail();
   let registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password: PASSWORD,
       firstName: 'Pat',
       lastName: 'Provider',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -169,14 +161,13 @@ export async function registerProvider(): Promise<Account> {
       method: 'POST',
       body: {
         email,
-        password: PASSWORD,
         firstName: 'Pat',
         lastName: 'Provider',
         legalAcceptance: LEGAL_ACCEPTANCE,
       },
     });
   }
-  expect(registered.status, 'register should be accepted').toBeLessThan(400);
+  expect(registered.status, 'register should be accepted').toBe(202);
 
   const verified = await api(jar, '/v1/auth/verify-otp', {
     method: 'POST',
@@ -191,7 +182,7 @@ export async function registerProvider(): Promise<Account> {
   expect(upgraded.status, 'upgrade should open a DRAFT provider profile').toBe(200);
 
   await api(jar, '/v1/auth/refresh', { method: 'POST' });
-  return { email, password: PASSWORD, jar, profileId: upgraded.body.profile.id };
+  return { email, jar, profileId: upgraded.body.profile.id };
 }
 
 /** The draft's optimistic-concurrency token. An unversioned write is a silent
@@ -216,10 +207,7 @@ async function currentVersion(jar: Jar): Promise<number> {
   // the server's own DTO requires. A fixture that cannot read the draft must say
   // so; it must not hand a malformed version to the next request and let the
   // server's validator describe the symptom.
-  expect(
-    draft.status,
-    `the draft must be readable before a step is written: ${JSON.stringify(draft.body)}`,
-  ).toBe(200);
+  expect(draft.status, 'the draft must be readable before a step is written').toBe(200);
 
   const version = draft.body.version;
   expect(
@@ -256,7 +244,7 @@ async function patchStep(
     method: 'PATCH',
     body: { version, ...body },
   });
-  expect(res.status, `PATCH ${step} should be accepted: ${JSON.stringify(res.body)}`).toBe(200);
+  expect(res.status, `PATCH ${step} should be accepted`).toBe(200);
 
   const next = res.body.version;
   expect(
@@ -365,13 +353,13 @@ export async function completeDraft(
  * backstop for a run with more workers than seeded admins; it reintroduces the
  * collision, which is why the retry below is kept.
  */
-const SEEDED_ADMINS: ReadonlyArray<{ email: string; password: string }> = [
-  { email: 'admin@admin.com', password: 'DevAdmin123!' },
-  { email: 'test1@admin.com', password: 'DevAdmin123!' },
-  { email: 'test@admin.com', password: '1qaz2wsx3edc!!' },
+const SEEDED_ADMINS: ReadonlyArray<{ email: string }> = [
+  { email: 'admin@admin.com' },
+  { email: 'test1@admin.com' },
+  { email: 'test@admin.com' },
 ];
 
-function adminForThisWorker(): { email: string; password: string } {
+function adminForThisWorker(): { email: string } {
   const index = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
   return SEEDED_ADMINS[index % SEEDED_ADMINS.length];
 }
@@ -411,22 +399,17 @@ const ADMIN_SESSION_MAX_AGE_MS = 5 * 60_000;
 async function signInAsAdmin(): Promise<Jar> {
   const who = adminForThisWorker();
   const admin = newJar();
-  const login = await api<{ otpRequired?: boolean; challengeId?: string }>(
-    admin,
-    '/v1/auth/login',
-    {
-      method: 'POST',
-      body: { email: who.email, password: who.password },
-    },
-  );
-  expect(login.status, `the seeded admin ${who.email} should be able to sign in`).toBe(200);
-  if (login.body.otpRequired) {
-    const verified = await api(admin, '/v1/auth/verify-otp', {
-      method: 'POST',
-      body: { challengeId: login.body.challengeId, code: await otpFor(who.email) },
-    });
-    expect(verified.status, `admin OTP should verify for ${who.email}`).toBe(200);
-  }
+  const login = await api<{ otpRequired: true; challengeId: string }>(admin, '/v1/auth/login', {
+    method: 'POST',
+    body: { email: who.email },
+  });
+  expect(login.status, 'the seeded admin should be able to sign in').toBe(200);
+  expect(login.body.otpRequired).toBe(true);
+  const verified = await api(admin, '/v1/auth/verify-otp', {
+    method: 'POST',
+    body: { challengeId: login.body.challengeId, code: await otpFor(who.email) },
+  });
+  expect(verified.status, 'admin OTP should verify').toBe(200);
   return admin;
 }
 
@@ -532,9 +515,7 @@ export async function addPortfolioPhoto(jar: Jar, title: string): Promise<string
       publicationRightAck: true,
     },
   });
-  expect(created.status, `the photo should be registered: ${JSON.stringify(created.body)}`).toBe(
-    200,
-  );
+  expect(created.status, 'the photo should be registered').toBe(200);
   return created.body.id;
 }
 
@@ -595,7 +576,6 @@ export async function acceptTerms(account: Account): Promise<void> {
  */
 export async function loginViaUi(page: Page, account: Account): Promise<void> {
   await page.locator('input[type="email"]').fill(account.email);
-  await page.locator('input[type="password"]').fill(account.password);
   // The sign-in screen is not a <form>; the control is a plain button, so it
   // is addressed by its accessible name rather than by a submit type.
   const loginResponse = page.waitForResponse(
@@ -605,7 +585,7 @@ export async function loginViaUi(page: Page, account: Account): Promise<void> {
   await page.getByRole('button', { name: 'Log In', exact: true }).click();
   expect(
     (await loginResponse).status(),
-    `UI login should be accepted before waiting for OTP mail for ${account.email}`,
+    'UI login should be accepted before waiting for OTP mail',
   ).toBe(200);
 
   const otpInput = page.getByTestId('otp-input');

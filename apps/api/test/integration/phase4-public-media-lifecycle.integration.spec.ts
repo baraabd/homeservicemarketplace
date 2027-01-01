@@ -124,7 +124,6 @@ d('Phase 4 — public media reservation, claim and sweep (real Postgres, real fi
         data: {
           id,
           email: `${id}@public-media.invalid`,
-          passwordHash: 'x',
           firstName: 'Pub',
           lastName: 'Media',
         },

@@ -1,4 +1,5 @@
 import type Redis from 'ioredis';
+import { otpBudgetIdentity } from '../../src/infrastructure/throttle/otp-budget-identity';
 
 // Sprint 09B.29 Phase 4 — one definition of "clear this harness's own rate
 // budget", instead of a slightly different copy in every integration suite.
@@ -44,13 +45,15 @@ export async function clearAuthRateBudget(
 ): Promise<void> {
   const all = ['127.0.0.1', '::1', '::ffff:127.0.0.1', ...identities];
 
-  // The named registration buckets, whose keys embed the identity verbatim.
-  const named = all.flatMap((id) => [
-    `${PREFIX}auth:register:ip:${id}`,
-    `${PREFIX}auth:register:ip:${id}:blocked`,
-    `${PREFIX}auth:register:email:${id}`,
-    `${PREFIX}auth:register:email:${id}:blocked`,
-  ]);
+  // Use the same pseudonymous budget keys as the controller.
+  const named = all
+    .map(otpBudgetIdentity)
+    .flatMap((id) => [
+      `${PREFIX}auth:register:ip:${id}`,
+      `${PREFIX}auth:register:ip:${id}:blocked`,
+      `${PREFIX}auth:register:email:${id}`,
+      `${PREFIX}auth:register:email:${id}:blocked`,
+    ]);
   if (named.length > 0) await redis.del(...named);
 
   // The generic `@Throttle` buckets — login, verify-otp, refresh. `@nestjs/

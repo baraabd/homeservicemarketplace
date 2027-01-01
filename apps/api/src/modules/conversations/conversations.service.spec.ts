@@ -35,6 +35,7 @@ function makeProvider(over: Partial<ProviderProfile> = {}): ProviderProfile {
   return {
     serviceAreaCityId: null,
     id: 'pp-omar',
+    publicCode: 'P268K4M2P',
     userId: null,
     displayName: 'Omar Al-Khalid',
     initials: 'OK',
@@ -115,6 +116,7 @@ function makeSeekerUser(over: Partial<{ id: string; firstName: string; lastName:
 function makeBooking(over: Partial<Booking> = {}): Booking {
   return {
     id: 'bk-1',
+    publicCode: 'K268K4M2P',
     requestId: 'req-1',
     bidId: 'bid-1',
     seekerUserId: 'user-1',
@@ -133,6 +135,7 @@ function makeBooking(over: Partial<Booking> = {}): Booking {
 function makeConversation(over: Partial<Conversation> = {}): Conversation {
   return {
     id: 'conv-1',
+    publicCode: 'C268K4M2P',
     requestId: 'req-1',
     bookingId: 'bk-1',
     createdAt: new Date('2026-04-29T02:00:00.000Z'),

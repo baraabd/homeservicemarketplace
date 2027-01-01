@@ -24,7 +24,7 @@ import { AdminDashboard } from './AdminDashboard';
 //    Suspend, and the table invalidates after the mutation.
 //  - The Suspend button is disabled when the target user IS the admin
 //    themselves (self-protection).
-//  - The wire never carries passwordHash or mfaSecret on a happy-path
+//  - The wire never carries codeHash or mfaSecret on a happy-path
 //    list response.
 
 const ADMIN_ME = {
@@ -277,7 +277,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
     expect(mock.history.patch).toHaveLength(1);
   });
 
-  it('list response never carries passwordHash / mfaSecret', async () => {
+  it('list response never carries codeHash / mfaSecret', async () => {
     mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/roles').reply(200, ROLES);
     mock.onGet('/v1/admin/users').reply(200, { items: [ADA], nextCursor: null });
@@ -287,7 +287,7 @@ describe('AdminDashboard — User Control (Sprint 6.1)', () => {
 
     await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
     const dom = document.body.textContent ?? '';
-    expect(dom).not.toContain('passwordHash');
+    expect(dom).not.toContain('codeHash');
     expect(dom).not.toContain('mfaSecret');
   });
 });

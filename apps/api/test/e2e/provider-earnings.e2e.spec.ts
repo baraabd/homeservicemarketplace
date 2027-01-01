@@ -277,7 +277,7 @@ describe('ProviderEarningsController (e2e) — /v1/provider/earnings/*', () => {
       expect(res.body?.error?.code).toBe('NOT_FOUND');
       const body = JSON.stringify(res.body);
       expect(body).not.toMatch(/PrismaClient|invocation|SELECT |INSERT |UPDATE /i);
-      expect(body).not.toContain('passwordHash');
+      expect(body).not.toContain('tokenHash');
       expect(body).not.toContain('JWT_SECRET');
       expect(body).not.toContain('DATABASE_URL');
     });

@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 import { REQUEST_ID_HEADER, RequestIdMiddleware } from './request-id.middleware';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+const CORRELATION = /^req_[A-Za-z0-9_-]{22}$/u;
 
 function invoke(existing: unknown, incoming: unknown) {
   const req = { id: existing, header: jest.fn(() => incoming) };
@@ -43,9 +43,12 @@ describe('RequestIdMiddleware correlation agreement', () => {
     [undefined, '', 'unsafe id', 'x'.repeat(129), ['one-id'], ['first', 'second']].map(
       (incoming) => [incoming],
     ),
-  )('generates a UUID for missing, unsafe or repeated inbound value %#', (incoming) => {
-    expect(invoke(undefined, incoming)).toMatch(UUID);
-  });
+  )(
+    'generates a correlation label for missing, unsafe or repeated inbound value %#',
+    (incoming) => {
+      expect(invoke(undefined, incoming)).toMatch(CORRELATION);
+    },
+  );
 
   it('preserves the exact accepted 128-character boundary', () => {
     const id = 'a'.repeat(128);

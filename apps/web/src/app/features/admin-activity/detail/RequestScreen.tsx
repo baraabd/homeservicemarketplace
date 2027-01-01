@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import * as Tabs from '@radix-ui/react-tabs';
 import { BadgeCheck } from 'lucide-react';
 import type { ActivityBid, ActivityRequest } from '@homeservicemarketplace/contracts';
@@ -32,7 +33,7 @@ export function AcceptedBid({ bid, link = true }: { bid: ActivityBid; link?: boo
         </strong>
         {bid.booking ? (
           <div className="ax-line">
-            {ar ? 'الحجز' : 'Booking'} <bdi>{bid.booking.id}</bdi>{' '}
+            {ar ? 'الحجز' : 'Booking'}
             <State value={bid.booking.status} /> <Stamp date={bid.booking.createdAt} />
           </div>
         ) : (
@@ -58,6 +59,7 @@ export function RequestScreen({
   tab?: string;
 }) {
   const { ar, summary } = useDetail();
+  const code = isValidEntityCode(job.publicCode, 'serviceRequest') ? job.publicCode : undefined;
   const bids = useRelated('bids', job.id);
   const chats = useRelated('chats', job.id);
   const cases = useRelated('cases', job.id);
@@ -86,9 +88,9 @@ export function RequestScreen({
     return (
       <>
         <Heading
-          id={job.id}
+          publicCode={code}
           title={ar ? 'خريطة الطلب' : 'Request map'}
-          actions={<RequestActions id={job.id} hide="map" />}
+          actions={<RequestActions id={code ?? job.id} hide="map" />}
         >
           {job.service} {details}
         </Heading>
@@ -108,9 +110,9 @@ export function RequestScreen({
   return (
     <>
       <Heading
-        id={job.id}
+        publicCode={code}
         title={job.service}
-        actions={<RequestActions id={job.id} hide="requests" />}
+        actions={<RequestActions id={code ?? job.id} hide="requests" />}
       >
         {details}
       </Heading>
@@ -222,7 +224,6 @@ export function BidScreen({ bid }: { bid: ActivityBid }) {
     <>
       <Heading
         title={ar ? 'تفاصيل العرض' : 'Bid details'}
-        id={bid.id}
         actions={<RequestActions id={request.id} />}
       >
         {request.service}

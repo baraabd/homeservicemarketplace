@@ -165,7 +165,6 @@ describe('self-service account deletion', () => {
         where: { id: actor.id },
         data: expect.objectContaining({
           status: 'DELETED',
-          passwordHash: null,
           phoneNumber: null,
           email: expect.stringMatching(/@deleted\.invalid$/),
           isActive: false,

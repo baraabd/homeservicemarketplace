@@ -74,10 +74,7 @@ describe('seed() production guard', () => {
 // The flag used to be ALL OR NOTHING, and two
 // of the blocks it unlocked are not reference data at all:
 //
-//   - four accounts whose passwords are printed in this repository, two of them
-//     ADMIN, created ACTIVE and email-verified — and re-running the seed
-//     ROTATES THE PASSWORD BACK, so an operator who noticed and changed it
-//     would have it silently restored;
+//   - development accounts with verified email and administrative roles,
 //   - a global verification policy whose own comment says it is NOT LEGAL
 //     ADVICE AND NOT A COUNTRY REQUIREMENT, against which real providers would
 //     then be judged.

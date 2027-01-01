@@ -32,7 +32,7 @@ const ignore: Localized<string> = {
 
 const otpSchema = z
   .object({
-    code: z.string().regex(/^\d{4,8}$/),
+    code: z.string().regex(/^\d{6}$/),
     minutes: z.number().int().min(1).max(1440),
   })
   .strict();
@@ -60,27 +60,6 @@ function otp(
         body: [instruction?.[locale], validity(minutes, locale)].filter(Boolean).join(' '),
         code,
         footer: `${warning} ${ignore[locale]}`,
-      });
-    },
-  };
-}
-
-function accountLink(
-  path: '/verify-email' | '/reset-password',
-  copy: Localized<Copy & { action: string }>,
-): TemplateDef<{ token: string }> {
-  return {
-    category: 'AUTH',
-    schema: z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{16,512}$/) }).strict(),
-    render: ({ token }, { frontendUrl, locale = 'en' }) => {
-      const { heading, body, action } = copy[locale];
-      const url = appUrl(frontendUrl, path, { token });
-      return renderEmail({
-        locale,
-        heading,
-        body: url ? body : `token=${token}`,
-        action: url ? { label: action, url } : undefined,
-        footer: ignore[locale],
       });
     },
   };
@@ -192,7 +171,6 @@ const TEMPLATES: { [K in MailTemplateId]: TemplateDef<MailTemplateVars[K]> } = {
     ar: 'رمز تأكيد بريدك لإكمال التسجيل',
   }),
   'auth.login_otp': otp({ en: 'Your sign-in code', ar: 'رمز تسجيل الدخول' }),
-  'auth.password_reset_otp': otp({ en: 'Your password reset code', ar: 'رمز استعادة كلمة المرور' }),
   'auth.phone_verification_otp': otp({ en: 'Verify your phone', ar: 'رمز تأكيد رقم الهاتف' }),
   'auth.email_contact_otp': otp(
     { en: 'Confirm your account email', ar: 'رمز ربط البريد بحسابك' },
@@ -201,30 +179,6 @@ const TEMPLATES: { [K in MailTemplateId]: TemplateDef<MailTemplateVars[K]> } = {
       ar: 'أدخل الرمز فقط في الحساب الذي طلبت ربط البريد به.',
     },
   ),
-  'auth.email_verification': accountLink('/verify-email', {
-    en: {
-      heading: 'Verify your email',
-      body: 'Confirm this email address to continue setting up your account.',
-      action: 'Verify email',
-    },
-    ar: {
-      heading: 'تأكيد بريدك الإلكتروني',
-      body: 'أكّد عنوان بريدك الإلكتروني لمتابعة إعداد حسابك.',
-      action: 'تأكيد البريد الإلكتروني',
-    },
-  }),
-  'auth.password_reset': accountLink('/reset-password', {
-    en: {
-      heading: 'Reset your password',
-      body: 'Use this temporary link to choose a new password for your account.',
-      action: 'Reset password',
-    },
-    ar: {
-      heading: 'إعادة تعيين كلمة المرور',
-      body: 'استخدم هذا الرابط المؤقت لاختيار كلمة مرور جديدة لحسابك.',
-      action: 'إعادة تعيين كلمة المرور',
-    },
-  }),
   'provider.verification_action_required': {
     category: 'NOTIFICATION',
     schema: z.object({}).strict() as unknown as z.ZodType<Record<string, never>>,

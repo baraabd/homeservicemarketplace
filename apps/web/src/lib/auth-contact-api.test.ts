@@ -46,6 +46,17 @@ function observeAccount(queryFn: () => Promise<MeResponse | null>) {
 }
 
 describe('refreshed account contact proof', () => {
+  it('does not mistake the previously verified email for the pending address', async () => {
+    const { client, close } = observeAccount(async () => VERIFIED_ACCOUNT);
+    try {
+      await expect(
+        refreshVerifiedContact(client, VERIFIED_ACCOUNT.id, 'email', 'pending@example.test'),
+      ).rejects.toThrow('Verified account contact could not be confirmed');
+    } finally {
+      close();
+    }
+  });
+
   it.each(['email', 'whatsapp'] as const)('awaits fresh %s ownership', async (channel) => {
     const read = vi.fn().mockResolvedValue(VERIFIED_ACCOUNT);
     const { client, close } = observeAccount(read);
@@ -107,13 +118,10 @@ describe('authenticated account contact ownership API', () => {
       };
       mock.onPost(`${path}/challenge`).reply(202, challenge);
       mock.onPost(`${path}/verify`).reply(200, { success: true });
-      expect(await requestContactVerification(channel, contact, 'Current-password-27')).toEqual(
-        challenge,
-      );
+      expect(await requestContactVerification(channel, contact)).toEqual(challenge);
       await verifyContact(channel, 'contact-proof', '123456');
       expect(JSON.parse(mock.history.post[0]!.data)).toEqual({
         [channel === 'email' ? 'email' : 'phoneNumber']: contact,
-        password: 'Current-password-27',
       });
       expect(JSON.parse(mock.history.post[1]!.data)).toEqual({
         challengeId: 'contact-proof',

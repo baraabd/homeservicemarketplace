@@ -5,6 +5,7 @@
 // endpoints will surface contact-able provider details after a bid
 // is accepted, not from this read-only summary.
 export interface ProviderBidSummary {
+  publicCode?: string;
   id: string;
   displayName: string;
   initials: string;

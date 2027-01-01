@@ -28,6 +28,8 @@ function makeRow(overrides: Partial<VerificationToken> = {}): VerificationToken 
     challengeId: 'chal-1',
     attemptCount: 0,
     resendCount: 0,
+    sessionId: null,
+    signupData: null,
     deliveryChannel: null,
     deliveryTarget: null,
     ...overrides,
@@ -40,7 +42,6 @@ function makeRepo() {
   const findByChallengeId = jest.fn(
     async (challengeId: string) => rows.find((r) => r.challengeId === challengeId) ?? null,
   );
-  const findByHash = jest.fn(async (h: string) => rows.find((r) => r.tokenHash === h) ?? null);
   const create = jest.fn(
     async (input: {
       userId: string;
@@ -118,7 +119,6 @@ function makeRepo() {
 
   const api: Partial<VerificationTokenRepository> = {
     findByChallengeId,
-    findByHash,
     create,
     consumeByChallenge,
     recordFailedAttempt,
@@ -336,11 +336,11 @@ describe('R04 OTP hash scope and purpose boundaries', () => {
     },
   );
 
-  it('does not accept a link-purpose token through the challenge path', async () => {
+  it('does not accept a contact verification token through the challenge path', async () => {
     const { repo, rows } = makeRepo();
     const svc = new OtpService(repo, cfg);
     const issued = await svc.issue('u-1', 'LOGIN_OTP');
-    rows()[0]!.purpose = 'PASSWORD_RESET';
+    rows()[0]!.purpose = 'EMAIL_CONTACT_OTP';
     await expect(svc.verify(issued.challengeId, issued.rawCode)).rejects.toMatchObject({
       response: expect.objectContaining({ code: 'AUTH_OTP_INVALID' }),
     });
@@ -405,11 +405,11 @@ describe('bounded OTP hashing work', () => {
   );
 
   it.each([
-    { purpose: 'PASSWORD_RESET' as const },
+    { purpose: 'EMAIL_CONTACT_OTP' as const },
     { usedAt: new Date() },
     { expiresAt: new Date(0) },
     { attemptCount: OTP_MAX_ATTEMPTS },
-  ])('rejects unusable rows before KDF', async (patch) => {
+  ])('rejects unusable rows after the same anonymous KDF work', async (patch) => {
     const { repo, rows } = makeRepo();
     const svc = new OtpService(repo, cfg);
     const issued = await svc.issue('u-1', 'LOGIN_OTP');
@@ -417,10 +417,10 @@ describe('bounded OTP hashing work', () => {
     const hash = jest.spyOn(otpCodec, 'hashOtpCode');
     await expect(svc.verify(issued.challengeId, issued.rawCode)).rejects.toBeDefined();
     await expect(svc.resend(issued.challengeId)).rejects.toBeDefined();
-    expect(hash).not.toHaveBeenCalled();
+    expect(hash).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects an exhausted resend budget before KDF', async () => {
+  it('preserves the exhausted resend budget after one anonymous KDF', async () => {
     const { repo, rows } = makeRepo();
     const svc = new OtpService(repo, cfg);
     const issued = await svc.issue('u-1', 'LOGIN_OTP');
@@ -429,7 +429,7 @@ describe('bounded OTP hashing work', () => {
     await expect(svc.resend(issued.challengeId)).rejects.toMatchObject({
       response: { code: 'AUTH_OTP_RESEND_EXCEEDED' },
     });
-    expect(hash).not.toHaveBeenCalled();
+    expect(hash).toHaveBeenCalledTimes(1);
   });
 
   it.each(['verify', 'resend'] as const)(
@@ -488,14 +488,20 @@ describe('OTP delivery binding and purpose separation', () => {
     });
   });
 
-  it.each(['PASSWORD_RESET_OTP', 'PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP'] as const)(
+  it.each(['PHONE_VERIFICATION_OTP', 'EMAIL_CONTACT_OTP'] as const)(
     'does not consume a %s challenge through the login verifier',
     async (purpose) => {
       const { repo, rows } = makeRepo();
       const svc = new OtpService(repo, cfg);
-      const challenge = await svc.issue('u-phone', purpose, undefined, {
-        channel: 'whatsapp',
-        destination: '+966501234567',
+      const contact =
+        purpose === 'EMAIL_CONTACT_OTP'
+          ? { channel: 'email' as const, destination: 'new@example.test' }
+          : { channel: 'whatsapp' as const, destination: '+966501234567' };
+      await expect(svc.issue('u-phone', purpose, undefined, contact)).rejects.toMatchObject({
+        response: { code: 'AUTH_OTP_INVALID' },
+      });
+      const challenge = await svc.issue('u-phone', purpose, undefined, contact, undefined, {
+        sessionId: 'session-a',
       });
       const tx = { $queryRaw: jest.fn().mockResolvedValue([]) } as unknown as NonNullable<
         Parameters<typeof svc.verify>[2]
@@ -510,60 +516,59 @@ describe('OTP delivery binding and purpose separation', () => {
     },
   );
 
-  it('a login OTP cannot authorize password recovery', async () => {
+  it('binds email verification to the exact user, session and destination, rejecting public resend, login and cross-session attempts', async () => {
     const { repo, rows } = makeRepo();
     const svc = new OtpService(repo, cfg);
-    const challenge = await svc.issue('u-1', 'LOGIN_OTP');
     const tx = { $queryRaw: jest.fn().mockResolvedValue([]) } as unknown as NonNullable<
       Parameters<typeof svc.verify>[2]
     >;
+    const owner = { userId: 'u-email', sessionId: 'session-a' };
+    const contact = { channel: 'email' as const, destination: 'new@example.test' };
+    const issued = await svc.issue(owner.userId, 'EMAIL_CONTACT_OTP', tx, contact, undefined, {
+      sessionId: owner.sessionId,
+    });
+    const { challengeId, rawCode } = issued;
+    expect(rows()[0]).toMatchObject({
+      sessionId: owner.sessionId,
+      deliveryTarget: contact.destination,
+    });
+    await expect(svc.resend(challengeId, tx)).rejects.toMatchObject({
+      response: { code: 'AUTH_OTP_INVALID' },
+    });
+    await expect(svc.verifyForLogin(challengeId, rawCode, tx)).resolves.toHaveProperty('rejection');
     await expect(
-      svc.verifyForPasswordReset(challenge.challengeId, challenge.rawCode, tx),
-    ).resolves.toMatchObject({
-      rejection: { response: { code: 'AUTH_OTP_INVALID' } },
-    });
-    expect(rows()[0]!.usedAt).toBeNull();
-  });
-
-  it('password recovery preserves the attempt ceiling and consumes a correct code once', async () => {
-    const { repo, rows } = makeRepo();
-    const svc = new OtpService(repo, cfg);
-    const challenge = await svc.issue('u-phone', 'PASSWORD_RESET_OTP', undefined, {
-      channel: 'whatsapp',
-      destination: '+966501234567',
-    });
-    const tx = { $queryRaw: jest.fn().mockResolvedValue([]) } as unknown as NonNullable<
-      Parameters<typeof svc.verify>[2]
-    >;
-    const wrong = challenge.rawCode === '000000' ? '111111' : '000000';
+      svc.verifyForPhoneEnrollment(challengeId, rawCode, tx, owner),
+    ).resolves.toHaveProperty('rejection');
+    for (const other of [
+      { ...owner, sessionId: 'session-b' },
+      { ...owner, userId: 'other-user' },
+    ]) {
+      await expect(
+        svc.verifyForEmailEnrollment(challengeId, rawCode, tx, other),
+      ).resolves.toHaveProperty('rejection');
+    }
+    expect(repo.consumeByChallenge).not.toHaveBeenCalled();
+    expect(repo.recordFailedAttempt).not.toHaveBeenCalled();
+    const wrong = rawCode === '000000' ? '111111' : '000000';
     await expect(
-      svc.verifyForPasswordReset(challenge.challengeId, wrong, tx),
-    ).resolves.toMatchObject({
-      rejection: { response: { code: 'AUTH_OTP_INVALID' } },
-    });
+      svc.verifyForEmailEnrollment(challengeId, wrong, tx, owner),
+    ).resolves.toHaveProperty('rejection');
     expect(rows()[0]!.attemptCount).toBe(1);
     await expect(
-      svc.verifyForPasswordReset(challenge.challengeId, challenge.rawCode, tx),
+      svc.verifyForEmailEnrollment(challengeId, rawCode, tx, owner),
     ).resolves.toMatchObject({
-      consumed: {
-        userId: 'u-phone',
-        purpose: 'PASSWORD_RESET_OTP',
-        channel: 'whatsapp',
-        destination: '+966501234567',
-      },
+      consumed: { userId: owner.userId, purpose: 'EMAIL_CONTACT_OTP', ...contact },
     });
     await expect(
-      svc.verifyForPasswordReset(challenge.challengeId, challenge.rawCode, tx),
-    ).resolves.toMatchObject({
-      rejection: { response: { code: 'AUTH_OTP_INVALID' } },
-    });
+      svc.verifyForEmailEnrollment(challengeId, rawCode, tx, owner),
+    ).resolves.toHaveProperty('rejection');
   });
 });
 
-describe.each([
-  { purpose: 'LOGIN_OTP' as const, prefix: 'wa_login_', otherPurpose: 'PASSWORD_RESET_OTP' },
-  { purpose: 'PASSWORD_RESET_OTP' as const, prefix: 'wa_reset_', otherPurpose: 'LOGIN_OTP' },
-])('anonymous WhatsApp $purpose challenge namespace', ({ purpose, prefix, otherPurpose }) => {
+describe('anonymous WhatsApp login challenge namespace', () => {
+  const purpose = 'LOGIN_OTP';
+  const prefix = 'wa_login_';
+  const otherPurpose = 'EMAIL_CONTACT_OTP';
   const delivery = { channel: 'whatsapp' as const, destination: '+966501234567' };
   afterEach(() => jest.restoreAllMocks());
 
@@ -715,7 +720,7 @@ describe('initial registration proof in the anonymous login namespace', () => {
     const initial = await svc.issue('u-initial', 'REGISTRATION_OTP', undefined, delivery, prepared);
     expect(initial.challengeId).toMatch(/^wa_login_[A-Za-z0-9_-]{32}$/u);
     await expect(
-      svc.verify(initial.challengeId, initial.rawCode, undefined, ['PASSWORD_RESET_OTP']),
+      svc.verify(initial.challengeId, initial.rawCode, undefined, ['EMAIL_CONTACT_OTP']),
     ).rejects.toMatchObject({ response: { code: 'AUTH_OTP_INVALID' } });
     expect(rows()[0]!.usedAt).toBeNull();
     const fresh = await svc.resend(initial.challengeId);

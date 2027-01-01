@@ -34,7 +34,6 @@ set -uo pipefail
 API=http://localhost:4000
 JAR=$(mktemp)
 EMAIL="${RT_EMAIL:-sprint8-$(date +%s)@example.test}"
-PASSWORD='Str0ng!Passw0rd#2026'
 FAILS=0
 
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -76,16 +75,8 @@ LEGAL_ACCEPTANCE="$(curl -sS "$API/v1/legal/documents" | node -e '
     const d = JSON.parse(raw); const v = (k) => d.documents.find((x) => x.kind === k).version;
     process.stdout.write(JSON.stringify({ termsVersion: v("TERMS_OF_SERVICE"), privacyVersion: v("PRIVACY_NOTICE"), locale: "en" }));
   });')"
-curl -sS -c "$JAR" -X POST "$API/v1/auth/register" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"firstName\":\"Sprint\",\"lastName\":\"Eight\",\"legalAcceptance\":$LEGAL_ACCEPTANCE}" > /dev/null
-# Mark the email verified directly: the completeness policy requires it, and
-# fishing a token out of Mailpit is not what this check is testing.
-psql "$DATABASE_URL" -q -c "UPDATE \"User\" SET \"emailVerifiedAt\" = now(), status='ACTIVE' WHERE email='$EMAIL';" >/dev/null 2>&1 \
-  || docker exec hsm-postgres psql -U postgres -d homeservicemarketplace -q -c "UPDATE \"User\" SET \"emailVerifiedAt\" = now(), status='ACTIVE' WHERE email='$EMAIL';" >/dev/null
-
-LOGIN=$(curl -sS -c "$JAR" -X POST "$API/v1/auth/login" -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}")
-
+LOGIN=$(curl -sS -c "$JAR" -X POST "$API/v1/auth/register" -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"firstName\":\"Sprint\",\"lastName\":\"Eight\",\"legalAcceptance\":$LEGAL_ACCEPTANCE}")
 # Login is OTP-gated. The code is emailed, so it is read back out of the mail
 # catcher — which also proves the mail path works end to end rather than
 # stubbing past it.
@@ -109,7 +100,7 @@ if [ -n "$CHALLENGE" ] && [ "$CHALLENGE" != "undefined" ]; then
     -d "{\"challengeId\":\"$CHALLENGE\",\"code\":\"$CODE\"}" > /dev/null
 fi
 ME=$(req GET /v1/auth/me | jqf '.email')
-[ "$ME" = "$EMAIL" ] && ok "signed in as $EMAIL" || { bad "login failed: $LOGIN"; exit 1; }
+[ "$ME" = "$EMAIL" ] && ok "registration confirmed" || { bad "login failed"; exit 1; }
 
 say "2. A SEEKER cannot touch the onboarding surface"
 c=$(code GET /v1/me/provider/onboarding/draft)

@@ -28,7 +28,7 @@
 // the local docker default) and a generated Prisma client.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, cpSync, rmSync, readdirSync } from 'node:fs';
+import { mkdtempSync, cpSync, rmSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -258,6 +258,31 @@ async function scenarios(preDir) {
   const beforeAddrs = await scalar('hsm_mig_remediate', 'SELECT COUNT(*) FROM "Address"');
 
   deploy('hsm_mig_remediate');
+  // Verify that the upgrade assigned stable, correctly dated references to
+  // the pre-existing records without replacing their relational keys.
+  const legacyQuery = `
+    SELECT u."publicCode" AS customer, r."publicCode" AS request, p."publicCode" AS provider,
+      left(u."publicCode", 3) = 'U' || to_char(u."createdAt", 'YY') AND
+      left(r."publicCode", 3) = 'R' || to_char(r."createdAt", 'YY') AND
+      left(p."publicCode", 3) = 'P' || to_char(p."createdAt", 'YY') AS correct
+    FROM "User" u JOIN "ServiceRequest" r ON r."seekerUserId" = u.id
+      CROSS JOIN "ProviderProfile" p
+    WHERE u.id = 'u-seek' AND r.id = 'req-1' AND p.id = 'pp-1'`;
+  const [before] = await query('hsm_mig_remediate', legacyQuery);
+  check(before?.correct === true, 'public codes preserve historical UTC years and foreign keys');
+  sql(
+    'hsm_mig_remediate',
+    readFileSync(join(PKG, 'prisma/migrations/20270101080000_public_codes/migration.sql'), 'utf8'),
+  );
+  const [after] = await query('hsm_mig_remediate', legacyQuery);
+  check(
+    before?.customer === after?.customer &&
+      before?.provider === after?.provider &&
+      before?.request === after?.request,
+    'public-code backfill is idempotent',
+  );
+  sql('hsm_mig_remediate', readFileSync(join(HERE, 'public-code-collisions.sql'), 'utf8'));
+  console.log('  PASS  real 23505 collision recovery, savepoint and bounded BM001 exhaustion');
 
   const afterApps = await scalar(
     'hsm_mig_remediate',

@@ -66,7 +66,7 @@ describe('profile-api — updateProfile', () => {
     expect(postedBody).not.toHaveProperty('userId');
     expect(postedBody).not.toHaveProperty('role');
     expect(postedBody).not.toHaveProperty('status');
-    expect(postedBody).not.toHaveProperty('password');
+    expect(postedBody).not.toHaveProperty('otpCode');
     expect(out.profile.firstName).toBe('Grace');
   });
 

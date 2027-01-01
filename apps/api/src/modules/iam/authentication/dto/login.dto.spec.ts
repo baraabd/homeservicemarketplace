@@ -1,47 +1,39 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-
 import { LoginDto } from './login.dto';
+import { contactIdentity } from '../helpers/contact-identity';
 
 const validationOptions = { whitelist: true, forbidNonWhitelisted: true };
 
-describe('LoginDto selected-method input', () => {
-  it('accepts canonical phone-only login without a password', async () => {
-    await expect(
-      validate(plainToInstance(LoginDto, { phoneNumber: '+966501234567' }), validationOptions),
-    ).resolves.toEqual([]);
-  });
-
-  it('keeps email login password-required', async () => {
-    const errors = await validate(
-      plainToInstance(LoginDto, { email: 'ada@example.com' }),
-      validationOptions,
-    );
-    expect(errors.some((error) => error.property === 'password')).toBe(true);
-    await expect(
-      validate(
-        plainToInstance(LoginDto, { email: 'ada@example.com', password: 'existing-password' }),
-        validationOptions,
-      ),
-    ).resolves.toEqual([]);
-  });
-
-  it.each([null, 123456, '', 'x'.repeat(129)])(
-    'validates a supplied legacy phone-login password instead of accepting malformed %p',
-    async (password) => {
-      const errors = await validate(
-        plainToInstance(LoginDto, { phoneNumber: '+966501234567', password }),
-        validationOptions,
+describe('identifier-only login', () => {
+  it.each([{ phoneNumber: '+963944123456' }, { email: 'Ada@Example.com' }])(
+    'accepts a single canonical contact',
+    async (input) => {
+      await expect(validate(plainToInstance(LoginDto, input), validationOptions)).resolves.toEqual(
+        [],
       );
-      expect(errors.some((error) => error.property === 'password')).toBe(true);
     },
   );
 
-  it.each(['0501234567', '+966 501234567', '+1234567890123456'])(
-    'still rejects noncanonical phone identity %p',
-    async (phoneNumber) => {
-      const errors = await validate(plainToInstance(LoginDto, { phoneNumber }), validationOptions);
-      expect(errors.some((error) => error.property === 'phoneNumber')).toBe(true);
-    },
-  );
+  it.each([
+    {},
+    { phoneNumber: null },
+    { email: 'a@b.test', extra: 'untrusted' },
+    { email: 'bad' },
+    { phoneNumber: '0501234567' },
+    { phoneNumber: '+966 501234567' },
+    { phoneNumber: '+1234567890123456' },
+  ])('rejects malformed or unexpected input', async (input) => {
+    expect(await validate(plainToInstance(LoginDto, input), validationOptions)).not.toEqual([]);
+  });
+
+  it('rejects ambiguous contact and canonicalizes email before charging the budget', () => {
+    expect(() =>
+      contactIdentity({ email: 'ada@example.test', phoneNumber: '+963944123456' }),
+    ).toThrow();
+    expect(contactIdentity({ email: 'Ada@Example.TEST' })).toEqual({
+      channel: 'email',
+      destination: 'ada@example.test',
+    });
+  });
 });

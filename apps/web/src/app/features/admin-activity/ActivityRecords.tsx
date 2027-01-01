@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type { ReactNode } from 'react';
 import { LockKeyhole, Network, SearchX } from 'lucide-react';
 import type {
@@ -20,10 +21,12 @@ type PageControls = { filters: ActivityQuery; apply: (value: ActivityQuery) => v
 
 function RequestLink({ item, draft = false }: { item: ActivityJob; draft?: boolean }) {
   const { ar } = useDetail();
+  const code =
+    !draft && isValidEntityCode(item.publicCode, 'serviceRequest') ? item.publicCode : undefined;
   return (
-    <Jump kind={draft ? 'drafts' : 'requests'} id={item.id} variant="activity-record-link">
+    <Jump kind={draft ? 'drafts' : 'requests'} id={code ?? item.id} variant="activity-record-link">
       <strong>{item.service || (ar ? 'خدمة غير محدّدة' : 'Unspecified service')}</strong>
-      <bdi dir="ltr">{item.id}</bdi>
+      {code && <bdi dir="ltr">{code}</bdi>}
     </Jump>
   );
 }
@@ -42,7 +45,11 @@ function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
       {
         label: ar ? 'العروض' : 'Bids',
         cell: (r) => (
-          <Jump kind="requests" id={r.id} variant="activity-inline">
+          <Jump
+            kind="requests"
+            id={isValidEntityCode(r.publicCode, 'serviceRequest') ? r.publicCode : r.id}
+            variant="activity-inline"
+          >
             {r.bidCount}
           </Jump>
         ),
@@ -56,7 +63,10 @@ function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
       {
         label: ar ? 'الخريطة' : 'Map',
         cell: (r) => (
-          <Jump kind="map" id={r.id}>
+          <Jump
+            kind="map"
+            id={isValidEntityCode(r.publicCode, 'serviceRequest') ? r.publicCode : r.id}
+          >
             <Network size={16} aria-hidden />
             {ar ? 'الخريطة' : 'Map'}
           </Jump>
@@ -78,7 +88,6 @@ function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
             <strong>
               <Amount bid={b} />
             </strong>
-            <bdi dir="ltr">{b.id}</bdi>
           </Jump>
         ),
       },
@@ -96,7 +105,6 @@ function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
             <strong>
               <LockKeyhole size={15} aria-hidden /> {ar ? 'فتح المحادثة' : 'Open conversation'}
             </strong>
-            <bdi dir="ltr">{c.id}</bdi>
           </Jump>
         ),
       },
@@ -116,7 +124,6 @@ function columns(ar: boolean): { [K in Catalog]: Column<K>[] } {
         cell: (d) => (
           <Jump kind="cases" id={d.id} variant="activity-record-link">
             <strong>{d.reason || (ar ? 'ملف النزاع' : 'Dispute')}</strong>
-            <bdi dir="ltr">{d.id}</bdi>
           </Jump>
         ),
       },
@@ -167,7 +174,14 @@ function CatalogTable<K extends Catalog>({
                   !event.target.closest('button,a') &&
                   !window.getSelection()?.toString()
                 )
-                  open(section, row.id);
+                  open(
+                    section,
+                    section === 'requests' &&
+                      'publicCode' in row &&
+                      isValidEntityCode(row.publicCode, 'serviceRequest')
+                      ? row.publicCode
+                      : row.id,
+                  );
               }}
             >
               {fields.map(({ label, cell }) => (

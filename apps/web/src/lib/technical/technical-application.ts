@@ -16,9 +16,7 @@ export function technicalApplication(value: unknown): TechnicalApplication | und
 }
 
 export function isAuthenticationPage(pathname: string): boolean {
-  return /^\/(?:login|signup|verify-email|check-email|forgot-password|reset-password)\/?$/u.test(
-    pathname,
-  );
+  return /^\/(?:login|signup)\/?$/u.test(pathname);
 }
 
 // Only the current branded auth screen may override a launcher choice.

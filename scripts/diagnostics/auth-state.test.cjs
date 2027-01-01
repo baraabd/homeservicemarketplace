@@ -49,7 +49,6 @@ function activeRow(overrides = {}) {
     active: true,
     deleted: false,
     emailVerified: true,
-    passwordConfigured: true,
     temporarilyLocked: false,
     lockedUntil: null,
     failedLoginCount: 0,
@@ -176,7 +175,7 @@ test('database fingerprint ignores credential rotation and unrelated connection 
     assert.notEqual(readInput(env({ DATABASE_URL: target })).targetFingerprint, a);
 });
 
-test('unknown account is distinct from a supplied account with no usable password', async () => {
+test('an unknown account has no authentication state', async () => {
   const fixture = clientFixture();
   const report = await inspectAuthState(fixture.client, readInput(env()));
   assert.deepEqual(report.account, { found: false });
@@ -193,14 +192,13 @@ test('account projection keeps independent facts and only active recognized role
       active: false,
       deleted: true,
       emailVerified: false,
-      passwordConfigured: false,
       temporarilyLocked: true,
       lockedUntil: NOW,
       failedLoginCount: 5,
       roles: ['admin', 'customer', 'provider', 'private-role-name'],
       email: EMAIL,
       userId: 'private-user-id',
-      passwordHash: 'private-hash',
+      tokenHash: 'private-hash',
       token: 'private-token',
     }),
   );
@@ -210,7 +208,6 @@ test('account projection keeps independent facts and only active recognized role
     active: false,
     deleted: true,
     emailVerified: false,
-    passwordConfigured: false,
     temporarilyLocked: true,
     lockedUntil: NOW,
     failedLoginCount: 5,
@@ -234,7 +231,7 @@ test('unknown database fields and enum values cannot escape through the report',
         status: 'private-status',
         email: EMAIL,
         userId: privateValues[1],
-        passwordHash: privateValues[2],
+        tokenHash: privateValues[2],
         roles: ['customer', privateValues[5]],
       }),
     ],

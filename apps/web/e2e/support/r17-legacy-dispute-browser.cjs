@@ -34,7 +34,12 @@ process.on('message', async (msg) => {
       await run(msg.data);
       process.exit(0);
     } catch (error) {
-      process.send({ kind: 'failure', error: String(error.stack || error) });
+      // Playwright errors can include request bodies or OTP input values.
+      const source = /[a-z0-9-]+-browser\.cjs:\d+:\d+/u.exec(error?.stack ?? '')?.[0];
+      process.send({
+        kind: 'failure',
+        error: source ? `Browser check failed at ${source}` : 'Browser check failed',
+      });
       process.exit(1);
     }
   }
@@ -62,9 +67,7 @@ async function run(data) {
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
   // A failed request is reported on the failure path, never silently retried.
-  page.on('requestfailed', (r) =>
-    console.error('request failed', r.method(), new URL(r.url()).pathname, r.failure()?.errorText),
-  );
+  page.on('requestfailed', (r) => console.error('request failed', r.method()));
   try {
     await page.goto(`${data.web}/login`);
     // A cold dev server optimizes dependencies on the first request; only this
@@ -75,7 +78,6 @@ async function run(data) {
     await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
     await page.locator('input[type=email]').waitFor({ timeout: 180000 });
     await page.locator('input[type=email]').fill(data.admin.email);
-    await page.locator('input[type=password]').fill(data.admin.password);
     // Login is rate-limited per client IP and earlier suites in the same job
     // share 127.0.0.1. Honour the server's Retry-After (bounded) like a user
     // waiting, instead of widening the limit.
@@ -98,7 +100,7 @@ async function run(data) {
     await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     expect((await otp).status()).toBe(200);
     await expect(page.getByTestId('otp-input')).toHaveCount(0);
-    check('real password/OTP admin session');
+    check('real OTP admin session');
 
     async function openTicket(legacyLabel) {
       await page.goto(`${data.web}/admin/disputes`);

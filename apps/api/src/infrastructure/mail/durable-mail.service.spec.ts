@@ -14,7 +14,7 @@ import { MailMetrics } from './mail.metrics';
 // R21 — the per-attempt state machine, with a fake repository. The same paths
 // run against real PostgreSQL in test/integration/r21-*.integration.spec.ts.
 
-const TOKEN = 'reset-token-'.padEnd(43, 'q');
+const TOKEN = '079841';
 const WORKER = 'w-1';
 
 function harness(providerConfig?: Record<string, unknown>) {
@@ -49,15 +49,18 @@ function harness(providerConfig?: Record<string, unknown>) {
     providerConfig ? new WhatsAppAuthAdapter(config) : (whatsapp as unknown as WhatsAppAuthAdapter),
   );
   const row = (over: Partial<EmailDelivery> = {}): EmailDelivery => {
-    const messageKey = over.messageKey ?? 'auth.password_reset:k1';
+    const messageKey = over.messageKey ?? 'auth.email_contact_otp:k1';
     return {
       id: 'cmabcdefghijklmnopqrstuv',
       messageKey,
       category: 'AUTH',
-      template: 'auth.password_reset',
+      template: 'auth.email_contact_otp',
       userId: 'u1',
       recipientHash: 'h',
-      envelope: cipher.seal(messageKey, { to: 'ada@example.test', vars: { token: TOKEN } }),
+      envelope: cipher.seal(messageKey, {
+        to: 'ada@example.test',
+        vars: { code: TOKEN, minutes: 5 },
+      }),
       status: 'SENDING',
       attempts: 0,
       maxAttempts: 6,
@@ -78,7 +81,7 @@ function harness(providerConfig?: Record<string, unknown>) {
 }
 
 describe('DurableMailService.process', () => {
-  it('records the provider receipt without claiming delivery or exposing the recipient and OTP', async () => {
+  it('records provider acceptance without claiming delivery or exposing the recipient and OTP', async () => {
     const h = harness();
     const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const key = 'auth.registration_otp:receipt';
@@ -95,12 +98,10 @@ describe('DurableMailService.process', () => {
       await h.svc.process(row, WORKER);
       expect(log).toHaveBeenCalledWith({
         msg: 'mail.delivery.accepted',
-        deliveryId: row.id,
         template: row.template,
         attempts: 1,
         channel: 'whatsapp',
         provider: 'greenapi',
-        providerMessageId: 'synthetic-receipt',
         deliveryConfirmed: false,
       });
       const output = JSON.stringify(log.mock.calls);
@@ -160,15 +161,15 @@ describe('DurableMailService.process', () => {
     expect(h.repo.markAccepted).not.toHaveBeenCalled();
   });
 
-  it('refuses non-OTP templates in a WhatsApp envelope', async () => {
+  it('refuses email-only templates in a WhatsApp envelope', async () => {
     const h = harness();
-    const key = 'auth.password_reset:whatsapp';
+    const key = 'auth.email_contact_otp:whatsapp';
     await h.svc.process(
       h.row({
         messageKey: key,
         envelope: h.cipher.seal(key, {
           to: '+966500000001',
-          vars: { token: TOKEN },
+          vars: { code: TOKEN, minutes: 5 },
           channel: 'whatsapp',
         }),
       }),
@@ -183,7 +184,7 @@ describe('DurableMailService.process', () => {
     const h = harness();
     await h.svc.process(h.row(), WORKER);
     const sent = h.transport.lastSentTo('ada@example.test')!;
-    expect(sent.text).toContain(`https://app.example.test/reset-password?token=${TOKEN}`);
+    expect(sent.text).toContain(`Your code is ${TOKEN}`);
     expect(sent.html).toContain('<html lang="en" dir="ltr">');
     expect(sent.messageId).toBe('<cmabcdefghijklmnopqrstuv@mail.example.test>');
     expect(h.repo.markAccepted).toHaveBeenCalledWith('cmabcdefghijklmnopqrstuv', WORKER, 1, null);
@@ -270,9 +271,9 @@ describe('DurableMailService.process', () => {
   it('an envelope that does not open (key rotated, tampered, moved) closes FAILED/undecryptable without sending', async () => {
     const h = harness();
     const send = jest.spyOn(h.transport, 'send');
-    const other = MailEnvelopeCipher.ephemeral().seal('auth.password_reset:k1', {
+    const other = MailEnvelopeCipher.ephemeral().seal('auth.email_contact_otp:k1', {
       to: 'x@y.z',
-      vars: { token: TOKEN },
+      vars: { code: TOKEN, minutes: 5 },
     });
     await h.svc.process(h.row({ envelope: other }), WORKER);
     expect(send).not.toHaveBeenCalled();
@@ -498,7 +499,6 @@ describe('WhatsApp failures through the actual adapter and durable dispatcher', 
       expect.objectContaining({
         msg: 'mail.delivery.accepted',
         provider: 'greenapi',
-        providerMessageId: 'receipt-after-reauthorization',
         deliveryConfirmed: false,
       }),
     );
@@ -570,9 +570,9 @@ describe('DurableMailService.enqueue throttle', () => {
     const h = withCounts(6);
     const t = await h.svc.enqueue(
       {
-        template: 'auth.password_reset',
+        template: 'auth.email_contact_otp',
         to: 'a@x.test',
-        vars: { token: TOKEN },
+        vars: { code: TOKEN, minutes: 5 },
         expiresAt: later(),
       },
       tx,
@@ -642,9 +642,9 @@ describe('DurableMailService.enqueue throttle', () => {
     const h = withCounts(5);
     const t = await h.svc.enqueue(
       {
-        template: 'auth.email_verification',
+        template: 'auth.email_contact_otp',
         to: 'a@x.test',
-        vars: { token: TOKEN },
+        vars: { code: TOKEN, minutes: 5 },
         expiresAt: later(),
       },
       tx,
@@ -652,7 +652,7 @@ describe('DurableMailService.enqueue throttle', () => {
     expect(t.deliveryId).toBe('d1');
   });
 
-  it('does not add the anonymous budget to password-gated email login OTP', async () => {
+  it('shares the recipient budget between email login and signup', async () => {
     const h = withCounts(99);
     const t = await h.svc.enqueue(
       {
@@ -663,8 +663,13 @@ describe('DurableMailService.enqueue throttle', () => {
       },
       tx,
     );
-    expect(t.deliveryId).toBe('d1');
-    expect(h.repo.countRecent).not.toHaveBeenCalled();
+    expect(t.deliveryId).toBeNull();
+    expect(h.repo.countRecent).toHaveBeenCalledWith(
+      expect.any(String),
+      ['auth.login_otp', 'auth.registration_otp'],
+      expect.any(Date),
+      tx,
+    );
   });
 
   it.each([

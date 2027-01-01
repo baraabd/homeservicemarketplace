@@ -101,10 +101,7 @@ export function observeFriction(step_name: TrackingStep, position: string, surve
       node.getAttribute('aria-invalid') === 'true' ||
       !node.validity.valid
     )
-      validation(
-        node,
-        ['email', 'password', 'tel', 'file'].includes(node.type) ? node.type : 'field',
-      );
+      validation(node, ['email', 'tel', 'file'].includes(node.type) ? node.type : 'field');
   }
   let previous: Element | undefined;
   let started = 0;
@@ -129,8 +126,7 @@ export function observeFriction(step_name: TrackingStep, position: string, surve
     taps++;
     if (button?.matches(':disabled,[aria-disabled=true]')) {
       const missing = button.closest('[data-invalid-field]')?.getAttribute('data-invalid-field');
-      if (missing && ['contact', 'password', 'name', 'consent'].includes(missing))
-        validation(button, missing);
+      if (missing && ['contact', 'name', 'consent'].includes(missing)) validation(button, missing);
     }
     if ((!button || button.matches(':disabled,[aria-disabled=true]')) && taps === DEAD_COUNT)
       friction({ step_name, kind: 'dead_click' });

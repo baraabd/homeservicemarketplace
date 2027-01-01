@@ -205,25 +205,28 @@ describe('AllExceptionsFilter', () => {
       [{ destroyed: true }, false],
       [{ writableEnded: true }, false],
       [{ headersSent: true, destroyed: true }, false],
-    ] as const)('logs the original failure without a second response: %j', (state, terminate) => {
-      const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-      try {
-        const { host, status, json, destroy } = mkHost({}, state);
-        const failure = new Error('Original storage failure');
-        expect(() => new AllExceptionsFilter(mkConfig(true)).catch(failure, host)).not.toThrow();
-        expect(log).toHaveBeenCalledTimes(1);
-        expect(log.mock.calls[0][0]).toMatchObject({
-          status: 500,
-          code: 'INTERNAL_ERROR',
-          err: expect.objectContaining({ message: 'Original storage failure' }),
-        });
-        expect(status).not.toHaveBeenCalled();
-        expect(json).not.toHaveBeenCalled();
-        expect(destroy).toHaveBeenCalledTimes(terminate ? 1 : 0);
-      } finally {
-        log.mockRestore();
-      }
-    });
+    ] as const)(
+      'logs only a safe failure code without a second response: %j',
+      (state, terminate) => {
+        const log = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+        try {
+          const { host, status, json, destroy } = mkHost({}, state);
+          const failure = new Error('Original storage failure');
+          expect(() => new AllExceptionsFilter(mkConfig(true)).catch(failure, host)).not.toThrow();
+          expect(log).toHaveBeenCalledTimes(1);
+          expect(log.mock.calls[0][0]).toMatchObject({
+            status: 500,
+            code: 'INTERNAL_ERROR',
+          });
+          expect(JSON.stringify(log.mock.calls)).not.toContain('Original storage failure');
+          expect(status).not.toHaveBeenCalled();
+          expect(json).not.toHaveBeenCalled();
+          expect(destroy).toHaveBeenCalledTimes(terminate ? 1 : 0);
+        } finally {
+          log.mockRestore();
+        }
+      },
+    );
   });
 
   describe.each([
@@ -266,7 +269,7 @@ describe('AllExceptionsFilter', () => {
     expect(status).toHaveBeenCalledWith(404);
     expect(json.mock.calls[0][0]).toMatchObject({
       success: false,
-      error: { code: 'NOT_FOUND', message: 'user gone' },
+      error: { code: 'NOT_FOUND', message: 'Resource not found.' },
     });
   });
 
@@ -441,11 +444,11 @@ describe('AllExceptionsFilter', () => {
     });
   });
 
-  it('flattens HttpException array messages into a single string', () => {
+  it('does not echo validator messages', () => {
     const filter = new AllExceptionsFilter(mkConfig());
     const { host, json } = mkHost();
     filter.catch(new HttpException({ message: ['a', 'b'] }, 400), host);
-    expect(json.mock.calls[0][0].error.message).toBe('a; b');
+    expect(json.mock.calls[0][0].error.message).toBe('Invalid request.');
   });
 
   it('omits HttpException details payload in production even for 4xx responses', () => {
@@ -458,18 +461,18 @@ describe('AllExceptionsFilter', () => {
     expect(JSON.stringify(body)).not.toContain('internal-detail');
   });
 
-  it('exposes HttpException details in non-production to aid debugging', () => {
+  it('suppresses exception details on developer machines', () => {
     const filter = new AllExceptionsFilter(mkConfig(false));
     const { host, json } = mkHost();
     filter.catch(new HttpException({ message: 'bad', hint: 'context' }, 400), host);
-    expect(json.mock.calls[0][0].error).toHaveProperty('details');
+    expect(json.mock.calls[0][0].error).not.toHaveProperty('details');
   });
 
   describe('safe messages for structured-code HttpExceptions (no class-name leak)', () => {
     // Regression: before the fix, the filter fell back to `exception.message`
     // when the response payload carried only a `code`. NestJS auto-derives
     // that message from the class name, so users saw "Unauthorized Exception"
-    // literally rendered on the login form after a password reset. These
+    // literally rendered on the login form. These
     // tests lock in that every IAM throw site produces a safe, user-facing
     // string even when the throw site supplied only `{ code }`.
 
@@ -477,13 +480,13 @@ describe('AllExceptionsFilter', () => {
       [
         () => new UnauthorizedException({ code: 'AUTH_INVALID_CREDENTIALS' }),
         'AUTH_INVALID_CREDENTIALS',
-        'Invalid email or password.',
+        'Unable to sign in.',
         401,
       ],
       [
         () => new UnauthorizedException({ code: 'AUTH_ACCOUNT_LOCKED' }),
         'AUTH_ACCOUNT_LOCKED',
-        'Account temporarily locked. Please try again later or reset your password.',
+        'Account temporarily locked. Please try again later.',
         401,
       ],
       [
@@ -537,14 +540,14 @@ describe('AllExceptionsFilter', () => {
       },
     );
 
-    it('honors an explicit message when one is provided in the payload', () => {
+    it('ignores arbitrary explicit messages in the payload', () => {
       const filter = new AllExceptionsFilter(mkConfig());
       const { host, json } = mkHost();
       filter.catch(
         new BadRequestException({ code: 'VALIDATION_ERROR', message: 'email must be valid' }),
         host,
       );
-      expect(json.mock.calls[0][0].error.message).toBe('email must be valid');
+      expect(json.mock.calls[0][0].error.message).toBe('Invalid request.');
     });
 
     it('unknown code + unmapped status still produces a safe string', () => {
@@ -568,4 +571,37 @@ describe('AllExceptionsFilter', () => {
     expect(typeof body.error.code).toBe('string');
     expect(typeof body.error.message).toBe('string');
   });
+});
+
+describe.each([400, 401, 403, 404, 500])('private error response %i', (statusCode) => {
+  it.each([true, false])(
+    'keeps identifiers out of messages and diagnostics (production %s)',
+    (production) => {
+      const canary =
+        'private@example.test +963944000000 093421 21ec2020-3aea-4069-a2dd-08002b30309d SELECT private_token FROM staff';
+      const log = jest
+        .spyOn(Logger.prototype, statusCode >= 500 ? 'error' : 'debug')
+        .mockImplementation(() => undefined);
+      try {
+        const { host, json, status } = mkHost({ url: '/v1/auth/verify-otp?code=093421' });
+        new AllExceptionsFilter(mkConfig(production)).catch(
+          new HttpException(
+            {
+              code: canary,
+              message: [canary],
+              details: { stack: canary },
+            },
+            statusCode,
+          ),
+          host,
+        );
+        expect(status).toHaveBeenCalledWith(statusCode);
+        expect(JSON.stringify([json.mock.calls, log.mock.calls])).not.toMatch(
+          /private|@|963944|093421|21ec2020|SELECT|stack|FROM staff/i,
+        );
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
 });

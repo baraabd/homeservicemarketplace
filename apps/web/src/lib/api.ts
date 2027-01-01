@@ -239,7 +239,7 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
   }
   if (
     config.baseURL === API_BASE_URL &&
-    /^\/v1\/(auth\/(?:register|login|verify-otp|resend-otp|verify-email)|(?:me\/)?provider\/|media\/)/u.test(
+    /^\/v1\/(auth\/(?:register|login|verify-otp|resend-otp)|(?:me\/)?provider\/|media\/)/u.test(
       config.url ?? '',
     ) &&
     !['GET', 'HEAD', 'OPTIONS'].includes(method)
@@ -255,17 +255,13 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
 
 // ─── 401 refresh interceptor ─────────────────────────────────────────────────
 // Auth endpoints where a 401 is a legitimate final answer — retrying after
-// refresh is logically wrong (login with wrong password should not trigger a
-// refresh attempt).
+// refresh could replay a one-time challenge.
 export const BROWSER_LOGOUT_PATH = '/v1/auth/refresh/logout';
 export const DELETE_ACCOUNT_PATH = '/v1/me/account';
 const NO_RETRY_PATHS = new Set([
   DELETE_ACCOUNT_PATH,
   mobileLogout,
-  '/v1/technical/auth/login',
   '/v1/auth/config',
-  '/v1/auth/forgot-password-otp',
-  '/v1/auth/reset-password-otp',
   '/v1/auth/email/challenge',
   '/v1/auth/email/verify',
   '/v1/auth/phone/challenge',
@@ -278,10 +274,6 @@ const NO_RETRY_PATHS = new Set([
   '/v1/auth/logout',
   BROWSER_LOGOUT_PATH,
   '/v1/auth/logout-all',
-  '/v1/auth/forgot-password',
-  '/v1/auth/reset-password',
-  '/v1/auth/verify-email',
-  '/v1/auth/resend-verification',
 ]);
 
 interface RefreshFlight {

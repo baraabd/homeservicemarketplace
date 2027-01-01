@@ -1,13 +1,12 @@
 import { instantMapPlan } from '../support/instant-map-plan';
 import { clearOfferEvents } from '../support/marketplace-outbox';
-import { hash as hashPassword } from 'argon2';
 
 import { RequestAvailableDispatchHandler } from '../../src/modules/requests/outbox/request-available.handler';
 import { normaliseCityKey } from '../../src/shared/geo/service-area';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // R17-E — Provider surface authority through the real AppModule: real
-// password/OTP sessions, real JWT/Roles/capability/CSRF guards, real
+// OTP sessions, real JWT/Roles/capability/CSRF guards, real
 // PostgreSQL and Redis. The instant map plan is scoped to these test providers and
 // fixtures are test-owned rows under one prefix, and no assertion
 // counts a whole table.
@@ -192,7 +191,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     });
     const { db } = h.fixture;
     await clean();
-    const passwordHash = await hashPassword(h.fixture.password!);
     const providerRole = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
     for (const category of [
       { id: cat.a, labelEn: 'Plumbing', labelAr: 'سباكة' },
@@ -217,7 +215,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash,
         },
       });
       await db.userRole.create({ data: { userId: p.user, roleId: providerRole.id } });

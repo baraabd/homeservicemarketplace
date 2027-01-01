@@ -41,7 +41,6 @@
   },
   "dependencies": {
     "@prisma/client": "6.12.0",
-    "argon2": "^0.44.0",
     "@homeservicemarketplace/contracts": "workspace:*"
   },
   "devDependencies": {

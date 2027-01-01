@@ -306,7 +306,6 @@ ok "explicit email policy is ready for the disposable SMTP journey"
 step "7. OTP flow through real SMTP (Mailpit)"
 STAMP="$(date +%s)-$RANDOM"
 EMAIL="smoke-$STAMP@example.test"
-PASSWORD="SmokeTest-Passw0rd!"
 
 # K02 — signup names the exact Terms/Privacy versions; read them from the
 # server (the authority) instead of hard-coding them here.
@@ -319,7 +318,7 @@ LEGAL_ACCEPTANCE="$(printf '%s' "$LEGAL" | node -e '
   });')" || fail "could not read the current legal versions: $LEGAL"
 REG="$(curl -fsS -X POST "$API/v1/auth/register" \
   -H 'content-type: application/json' \
-  -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\",\"firstName\":\"Smoke\",\"lastName\":\"Test\",\"legalAcceptance\":$LEGAL_ACCEPTANCE}")"
+  -d "{\"email\":\"$EMAIL\",\"firstName\":\"Smoke\",\"lastName\":\"Test\",\"legalAcceptance\":$LEGAL_ACCEPTANCE}")"
 CHALLENGE_ID="$(printf '%s' "$REG" | jget challengeId)"
 [ -n "$CHALLENGE_ID" ] || fail "register returned no challengeId: $REG"
 ok "register issued an OTP challenge"

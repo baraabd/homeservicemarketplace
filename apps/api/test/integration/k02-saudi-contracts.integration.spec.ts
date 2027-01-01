@@ -1,6 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { clearOfferEvents } from '../support/marketplace-outbox';
-import { hash as hashPassword } from 'argon2';
+import { clearRegistrationEvents, clearOfferEvents } from '../support/marketplace-outbox';
 import {
   CURRENT_LEGAL_DOCUMENTS,
   utcToZonedWallTime,
@@ -88,6 +86,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       select: { id: true },
     });
     const regIds = { in: registered.map((u) => u.id) };
+    await clearRegistrationEvents(db, regIds);
     await db.auditEvent.deleteMany({ where: { userId: regIds } });
     await db.verificationToken.deleteMany({ where: { userId: regIds } });
     await db.session.deleteMany({ where: { userId: regIds } });
@@ -104,7 +103,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     });
     const { db } = h.fixture;
     await clean();
-    const passwordHash = await hashPassword(h.fixture.password!);
     await db.serviceCategory.create({
       data: {
         id: CATEGORY,
@@ -128,7 +126,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash,
         },
       });
       const role = await db.role.findUnique({ where: { name: roleName } });
@@ -490,22 +487,23 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     );
 
     const email = `${X}signup-${Date.now()}@example.test`;
-    const signupPassword = `K02-${randomUUID()}-Aa1!`;
     // Loopback registration budget is shared by every suite on this host; no
     // assertion here is about the throttle (registration-throttle.integration
     // drives that from synthetic IPs).
     await clearAuthRateBudget(h.app.get(RedisService).getClient(), [email]);
     const register = (body: Record<string, unknown>) =>
-      anon.request<{ error?: { details?: { reason?: string } } }>('/v1/auth/register', {
-        method: 'POST',
-        body: {
-          email,
-          password: signupPassword,
-          firstName: 'Noura',
-          lastName: 'K02',
-          ...body,
+      anon.request<{ challengeId: string; error?: { details?: { reason?: string } } }>(
+        '/v1/auth/register',
+        {
+          method: 'POST',
+          body: {
+            email,
+            firstName: 'Noura',
+            lastName: 'K02',
+            ...body,
+          },
         },
-      });
+      );
 
     expect((await register({})).status).toBe(400); // consent versions are required
 
@@ -518,9 +516,16 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
 
     const before = Date.now();
     const ok = await register({ legalAcceptance: { ...current, locale: 'ar' } });
-    const after = Date.now();
     expect(ok.status).toBe(202);
     const user = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(await db.userLegalAcceptance.count({ where: { userId: user.id } })).toBe(0);
+    h.enrol(email.split('@')[0]);
+    const verified = await anon.request('/v1/auth/verify-otp', {
+      method: 'POST',
+      body: { challengeId: ok.body.challengeId, code: h.otp(email) },
+    });
+    expect(verified.status).toBe(200);
+    const after = Date.now();
     const rows = await db.userLegalAcceptance.findMany({
       where: { userId: user.id },
       orderBy: { documentKind: 'asc' },

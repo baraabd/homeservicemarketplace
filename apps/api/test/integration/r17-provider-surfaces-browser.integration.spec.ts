@@ -3,14 +3,13 @@ import { clearOfferEvents } from '../support/marketplace-outbox';
 import { join, resolve } from 'node:path';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { hash as hashPassword } from 'argon2';
 
 import { normaliseCityKey } from '../../src/shared/geo/service-area';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // R17-E — the provider journey in a real browser against the real AppModule,
 // PostgreSQL and Redis, with both work-access axes armed as in production.
-// Real Vite, real password/OTP login, no route interception and no mocked API
+// Real Vite, real OTP login, no route interception and no mocked API
 // response. The seeker's accept, a second provider and the "elsewhere"
 // session act over real HTTP from this parent; database reads and the
 // standing/grant changes an admin workflow would make cross a private IPC
@@ -158,7 +157,6 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
     vite.stderr?.on('data', (x) => logs.push(String(x)));
 
     // ── Fixtures: synthetic, test-owned ids ───────────────────────────────
-    const passwordHash = await hashPassword(h.fixture.password!);
     const roles = await db.role.findMany({ where: { name: { in: ['provider', 'customer'] } } });
     await db.serviceCategory.create({
       data: {
@@ -190,7 +188,6 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash,
         },
       });
       for (const role of roles)
@@ -417,7 +414,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
             api: h.url,
             web,
             output,
-            provider: { email: `${prov.a.user}@example.test`, password: h.fixture.password },
+            provider: { email: `${prov.a.user}@example.test` },
             requests: req,
             pagedRequests,
             foreignCategory: cat.foreign,

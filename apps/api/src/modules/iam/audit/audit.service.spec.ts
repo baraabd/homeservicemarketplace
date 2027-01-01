@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 // Unit tests for AuditService. Pins the metadata allowlist — unknown keys
 // or sensitive values must never land in the audit_events table.
 
@@ -66,7 +67,7 @@ describe('AuditService', () => {
       metadata: {
         sessionId: 'ok',
         email: 'user@example.com', // must be stripped
-        password: 'should-never-land-here', // must be stripped
+        secret: 'should-never-land-here', // must be stripped
         authorization: 'Bearer xyz', // must be stripped
         rawError: { stack: 'internal' }, // non-primitive, dropped regardless
       },
@@ -286,4 +287,19 @@ describe('AuditService', () => {
     await h.svc.record({ type: 'LOGIN_FAILED', userId: null });
     expect(h.repo.write.mock.calls[0]![0].userId).toBeNull();
   });
+});
+
+it('does not log driver messages, identity values or request IDs on audit failure', async () => {
+  const { svc, repo } = makeHarness();
+  const logger = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  try {
+    const failure = new Error('SELECT * FROM users WHERE email = user@example.test');
+    repo.write.mockRejectedValueOnce(failure);
+    await expect(
+      svc.record({ type: 'LOGIN_SUCCESS', requestId: 'private-id', userId: 'private-user' }),
+    ).rejects.toBe(failure);
+    expect(logger).toHaveBeenCalledWith({ msg: 'audit.write.failed', type: 'LOGIN_SUCCESS' });
+  } finally {
+    logger.mockRestore();
+  }
 });

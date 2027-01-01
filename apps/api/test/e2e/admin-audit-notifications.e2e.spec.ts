@@ -2,7 +2,7 @@
 // (Sprint 6.6). Pins:
 //   - GET /admin/audit-logs (canonical) + actor/action filter forwarding
 //   - GET /admin/audit (legacy) still callable
-//   - Audit metadata redaction: passwordHash / JWT_SECRET / DATABASE_URL
+//   - Audit metadata redaction: tokenHash / JWT_SECRET / DATABASE_URL
 //     keys are replaced with "<redacted>" before they leave the API.
 //   - GET /admin/notifications (admin-scoped via experience='admin')
 //   - POST /admin/notifications/:id/read
@@ -113,7 +113,7 @@ const AUDIT_ROW = {
   type: 'ADMIN_SETTING_UPDATED',
   metadata: {
     key: 'platform_fee_bps',
-    previousValue: { passwordHash: 'should-redact', value: 1000 },
+    previousValue: { tokenHash: 'should-redact', value: 1000 },
     newValue: { value: 1500, JWT_SECRET: 'leak-attempt' },
   },
   ipAddress: '127.0.0.1',
@@ -327,7 +327,7 @@ describe('Admin Audit + Notifications (e2e) — Sprint 6.6', () => {
       expect(auditRepo.list).not.toHaveBeenCalled();
     });
 
-    it('redacts passwordHash / JWT_SECRET / DATABASE_URL from metadata', async () => {
+    it('redacts tokenHash / JWT_SECRET / DATABASE_URL from metadata', async () => {
       auditRepo.list.mockResolvedValue([AUDIT_ROW]);
       const res = await request(app.getHttpServer()).get('/v1/admin/audit-logs');
       const body = JSON.stringify(res.body);

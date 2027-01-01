@@ -203,7 +203,8 @@ describe('activity relationships', () => {
     renderDetail('requests', 'job', {}, 'compare');
     expect(await screen.findByText('Parts included')).toBeInTheDocument();
     expect(screen.getByText('Parts excluded')).toBeInTheDocument();
-    expect(screen.getByText('booking')).toBeInTheDocument();
+    expect(screen.getByText(/Booking/)).toBeVisible();
+    expect(screen.queryByText(booking.id)).toBeNull();
     expect(screen.getByText(/Below accepted bid/)).toBeInTheDocument();
   });
   it('limits bid-linked rooms and cases to the matching party even on a broad server response', async () => {

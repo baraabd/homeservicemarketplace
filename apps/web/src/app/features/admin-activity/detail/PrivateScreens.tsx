@@ -81,7 +81,7 @@ function ReasonForm({ reader, cases }: { reader: Reader; cases: ActivityCase[] }
             <option value="">{ar ? 'اختر النزاع' : 'Choose dispute'}</option>
             {cases.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.reason} · {d.id}
+                {d.reason} · {new Date(d.createdAt).toLocaleDateString(ar ? 'ar' : 'en')}
               </option>
             ))}
           </select>
@@ -255,11 +255,7 @@ function Thread({
                   {ar ? 'مرفق صورة محمي' : 'Protected image attachment'}
                 </span>
               )}
-              {selected && (
-                <small>
-                  <bdi>{message.id}</bdi>
-                </small>
-              )}
+
               {review.data?.canWrite ? (
                 <button
                   type="button"
@@ -427,7 +423,6 @@ export function ChatScreen({ chat }: { chat: ActivityChat }) {
   return (
     <>
       <Heading
-        id={chat.id}
         title={ar ? 'سجل المحادثة' : 'Conversation'}
         actions={<RequestActions id={request.id} />}
       >
@@ -457,7 +452,7 @@ export function DraftScreen({ draft }: { draft: ActivityDraft }) {
   const { summary, ar, viewer } = useDetail();
   return (
     <>
-      <Heading id={draft.id} title={ar ? 'طلب غير منشور' : 'Unpublished request'}>
+      <Heading title={ar ? 'طلب غير منشور' : 'Unpublished request'}>
         <State value={draft.status} />
       </Heading>
       <Panel>

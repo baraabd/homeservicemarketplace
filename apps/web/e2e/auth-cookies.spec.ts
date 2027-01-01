@@ -76,7 +76,7 @@ test.describe('auth cookie contract (real browser)', () => {
       }
       await new Promise((r) => setTimeout(r, 500));
     }
-    throw new Error(`no OTP mail arrived for ${email}`);
+    throw new Error('Fixture mailbox did not receive an OTP');
   }
 
   // Run a fetch from inside the page, so the browser applies its own cookie
@@ -114,24 +114,18 @@ test.describe('auth cookie contract (real browser)', () => {
   const freshEmail = () => `sprint3-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
 
   async function signIn(page: Page, request: APIRequestContext) {
-    const password = 'a-reasonable-passphrase-1';
-
     await page.goto(`${API}/health/live`);
 
     // One retry, because the first SMTP connection of a run can time out
     // against a cold mail catcher ("Greeting never received") and surface as a
     // 500. That is an environment warm-up artefact, not the contract.
     //
-    // The retry uses a NEW address on purpose. A 500 from the mail step means
-    // the account may already have been created before the send failed, so
-    // reusing the address would collide with it and turn a warm-up blip into a
-    // 409 that looks like a registration bug.
+    // A fresh address keeps mail from a failed attempt out of the retried flow.
     let email = freshEmail();
     let registered = await inPage(page, '/v1/auth/register', {
       method: 'POST',
       body: {
         email,
-        password,
         firstName: 'Cookie',
         lastName: 'Tester',
         legalAcceptance: LEGAL_ACCEPTANCE,
@@ -143,14 +137,13 @@ test.describe('auth cookie contract (real browser)', () => {
         method: 'POST',
         body: {
           email,
-          password,
           firstName: 'Cookie',
           lastName: 'Tester',
           legalAcceptance: LEGAL_ACCEPTANCE,
         },
       });
     }
-    expect(registered.status, 'register should be accepted').toBeLessThan(400);
+    expect(registered.status, 'register should be accepted').toBe(202);
 
     const challengeId = (registered.body as { challengeId?: string })?.challengeId;
     expect(challengeId, 'register should issue an OTP challenge').toBeTruthy();
@@ -161,7 +154,7 @@ test.describe('auth cookie contract (real browser)', () => {
       body: { challengeId, code },
     });
     expect(verified.status, 'OTP verification should succeed').toBe(200);
-    return { email, password };
+    return { email };
   }
 
   const byName = (cookies: Awaited<ReturnType<BrowserContext['cookies']>>, name: string) =>

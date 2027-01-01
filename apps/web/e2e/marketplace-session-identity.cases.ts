@@ -65,12 +65,10 @@ async function withDb<T>(run: (db: Client) => Promise<T>): Promise<T> {
 async function registerSeeker(): Promise<Account> {
   const jar = newJar();
   const email = `r09-session-${randomUUID()}@itest.local`;
-  const password = `R09-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'Session',
       lastName: 'Customer',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -82,7 +80,7 @@ async function registerSeeker(): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'customer email verification').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 async function applySession(context: BrowserContext, account: Account): Promise<void> {

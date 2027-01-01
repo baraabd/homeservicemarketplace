@@ -22,8 +22,6 @@ import { startReviewServer } from './server';
 
 function credentials() {
   const values = {
-    STORE_REVIEW_CUSTOMER_PASSWORD: randomBytes(24).toString('base64url'),
-    STORE_REVIEW_PROFESSIONAL_PASSWORD: randomBytes(24).toString('base64url'),
     STORE_REVIEW_CUSTOMER_CODE: randomInt(100000, 500000).toString(),
     STORE_REVIEW_PROFESSIONAL_CODE: randomInt(500000, 1000000).toString(),
   };
@@ -65,8 +63,8 @@ async function verify() {
       assert.equal(response.status, expected, path + ' returned HTTP ' + response.status);
       return response.json() as Promise<T>;
     }
-    const challenge = async (person: Reviewer, password: string, expected = 200) =>
-      (await http<OtpChallengeResponse>('auth/login', expected, { email: person.email, password }))
+    const challenge = async (person: Reviewer, expected = 200) =>
+      (await http<OtpChallengeResponse>('auth/login', expected, { email: person.email }))
         .challengeId;
     const enter = (challengeId: string, code: string, expected = 200) =>
       http<AuthResponse & { tokens: AuthTokens }>('auth/verify-otp', expected, {
@@ -81,13 +79,12 @@ async function verify() {
         origin.endsWith('localhost') ? origin : null,
       );
     }
-    await challenge(customer, first.STORE_REVIEW_PROFESSIONAL_PASSWORD, 401);
-    const id = await challenge(customer, first.STORE_REVIEW_CUSTOMER_PASSWORD);
+    const id = await challenge(customer);
     await enter(id, first.STORE_REVIEW_PROFESSIONAL_CODE, 400);
     await http('auth/resend-otp', 202, { challengeId: id });
     const buyer = await enter(id, first.STORE_REVIEW_CUSTOMER_CODE);
     await enter(id, first.STORE_REVIEW_CUSTOMER_CODE, 400);
-    const second = await challenge(professional, first.STORE_REVIEW_PROFESSIONAL_PASSWORD);
+    const second = await challenge(professional);
     const worker = await enter(second, first.STORE_REVIEW_PROFESSIONAL_CODE);
     assert.deepEqual(buyer.roles, ['customer']);
     assert.deepEqual(worker.roles.slice().sort(), ['customer', 'provider']);
@@ -122,11 +119,11 @@ async function verify() {
     );
     await provision('provision');
     assert.equal(await prisma.message.count(), 3);
-    const blocked = await challenge(customer, first.STORE_REVIEW_CUSTOMER_PASSWORD);
+    const blocked = await challenge(customer);
     for (let attempt = 1; attempt <= 5; attempt++)
-      await enter(blocked, first.STORE_REVIEW_PROFESSIONAL_CODE, attempt === 5 ? 403 : 400);
-    await enter(blocked, first.STORE_REVIEW_CUSTOMER_CODE, 403);
-    const outstanding = await challenge(customer, first.STORE_REVIEW_CUSTOMER_PASSWORD);
+      await enter(blocked, first.STORE_REVIEW_PROFESSIONAL_CODE, 400);
+    await enter(blocked, first.STORE_REVIEW_CUSTOMER_CODE, 400);
+    const outstanding = await challenge(customer);
     await assert.rejects(provision('rotate'));
     await get('auth/session', token);
     let next = credentials();
@@ -139,15 +136,14 @@ async function verify() {
     await http('auth/session', 401, undefined, token);
     await http('auth/session', 401, undefined, proToken);
     await enter(outstanding, first.STORE_REVIEW_CUSTOMER_CODE, 400);
-    await challenge(customer, first.STORE_REVIEW_CUSTOMER_PASSWORD, 401);
-    const rotated = await challenge(customer, next.STORE_REVIEW_CUSTOMER_PASSWORD);
+    const rotated = await challenge(customer);
     await enter(rotated, first.STORE_REVIEW_CUSTOMER_CODE, 400);
     const current = await enter(rotated, next.STORE_REVIEW_CUSTOMER_CODE);
     await provision('revoke');
     await provision('revoke');
     await assert.rejects(provision('provision'));
     await http('auth/session', 401, undefined, current.tokens.accessToken);
-    await challenge(customer, next.STORE_REVIEW_CUSTOMER_PASSWORD, 401);
+    await enter(await challenge(customer), next.STORE_REVIEW_CUSTOMER_CODE, 400);
     assert.equal(await prisma.session.count({ where: { revokedAt: null } }), 0);
     assert.equal(await prisma.providerWorkAccessGrant.count({ where: { revokedAt: null } }), 0);
     console.log(

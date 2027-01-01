@@ -43,6 +43,7 @@ export interface ActivityPerson {
   providerId?: string;
 }
 export interface ActivityUser {
+  publicCode?: string;
   isPrimaryAdmin?: boolean;
   adminAccessRequestStatus: AdminAccessRequestStatus | null;
   id: string;
@@ -65,6 +66,7 @@ export interface ActivityUser {
   };
 }
 export interface ActivityJob {
+  publicCode?: string;
   id: string;
   service: string;
   city: string | null;
@@ -90,6 +92,8 @@ export interface ActivityBid {
   booking: ActivityBooking | null;
 }
 export interface ActivityRequest extends ActivityJob {
+  publicCode?: string;
+  title?: string;
   status: string;
   createdAt: string;
   description: string | null;

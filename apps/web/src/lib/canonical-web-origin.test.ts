@@ -43,7 +43,7 @@ describe('production canonical web origin', () => {
     'https://findservice.site/path',
     'https://findservice.site?next=other',
     'https://findservice.site#otp',
-    'https://user:password@findservice.site',
+    'https://user:secret@findservice.site',
     'https://localhost',
     'https://sub.localhost',
     'https://127.0.0.1',

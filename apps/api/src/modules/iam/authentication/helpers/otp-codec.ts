@@ -6,18 +6,8 @@ export const OTP_HASH_PREFIX = 'otp-v4:';
 // Public namespaces identify the response policy for anonymous phone requests.
 // It grants no authority: repositories always look up the complete opaque ID.
 export const WHATSAPP_LOGIN_CHALLENGE_PREFIX = 'wa_login_';
-export const WHATSAPP_RECOVERY_CHALLENGE_PREFIX = 'wa_reset_';
-
 export function isWhatsAppLoginChallenge(challengeId: string): boolean {
   return /^wa_login_[A-Za-z0-9_-]{32}$/u.test(challengeId);
-}
-
-export function isWhatsAppRecoveryChallenge(challengeId: string): boolean {
-  return /^wa_reset_[A-Za-z0-9_-]{32}$/u.test(challengeId);
-}
-
-export function isAnonymousWhatsAppChallenge(challengeId: string): boolean {
-  return isWhatsAppLoginChallenge(challengeId) || isWhatsAppRecoveryChallenge(challengeId);
 }
 
 export function assertOtpChallengeId(challengeId: string): void {
@@ -34,7 +24,7 @@ export function assertOtpCode(rawCode: string): void {
  * The random, public challenge identifier supplies a unique salt; the server
  * secret is an additional pepper and is never encoded in the stored digest.
  * Fixed Argon2id parameters bound each operation to the same 19 MiB / two
- * passes as account passwords. The deterministic digest preserves the token
+ * passes. The deterministic digest preserves the token
  * repository's compare-and-swap and single-use transaction semantics.
  */
 export async function hashOtpCode(

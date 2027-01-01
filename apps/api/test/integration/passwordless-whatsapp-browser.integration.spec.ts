@@ -287,11 +287,10 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
                     status: 'ACCEPTED',
                   },
                 }),
-                recoveries: await db.auditEvent.count({
+                registrations: await db.auditEvent.count({
                   where: {
                     userId: user.id,
                     type: 'USER_REGISTERED',
-                    metadata: { path: ['outcome'], equals: 'verification-restarted' },
                   },
                 }),
               };
@@ -330,7 +329,6 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
           actors,
           signupPhones: signupByApp,
           email: `${users.seeker}@example.test`,
-          password: h!.fixture.password,
         },
       });
     });
@@ -338,8 +336,8 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
       expect.arrayContaining([
         'form-first-policy-failure-and-real-api-recovery',
         'responsive-selected-methods',
-        'signup-policy-recovery-and-restored-step-two',
-        'pending-signup-expiry-and-password-proved-recovery',
+        'signup-policy-recovery-and-empty-reload',
+        'pending-signup-expiry-and-otp-renewal',
         'all-app-new-signup-login-and-logout-with-customer-authority',
         'issued-challenge-survives-policy-refresh',
         'all-role-phone-only-sessions',

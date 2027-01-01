@@ -41,7 +41,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       input,
     );
   });
-  it('uses normal password/OTP cookies, enforces CSRF and ownership, persists drafts and decisions', async () => {
+  it('uses normal OTP cookies, enforces CSRF and ownership, persists drafts and decisions', async () => {
     const { users, db } = h.fixture;
     const customer = await httpSession(h).login(users.seeker);
     const reviewer = await httpSession(h).login(users.reviewer);

@@ -68,9 +68,9 @@ export const liveChat = sql`${liveJob} AND ${liveProvider} AND c."deletedAt" IS 
 
 export const customer = sql`jsonb_build_object('id',u.id,'name',${userName})`;
 export const professional = sql`jsonb_build_object('id',p."userId",'providerId',p.id,'name',p."displayName")`;
-export const jobFields = sql`'id',r.id,'city',${cityLabel},'service',${serviceLabel},'client',${customer}`;
+export const jobFields = sql`'id',r.id,'publicCode',r."publicCode",'city',${cityLabel},'service',${serviceLabel},'client',${customer}`;
 export const job = sql`jsonb_build_object(${jobFields})`;
-export const jobSearch = sql`concat_ws(' ',r.id,${userSearch},${serviceLabel},cat."labelEn",${cityLabel})`;
+export const jobSearch = sql`concat_ws(' ',r.id,r."publicCode",${userSearch},${serviceLabel},cat."labelEn",${cityLabel})`;
 
 export function jobFilters(q: ActivityQuery) {
   return and(

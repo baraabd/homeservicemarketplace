@@ -250,21 +250,21 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
     ).toBe('SUPPRESSED');
     expect(s.transport.lastSentTo(d.address)).toBeUndefined();
 
-    // … but the recipient can still recover their account: AUTH mail is sent.
-    const reset = await prisma.$transaction((tx: any) =>
+    // … but the recipient can still sign in: AUTH mail is sent.
+    const login = await prisma.$transaction((tx: any) =>
       s.mail.enqueue(
         {
-          template: 'auth.password_reset',
+          template: 'auth.login_otp',
           to: d.address,
-          vars: { token: 'r'.repeat(43) },
+          vars: { code: '578123', minutes: 5 },
           expiresAt: new Date(Date.now() + 600_000),
         },
         tx,
       ),
     );
-    await s.mail.dispatch(reset);
+    await s.mail.dispatch(login);
     expect(
-      (await prisma.emailDelivery.findUniqueOrThrow({ where: { id: reset.deliveryId } })).status,
+      (await prisma.emailDelivery.findUniqueOrThrow({ where: { id: login.deliveryId } })).status,
     ).toBe('ACCEPTED');
 
     // A different address is unaffected.
@@ -367,7 +367,6 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
     const user = await prisma.user.create({
       data: {
         email: `r21-fb-${randomUUID()}@itest.local`,
-        passwordHash: 'x',
         firstName: 'S',
         lastName: 'R21',
         status: 'ACTIVE',
@@ -420,7 +419,6 @@ suite('R21 mail feedback and suppression (real Postgres, real HTTP)', () => {
     const user = await prisma.user.create({
       data: {
         email: `r21-pv-${randomUUID()}@itest.local`,
-        passwordHash: 'x',
         firstName: 'P',
         lastName: 'R21',
         status: 'ACTIVE',

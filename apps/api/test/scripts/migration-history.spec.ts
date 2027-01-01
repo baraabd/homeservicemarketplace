@@ -15,8 +15,7 @@
 // recoverability row into that table BEFORE it changes anything, so CI failed
 // with P3018 / 42P01 relation "DataRemediationLog" does not exist.
 //
-// The lib is a .cjs beside the harness, loaded through createRequire — the same
-// arrangement as scripts/runtime/reset-admin-password.lib.cjs and its spec,
+// The lib is a .cjs beside the harness, loaded through createRequire
 // because the harness is ESM and this suite runs under CommonJS ts-jest.
 
 import { createRequire } from 'node:module';

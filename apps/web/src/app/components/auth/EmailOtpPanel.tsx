@@ -10,7 +10,6 @@ import { useOtpCountdown } from './use-otp-countdown';
 
 // Shared channel-aware verification UI, loaded after a challenge is issued.
 export function EmailOtpPanel({
-  email,
   channel = 'email',
   codeLength,
   expiresAt,
@@ -95,18 +94,7 @@ export function EmailOtpPanel({
           {lang === 'ar'
             ? `أدخل رمز التحقق المكوّن من ${codeLength} أرقام من ${channel === 'whatsapp' ? 'واتساب' : 'بريدك الإلكتروني'}`
             : `Enter the ${codeLength}-digit code from ${channel === 'whatsapp' ? 'WhatsApp' : 'your email'}`}
-          {email ? (
-            <>
-              {' '}
-              {lang === 'ar' ? 'إلى' : 'to'}{' '}
-              <bdi dir="ltr" className="text-slate-700" style={{ fontWeight: 600 }}>
-                {email}
-              </bdi>
-              .
-            </>
-          ) : (
-            '.'
-          )}
+          .
         </p>
       </div>
 
@@ -139,7 +127,7 @@ export function EmailOtpPanel({
             }`}
             style={{ fontSize: '24px', fontWeight: 700 }}
           >
-            {code[i] ?? ''}
+            {code[i] ? '•' : ''}
           </div>
         ))}
       </div>
@@ -197,6 +185,7 @@ export function EmailOtpPanel({
           variant="primary"
           tone={experience.id}
           fullWidth
+          loadingLabel={lang === 'ar' ? 'جارٍ الطلب…' : 'Sending…'}
           state={isResending ? 'loading' : isVerifying ? 'disabled' : 'default'}
           onClick={() => {
             void onRequestNewCode();
@@ -210,6 +199,7 @@ export function EmailOtpPanel({
           variant="primary"
           tone={experience.id}
           fullWidth
+          loadingLabel={lang === 'ar' ? 'جارٍ التحقق…' : 'Verifying…'}
           state={isVerifying ? 'loading' : !canSubmit ? 'disabled' : 'default'}
           onClick={() => {
             if (canSubmit) void onVerify(code);
@@ -226,9 +216,10 @@ export function EmailOtpPanel({
         </Button>
       )}
 
-      {(!expired || channel === 'email') && (
+      {!expired && (
         <button
           type="button"
+          aria-busy={!!isResending}
           onClick={() => void onResend()}
           disabled={
             expired || isResending || isVerifying || recovery !== null || resendLimitReached

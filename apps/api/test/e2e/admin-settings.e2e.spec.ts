@@ -209,7 +209,7 @@ describe('AdminSettings (e2e) — Sprint 6.5 refined', () => {
       const body = JSON.stringify(res.body);
       expect(body).not.toContain('JWT_SECRET');
       expect(body).not.toContain('DATABASE_URL');
-      expect(body).not.toContain('passwordHash');
+      expect(body).not.toContain('tokenHash');
       expect(body).not.toContain('STRIPE_SECRET');
     });
   });

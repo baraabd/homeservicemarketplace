@@ -20,7 +20,6 @@ import {
 import { InMemoryMailAdapter } from '../../../src/infrastructure/mail/in-memory-mail.adapter';
 import { OutboxWorker } from '../../../src/infrastructure/outbox/outbox.worker';
 import { EvidenceScanJob } from '../../../src/modules/provider/verification/media/evidence-scan.job';
-import { PasswordService } from '../../../src/modules/iam/authentication/services/password.service';
 import { LedgerService } from '../../../src/modules/money/ledger/ledger.service';
 import { MANUAL_ADAPTER_ID } from '../../../src/modules/money/adapters/manual/manual-rail.config';
 import { MoneyCommandService } from '../../../src/modules/money/application/money-command.service';
@@ -46,7 +45,6 @@ export const ENGINES = ['chromium', 'firefox', 'webkit'] as const;
 export type Engine = (typeof ENGINES)[number];
 export interface BrowserAccount {
   email: string;
-  password: string;
   userId: string;
   profileId: string;
   otpFile: string;
@@ -131,7 +129,6 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
   let pump: NodeJS.Timeout | undefined;
   let pumping: Promise<void> = Promise.resolve();
   let workerFailure = false;
-  const passwords = new Map<string, string>();
   const mailFiles = new Map<string, string>();
   let stopped = false;
   async function dispose() {
@@ -168,14 +165,6 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
       );
       await rename(temporary, target);
     };
-    for (const actor of Object.values(h.actors)) {
-      const password = 'R35!' + randomBytes(24).toString('base64url') + 'a7';
-      passwords.set(actor.email, password);
-      await h.prisma.user.update({
-        where: { id: actor.userId },
-        data: { passwordHash: await h.app.get(PasswordService).hash(password) },
-      });
-    }
     const adminRole = await h.prisma.role.findUniqueOrThrow({ where: { name: 'admin' } });
     await h.prisma.userRole.create({
       data: { userId: h.actors.noPermission.userId, roleId: adminRole.id },
@@ -288,7 +277,7 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
       const challenge = await post<{ challengeId: string }>(
         session,
         '/v1/auth/login',
-        { email: account.email, password: passwords.get(account.email) },
+        { email: account.email },
         200,
       );
       const code = mailbox.lastSentTo(account.email)?.text?.match(/\b\d{6}\b/u)?.[0];
@@ -578,7 +567,6 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
       }
       return {
         email: a.email,
-        password: passwords.get(a.email)!,
         userId: a.userId,
         profileId: a.providerProfileId ?? '',
         otpFile,
@@ -590,7 +578,6 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
       // the unchanged five-per-hour IP ceiling. No 429 retry or Redis reset.
       await new Promise((resolve) => setTimeout(resolve, 13_000));
       const email = `r35-${engine}-${kind}-${randomUUID()}@example.test`;
-      const password = 'R35!' + randomBytes(24).toString('base64url') + 'a7';
       const otpFile = join(options.privateDir, `otp-${engine}-${kind}.json`);
       await writeFile(
         otpFile,
@@ -604,7 +591,6 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
         '/v1/auth/register',
         {
           email,
-          password,
           firstName: 'Synthetic',
           lastName: 'R35',
           legalAcceptance: {
@@ -654,7 +640,7 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
           201,
         );
       }
-      return { email, password, userId: me.body.id, profileId, otpFile };
+      return { email, userId: me.body.id, profileId, otpFile };
     }
 
     let credentialsFile: string | undefined;

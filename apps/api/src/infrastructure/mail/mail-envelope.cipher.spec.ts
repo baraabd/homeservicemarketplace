@@ -8,14 +8,14 @@ import { MailEnvelopeCipher, recipientHash } from './mail-envelope.cipher';
 const KEY = randomBytes(32).toString('base64');
 const env = {
   to: 'ada@example.test',
-  vars: { token: 'secret-reset-token-'.padEnd(43, 'q') },
+  vars: { token: 'secret-delivery-value-'.padEnd(43, 'q') },
 };
 
 describe('MailEnvelopeCipher', () => {
   it('round-trips and never stores the recipient or secret in clear text', () => {
     const c = MailEnvelopeCipher.fromBase64(KEY);
     const sealed = c.seal('key-1', env);
-    expect(sealed.includes(Buffer.from('secret-reset-token'))).toBe(false);
+    expect(sealed.includes(Buffer.from('secret-delivery-value'))).toBe(false);
     expect(sealed.includes(Buffer.from('ada@example.test'))).toBe(false);
     expect(c.open('key-1', sealed)).toEqual(env);
   });

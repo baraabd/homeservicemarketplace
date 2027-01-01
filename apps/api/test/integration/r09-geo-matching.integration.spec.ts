@@ -354,7 +354,6 @@ d('R09 — geographic matching is one rule on every path (real Postgres)', () =>
         data: {
           id,
           email: `${id}@r09-match.invalid`,
-          passwordHash: 'x',
           firstName: 'R09',
           lastName: 'Fixture',
           // A provider with a PENDING_VERIFICATION account holds no provider

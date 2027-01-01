@@ -54,12 +54,10 @@ const COPY = {
 async function registerApplicant(): Promise<Account> {
   const jar = newJar();
   const email = `identity-recovery-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  const password = 'a-reasonable-passphrase-1';
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'Nour',
       lastName: 'Applicant',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -71,7 +69,7 @@ async function registerApplicant(): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'registration OTP should verify').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 async function capture(page: Page, testInfo: TestInfo, name: string, lang: 'en' | 'ar') {

@@ -1,5 +1,4 @@
 import { marketplaceTextMarker } from './marketplace-text-marker';
-import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
@@ -27,7 +26,6 @@ mkdirSync(EVIDENCE, { recursive: true });
 const WIDTHS = [320, 390, 430, 768, 1024, 1440] as const;
 const LANGS = ['en', 'ar'] as const;
 // Generated per run: no credential-shaped literal in source.
-const PASSWORD = `K02-${randomUUID()}-Aa1!`;
 
 async function db<T>(sql: string, params: unknown[] = []): Promise<T[]> {
   const client = new Client({ connectionString: DB });
@@ -63,7 +61,6 @@ async function customer(): Promise<{ email: string; jar: Jar }> {
     method: 'POST',
     body: {
       email,
-      password: PASSWORD,
       firstName: 'Noura',
       lastName: 'K02',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -78,10 +75,10 @@ async function customer(): Promise<{ email: string; jar: Jar }> {
   return { email, jar };
 }
 
-async function signIn(jar: Jar, email: string, password: string) {
+async function signIn(jar: Jar, email: string) {
   const start = await api<{ challengeId: string }>(jar, '/v1/auth/login', {
     method: 'POST',
-    body: { email, password },
+    body: { email },
   });
   expect(start.status).toBe(200);
   const ok = await api(jar, '/v1/auth/verify-otp', {
@@ -91,9 +88,8 @@ async function signIn(jar: Jar, email: string, password: string) {
   expect(ok.status).toBe(200);
 }
 
-async function browserLogin(page: Page, email: string, password: string) {
+async function browserLogin(page: Page, email: string) {
   await page.locator('input[type="email"]').fill(email);
-  await page.locator('input[type="password"]').fill(password);
   await page.getByRole('button', { name: /^(log in|دخول)$/i }).click();
   const otp = page.getByTestId('otp-input');
   await expect(otp).toBeVisible();
@@ -167,7 +163,6 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
       await page.locator('input').first().fill('Noura Alharbi');
       await page.getByRole('button', { name: /next|التالي/i }).click();
       await page.locator('input[type="email"]').fill('visual@itest.local');
-      await page.locator('input[type="password"]').fill(PASSWORD);
       const consent = page.getByRole('checkbox');
       await expect(consent).toBeEnabled();
       await noHorizontalOverflow(page);
@@ -223,7 +218,6 @@ test('C01 consent journey: policy links never toggle consent; values and returnT
   await page.locator('input').first().fill('Noura Alharbi');
   await page.getByRole('button', { name: /next/i }).click();
   await page.locator('input[type="email"]').fill(email);
-  await page.locator('input[type="password"]').fill(PASSWORD);
   const consent = page.getByRole('checkbox', {
     name: 'I agree to the Terms of Service and acknowledge that I have read the Privacy Notice.',
     exact: true,
@@ -249,7 +243,6 @@ test('C01 consent journey: policy links never toggle consent; values and returnT
   await expect(consent).not.toBeChecked();
   // Values survived.
   await expect(page.locator('input[type="email"]')).toHaveValue(email);
-  await expect(page.locator('input[type="password"]')).toHaveValue(PASSWORD);
   // The full page opens in a new tab without disturbing this one.
   const [popup] = await Promise.all([
     page.context().waitForEvent('page'),
@@ -269,12 +262,12 @@ test('C01 consent journey: policy links never toggle consent; values and returnT
   await page.getByRole('button', { name: /create/i }).click();
   const otp = page.getByTestId('otp-input');
   await expect(otp).toBeVisible();
-  const after = Date.now();
   await otp.fill(await otpFor(email));
   await page.getByRole('button', { name: /^confirm$/i }).click();
   // The validated internal returnTo survived the policy reading.
   await expect(page).toHaveURL(/\/provider/, { timeout: 30_000 });
 
+  const after = Date.now();
   const rows = await db<{
     documentKind: string;
     version: string;
@@ -293,8 +286,7 @@ test('C01 consent journey: policy links never toggle consent; values and returnT
   for (const r of rows) {
     // Prisma stores UTC in a timestamp-without-time-zone column; read it as
     // text and parse it as UTC (node-postgres would apply the host zone).
-    // It is the SERVER's time of the register request: between the moment
-    // Create was pressed and the OTP screen appearing (+ Docker VM skew).
+    // Acceptance is committed on the server along with verified ownership.
     const t = Date.parse(r.acceptedAt.replace(' ', 'T') + 'Z');
     expect(t).toBeGreaterThanOrEqual(before - 5_000);
     expect(t).toBeLessThanOrEqual(after + 5_000);
@@ -315,7 +307,7 @@ test('A01 Arabic stays selected across a full reload and an authentication retur
   await page.goto('/home');
   await expect(page).toHaveURL(/\/login/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-  await browserLogin(page, email, PASSWORD);
+  await browserLogin(page, email);
   await expect(page).toHaveURL(/\/home/, { timeout: 30_000 });
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await page.reload();
@@ -360,7 +352,7 @@ test('M01 100.25 SAR typed in the bid form → 10025 halalas → SAR 100.25 for 
   });
   const ppage = await pctx.newPage();
   await ppage.goto('/provider/jobs');
-  await browserLogin(ppage, 'provider1@provider.com', 'DevProvider123!');
+  await browserLogin(ppage, 'provider1@provider.com');
   await expect(ppage).toHaveURL(/\/provider/, { timeout: 30_000 });
   await ppage.goto('/provider/jobs');
   // The live-jobs map keeps the list in a bottom sheet. Its handle animates
@@ -418,7 +410,7 @@ test('M01 100.25 SAR typed in the bid form → 10025 halalas → SAR 100.25 for 
     expect.objectContaining({ priceAmount: 10025, currency: 'SAR', amountScale: 2 }),
   );
   const providerJar = newJar();
-  await signIn(providerJar, 'provider1@provider.com', 'DevProvider123!');
+  await signIn(providerJar, 'provider1@provider.com');
   for (const step of ['start', 'complete'])
     expect([200, 201]).toContain(
       (await api(providerJar, `/v1/provider/bookings/${booking!.id}/${step}`, { method: 'POST' }))

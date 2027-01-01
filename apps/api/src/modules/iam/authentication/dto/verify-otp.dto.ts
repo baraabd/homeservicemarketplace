@@ -1,4 +1,6 @@
-import { IsString, Length, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
+import { SignupDto } from './register.dto';
+import { IsString, Length, Matches, IsObject, ValidateIf, ValidateNested } from 'class-validator';
 import type { VerifyOtpRequest } from '@homeservicemarketplace/contracts';
 
 // Challenge id is an opaque base64url string minted by the server. Bound
@@ -18,4 +20,12 @@ export class VerifyOtpDto implements VerifyOtpRequest {
   @Length(6, 6)
   @Matches(/^[0-9]{6}$/, { message: 'code must be 6 digits' })
   code!: string;
+}
+
+export class VerifyLoginOtpDto extends VerifyOtpDto {
+  @ValidateIf((input: VerifyLoginOtpDto) => input.signup !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SignupDto)
+  signup?: SignupDto;
 }

@@ -101,7 +101,8 @@ describe('scrubLogArgument', () => {
     const json = JSON.stringify(scrubLogArgument(err));
     expect(json).not.toContain('rootpass');
     expect(json).not.toContain('midtoken123');
-    expect(json).toContain('outer');
+    expect(json).not.toContain('outer');
+    expect(json).not.toContain('stack');
   });
 
   it('omits binary payloads and bounds depth, breadth and cycles', () => {
@@ -249,4 +250,27 @@ describe('request/response allowlists', () => {
       '/v1/media/files/requests/ref/photo.png',
     );
   });
+});
+
+it('drops raw OTP, session and contact data even when a provider throws', () => {
+  const values = [
+    '001234',
+    '+963944000000',
+    'person@example.test',
+    '881b7129-1a15-4fb9-8254-88441cd5b199',
+  ];
+  const content = values.join(' ');
+  const serialized = JSON.stringify(
+    scrubLogArgument({
+      rawCode: values[0],
+      deliveryTarget: values[1],
+      signupData: { email: values[2] },
+      err: new Error(content),
+      message: content,
+      challengeId: 'private_handle',
+      stack: 'private_trace',
+    }),
+  );
+  for (const value of [...values, 'private_handle', 'private_trace'])
+    expect(serialized).not.toContain(value);
 });

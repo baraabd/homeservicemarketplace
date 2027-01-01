@@ -31,9 +31,7 @@ import { Prisma, prisma } from './index';
 //
 // One identity invariant:
 //   - One User per email. Neither routine creates a duplicate; both look up the
-//     normalised email and either find the row or (with `createIfMissing`)
-//     create a clearly-marked passwordless placeholder. Neither ever writes a
-//     password — the operator uses the normal forgot-password flow.
+//     normalized email and require an existing verified identity.
 //
 // Idempotency:
 //   - Role attachment upserts against the composite (userId, roleId) PK.
@@ -47,14 +45,7 @@ import { Prisma, prisma } from './index';
 
 export interface GrantInput {
   email: string;
-  /**
-   * When the user does not exist yet, create a passwordless placeholder. The
-   * operator then sets a password through the standard forgot-password flow —
-   * these routines never write a password hash.
-   *
-   * Default: false. Against a missing email this returns `userExisted: false`
-   * and changes nothing.
-   */
+  /** Deprecated. Privileges can only be attached to a verified account. */
   createIfMissing?: boolean;
 }
 
@@ -114,12 +105,6 @@ const PROVIDER_ROLES: ReadonlyArray<'customer' | 'provider'> = Object.freeze([
 
 function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
-}
-
-function deriveNamesFromEmail(email: string): { firstName: string; lastName: string } {
-  const local = email.split('@')[0] ?? 'user';
-  const cap = local.charAt(0).toUpperCase() + local.slice(1);
-  return { firstName: cap, lastName: cap };
 }
 
 type TxCapable = Pick<Prisma.TransactionClient, never> & {
@@ -396,7 +381,13 @@ async function resolveUser(
   summary: GrantSummaryBase,
 ): Promise<ResolvedUser | null> {
   const existing = await tx.user.findFirst({
-    where: { email: emailNormalized, deletedAt: null },
+    where: {
+      email: emailNormalized,
+      deletedAt: null,
+      isActive: true,
+      status: 'ACTIVE',
+      emailVerifiedAt: { not: null },
+    },
     select: { id: true, firstName: true, lastName: true, email: true },
   });
 
@@ -413,26 +404,8 @@ async function resolveUser(
     };
   }
 
-  if (!createIfMissing) return null;
-
-  const names = deriveNamesFromEmail(emailNormalized);
-  const created = await tx.user.create({
-    select: { id: true },
-    data: {
-      email: emailNormalized,
-      // No password. The operator MUST set one through forgot-password.
-      // emailVerifiedAt is stamped so login does not throw
-      // AUTH_ACCOUNT_UNVERIFIED on the placeholder.
-      passwordHash: null,
-      firstName: names.firstName,
-      lastName: names.lastName,
-      emailVerifiedAt: new Date(),
-      status: 'ACTIVE',
-    },
-  });
-  summary.userCreated = true;
-  summary.userId = created.id;
-  return { userId: created.id, user: null };
+  if (createIfMissing) throw new Error('Complete OTP registration before granting roles.');
+  return null;
 }
 
 async function attachRoles(
@@ -607,22 +580,20 @@ async function cliMain(): Promise<void> {
     : await grantAdminAccess(prisma, { email, createIfMissing });
 
   // Safe one-line summary. Never include passwords / hashes / tokens.
-  console.log(JSON.stringify({ ok: true, ...summary }));
+  console.log(
+    JSON.stringify({ ok: true, created: summary.userCreated, existing: summary.userExisted }),
+  );
 
   if (!summary.userExisted && !summary.userCreated) {
-    console.error(
-      `No User row matches ${summary.email}. Re-run with --create-if-missing to create a ` +
-        `passwordless placeholder, then use forgot-password to set a password.`,
-    );
+    console.error('No matching verified account. Complete registration by email OTP first.');
     process.exit(2);
   }
 }
 
 if (require.main === module) {
   cliMain()
-    .catch((err) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`access-grant failed: ${msg}`);
+    .catch(() => {
+      console.error('Access grant failed. Check the operator settings and verified account.');
       process.exit(1);
     })
     .finally(() => {

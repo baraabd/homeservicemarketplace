@@ -18,6 +18,7 @@ export interface ServiceRequestCategoryRef {
 }
 
 export interface ServiceRequestSummary {
+  publicCode?: string;
   isDirectBooking?: boolean;
   id: string;
   currency?: string;

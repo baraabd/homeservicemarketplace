@@ -12,7 +12,7 @@
 //     status values
 //   • GET /admin/roles — auth-gated, role-gated, returns the items envelope
 //   • Cross-role 403 + no-token 401 for every read + the PATCH
-//   • Wire shape never carries passwordHash / mfaSecret on success
+//   • Wire shape never carries tokenHash / mfaSecret on success
 //     OR error paths
 
 import {
@@ -320,11 +320,11 @@ describe('AdminUsers + AdminRoles (e2e) — Sprint 6.1', () => {
       expect(res.status).toBe(400);
     });
 
-    it('responses do not leak passwordHash / mfaSecret', async () => {
+    it('responses do not leak tokenHash / mfaSecret', async () => {
       adminUsersService.list.mockResolvedValue({ items: [USER_FIXTURE], nextCursor: null });
       const res = await request(app.getHttpServer()).get('/v1/admin/users');
       const body = JSON.stringify(res.body);
-      expect(body).not.toContain('passwordHash');
+      expect(body).not.toContain('tokenHash');
       expect(body).not.toContain('mfaSecret');
     });
   });

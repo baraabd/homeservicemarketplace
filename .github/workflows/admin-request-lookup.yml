@@ -1,0 +1,69 @@
+name: Admin request lookup
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - '.github/workflows/admin-request-lookup.yml'
+      - 'apps/web/**'
+      - 'packages/contracts/**'
+      - 'pnpm-lock.yaml'
+  push:
+    branches: [main, develop]
+    paths:
+      - '.github/workflows/admin-request-lookup.yml'
+      - 'apps/web/**'
+      - 'packages/contracts/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lookup:
+    name: Lookup card and permission checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck web and lookup test fixtures
+        working-directory: apps/web
+        run: |
+          pnpm typecheck
+          pnpm exec tsc --noEmit -p src/app/features/admin-activity/lookup
+      - name: Lint lookup
+        working-directory: apps/web
+        run: pnpm exec eslint src/app/features/admin-activity/lookup --max-warnings=0
+      - name: Run Vitest and MSW integration checks
+        working-directory: apps/web
+        run: >
+          pnpm exec vitest run src/app/features/admin-activity/lookup
+          --coverage
+          --coverage.include=src/app/features/admin-activity/lookup/RequestLookupCard.tsx
+          --coverage.include=src/app/features/admin-activity/lookup/lookupApi.ts
+          --coverage.reporter=text --coverage.reporter=lcov
+          --coverage.reportsDirectory=coverage/lookup
+          --reporter=default --reporter=junit
+          --outputFile.junit=lookup-tests.xml
+      - name: Save coverage and JUnit results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: admin-request-lookup
+          retention-days: 7
+          path: |
+            apps/web/coverage/lookup
+            apps/web/lookup-tests.xml

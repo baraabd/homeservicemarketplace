@@ -54,9 +54,8 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
   }
 
   async function signIn(userId: string): Promise<AuthTokens> {
-    const { password } = h.fixture;
     const email = userId + '@example.test';
-    const login = () => mobile('login', {}, { email, password });
+    const login = () => mobile('login', {}, { email });
     let challenge = await login();
     // Parallel HTTP suites share the loopback IP's real login budget.
     for (let attempt = 1; challenge.status === 429 && attempt < 3; attempt++) {

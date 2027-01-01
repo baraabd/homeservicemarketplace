@@ -9,7 +9,7 @@
 //  - cookie flags: HttpOnly, Secure, SameSite, Path on refresh
 //  - CSRF double-submit on /refresh cookie flows
 //  - ambiguous transport (cookie + bearer) → 400
-//  - anti-enumeration: register/forgot-password/resend-verification return 202 generic
+//  - anti-enumeration: register and sign-in return opaque challenges
 //  - /me requires auth
 //  - exception filter: no stack traces leak on internal errors (prod path)
 //  - validation failures are normalized through the existing filter
@@ -67,17 +67,11 @@ function makeConfig(overrides: Record<string, unknown> = {}): AppConfigService {
 // Controllable doubles. Each test sets its own behavior.
 const authService = {
   register: jest.fn(),
-  resendVerification: jest.fn(),
-  verifyEmail: jest.fn(),
   login: jest.fn(),
   refresh: jest.fn(),
   logoutBrowser: jest.fn(),
   logout: jest.fn(),
   logoutAll: jest.fn(),
-  forgotPassword: jest.fn(),
-  resetPassword: jest.fn(),
-  forgotPasswordOtp: jest.fn(),
-  resetPasswordOtp: jest.fn(),
   // Added in the email-otp phase.
   verifyOtp: jest.fn(),
   resendOtp: jest.fn(),
@@ -159,6 +153,7 @@ describe('Authentication controller (e2e)', () => {
 
   beforeEach(() => {
     Object.values(authService).forEach((m) => (m as jest.Mock).mockReset());
+    registrationThrottle.assertWithinBudget.mockReset();
     userRepo.findById.mockReset();
     userRepo.listRoles.mockReset();
     fakeAuthedUser = null;
@@ -183,7 +178,6 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer()).post('/v1/auth/register').send({
         legalAcceptance: currentLegalAcceptance(),
         email: 'ada@example.com',
-        password: 'strong-password',
         firstName: 'Ada',
         lastName: 'Lovelace',
       });
@@ -204,7 +198,6 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer()).post('/v1/auth/register').send({
         legalAcceptance: currentLegalAcceptance(),
         email: 'not-an-email',
-        password: 'short',
         firstName: '',
         lastName: '',
       });
@@ -214,7 +207,7 @@ describe('Authentication controller (e2e)', () => {
     });
 
     // Auth security audit: the register surface accepts only email +
-    // password + firstName + lastName. Every other field — and especially
+    // firstName + lastName. Every other field — and especially
     // anything that could grant a privileged role — must be rejected by
     // the global ValidationPipe before the service is called. Pinning each
     // vector individually means a future DTO change that accidentally
@@ -242,7 +235,6 @@ describe('Authentication controller (e2e)', () => {
         .send({
           legalAcceptance: currentLegalAcceptance(),
           email: 'ada@example.com',
-          password: 'strong-password',
           firstName: 'Ada',
           lastName: 'Lovelace',
           ...extra,
@@ -254,42 +246,12 @@ describe('Authentication controller (e2e)', () => {
       expect(authService.register).not.toHaveBeenCalled();
     });
 
-    it('rejects passwords below the policy minimum (12 chars), accepts at the boundary', async () => {
-      app = await bootApp();
-      authService.register.mockResolvedValue({
-        challengeId: 'chal-reg-xyz',
-        expiresInSeconds: 300,
-        codeLength: 6,
-      });
-      // 11 characters → policy violation (DTO @Length(12, 128))
-      const tooShort = await request(app.getHttpServer()).post('/v1/auth/register').send({
-        legalAcceptance: currentLegalAcceptance(),
-        email: 'ada@example.com',
-        password: 'short-pass1',
-        firstName: 'Ada',
-        lastName: 'X',
-      });
-      expect(tooShort.status).toBe(400);
-      expect(tooShort.body.error.code).toBe('VALIDATION_ERROR');
-      expect(authService.register).not.toHaveBeenCalled();
-
-      // 12 characters → accepted
-      const atBoundary = await request(app.getHttpServer()).post('/v1/auth/register').send({
-        legalAcceptance: currentLegalAcceptance(),
-        email: 'ada@example.com',
-        password: 'twelve-chars',
-        firstName: 'Ada',
-        lastName: 'X',
-      });
-      expect(atBoundary.status).toBe(202);
-    });
-
     it('returns 400 on a malformed JSON body without leaking parser internals', async () => {
       app = await bootApp();
       const res = await request(app.getHttpServer())
         .post('/v1/auth/register')
         .set('Content-Type', 'application/json')
-        .send('{"email": "ada@example.com", "password":'); // truncated JSON
+        .send('{"email":'); // truncated JSON
       expect(res.status).toBe(400);
       expect(res.body.success).toBe(false);
       expect(JSON.stringify(res.body)).not.toMatch(/at JSON\.parse|node_modules|body-parser/);
@@ -308,7 +270,6 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer()).post('/v1/auth/register').send({
         legalAcceptance: currentLegalAcceptance(),
         email: 'ada@example.com',
-        password: 'Str0ng!Passw0rd',
         firstName: 'Ada',
         lastName: 'Lovelace',
       });
@@ -334,7 +295,6 @@ describe('Authentication controller (e2e)', () => {
         request(app.getHttpServer()).post('/v1/auth/register').send({
           legalAcceptance: currentLegalAcceptance(),
           email,
-          password: 'Str0ng!Passw0rd',
           firstName: 'Ada',
           lastName: 'Lovelace',
         });
@@ -374,7 +334,7 @@ describe('Authentication controller (e2e)', () => {
       await request(app.getHttpServer())
         .post('/v1/auth/login')
         .set('Accept-Language', language!)
-        .send({ email: 'ada@example.com', password: 'pw' })
+        .send({ email: 'ada@example.com' })
         .expect(200);
       expect(authService.login.mock.calls[0][1].locale).toBe(locale);
     });
@@ -385,7 +345,7 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/v1/auth/login')
         .set('X-Client-Kind', 'web')
-        .send({ email: 'ada@example.com', password: 'pw' });
+        .send({ email: 'ada@example.com' });
 
       expect(res.status).toBe(200);
       expect(res.body).toEqual({
@@ -404,7 +364,7 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/v1/auth/login')
         .set('X-Client-Kind', 'mobile')
-        .send({ email: 'ada@example.com', password: 'pw' });
+        .send({ email: 'ada@example.com' });
 
       expect(res.status).toBe(200);
       expect(res.body.otpRequired).toBe(true);
@@ -430,14 +390,13 @@ describe('Authentication controller (e2e)', () => {
         expect.objectContaining({ phoneNumber: '+966501234567' }),
         expect.any(Object),
       );
-      expect(authService.login.mock.calls[0]![0].password).toBeUndefined();
     });
 
-    it('still rejects an email login missing its password before the service', async () => {
+    it('rejects ambiguous identifier input before the service', async () => {
       app = await bootApp();
       const res = await request(app.getHttpServer())
         .post('/v1/auth/login')
-        .send({ email: 'ada@example.com' });
+        .send({ email: 'ada@example.com', phoneNumber: '+966501234567' });
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('VALIDATION_ERROR');
       expect(authService.login).not.toHaveBeenCalled();
@@ -509,7 +468,7 @@ describe('Authentication controller (e2e)', () => {
     });
   });
 
-  describe.each(['wa_login_', 'wa_reset_'])('anonymous WhatsApp %s response boundary', (prefix) => {
+  describe.each(['wa_login_'])('anonymous WhatsApp %s response boundary', (prefix) => {
     const challengeId = `${prefix}${'a'.repeat(32)}`;
 
     it.each(['AUTH_OTP_INVALID', 'AUTH_OTP_EXPIRED', 'AUTH_OTP_LOCKED'])(
@@ -528,30 +487,6 @@ describe('Authentication controller (e2e)', () => {
         expect(res.body.error.code).toBe('AUTH_OTP_INVALID');
         expect(res.headers['set-cookie']).toBeUndefined();
         expect(res.body.tokens).toBeUndefined();
-      },
-    );
-
-    it.each(['AUTH_OTP_INVALID', 'AUTH_OTP_EXPIRED', 'AUTH_OTP_LOCKED'])(
-      'normalizes reset %s without revealing challenge state or creating session cookies',
-      async (code) => {
-        app = await bootApp();
-        authService.resetPasswordOtp.mockRejectedValueOnce(
-          code === 'AUTH_OTP_LOCKED'
-            ? new ForbiddenException({ code })
-            : new BadRequestException({ code }),
-        );
-        const res = await request(app.getHttpServer())
-          .post('/v1/auth/reset-password-otp')
-          .send({ challengeId, code: '123456', newPassword: 'New-valid-passphrase-2026!' });
-        expect(res.status).toBe(400);
-        expect(res.body.error.code).toBe('AUTH_OTP_INVALID');
-        expect(res.headers['set-cookie']).toBeUndefined();
-        expect(authService.resetPasswordOtp).toHaveBeenCalledWith(
-          challengeId,
-          '123456',
-          'New-valid-passphrase-2026!',
-          expect.any(Object),
-        );
       },
     );
 
@@ -589,7 +524,7 @@ describe('Authentication controller (e2e)', () => {
     });
 
     it.each(['verify', 'resend'] as const)(
-      'preserves the existing unmarked %s error contract for email and contact enrollment',
+      'neutralizes email %s failures identically to WhatsApp',
       async (method) => {
         app = await bootApp();
         const service = method === 'verify' ? authService.verifyOtp : authService.resendOtp;
@@ -600,8 +535,9 @@ describe('Authentication controller (e2e)', () => {
             challengeId: 'original-challenge-1234',
             ...(method === 'verify' ? { code: '123456' } : {}),
           });
-        expect(res.status).toBe(403);
-        expect(res.body.error.code).toBe('AUTH_OTP_LOCKED');
+        expect(res.status).toBe(method === 'verify' ? 400 : 202);
+        if (method === 'verify') expect(res.body.error.code).toBe('AUTH_OTP_INVALID');
+        else expect(res.body.success).toBe(true);
         expect(res.headers['set-cookie']).toBeUndefined();
       },
     );
@@ -623,23 +559,17 @@ describe('Authentication controller (e2e)', () => {
       expect(authService.verifyOtp).toHaveBeenCalledWith(forged, '123456', expect.any(Object));
     });
 
-    it.each(['verify', 'resend', 'reset-password'] as const)(
+    it.each(['verify', 'resend'] as const)(
       'does not turn unexpected marked %s failures into a successful operation',
       async (method) => {
         app = await bootApp();
-        const service =
-          method === 'verify'
-            ? authService.verifyOtp
-            : method === 'resend'
-              ? authService.resendOtp
-              : authService.resetPasswordOtp;
+        const service = method === 'verify' ? authService.verifyOtp : authService.resendOtp;
         service.mockRejectedValueOnce(new Error('Synthetic database failure'));
         const res = await request(app.getHttpServer())
           .post(`/v1/auth/${method}-otp`)
           .send({
             challengeId,
             ...(method !== 'resend' ? { code: '123456' } : {}),
-            ...(method === 'reset-password' ? { newPassword: 'New-valid-passphrase-2026!' } : {}),
           });
         expect(res.status).toBe(500);
         expect(res.headers['set-cookie']).toBeUndefined();
@@ -990,36 +920,6 @@ describe('Authentication controller (e2e)', () => {
     });
   });
 
-  // --- Anti-enumeration ---------------------------------------------------
-  describe('anti-enumeration', () => {
-    it('resend-verification always returns 202 with {success:true}, regardless of email existence', async () => {
-      app = await bootApp();
-      authService.resendVerification.mockResolvedValueOnce(undefined);
-      const a = await request(app.getHttpServer())
-        .post('/v1/auth/resend-verification')
-        .send({ email: 'real@example.com' });
-      expect(a.status).toBe(202);
-      expect(a.body).toEqual({ success: true });
-
-      authService.resendVerification.mockResolvedValueOnce(undefined);
-      const b = await request(app.getHttpServer())
-        .post('/v1/auth/resend-verification')
-        .send({ email: 'nobody@example.com' });
-      expect(b.status).toBe(202);
-      expect(b.body).toEqual(a.body);
-    });
-
-    it('forgot-password always returns 202 with {success:true}, even for unknown emails', async () => {
-      app = await bootApp();
-      authService.forgotPassword.mockResolvedValue(undefined);
-      const res = await request(app.getHttpServer())
-        .post('/v1/auth/forgot-password')
-        .send({ email: 'nobody@example.com' });
-      expect(res.status).toBe(202);
-      expect(res.body).toEqual({ success: true });
-    });
-  });
-
   // --- /me + logout -------------------------------------------------------
   describe('authenticated endpoints', () => {
     it('GET /v1/auth/me → 401 when no token (normalized error, no stack)', async () => {
@@ -1053,7 +953,6 @@ describe('Authentication controller (e2e)', () => {
         id: 'u-1',
         email: contact.email,
         phoneNumber: contact.phoneNumber,
-        passwordHash: '$argon2id$leaky',
         firstName: 'Ada',
         lastName: 'Lovelace',
         status: 'ACTIVE',
@@ -1078,7 +977,6 @@ describe('Authentication controller (e2e)', () => {
         mfaEnabled: false,
         roles: ['customer'],
       });
-      expect(JSON.stringify(res.body)).not.toContain('argon2');
       expect(JSON.stringify(res.body)).not.toContain('secret-must-not-leak');
     });
 
@@ -1113,7 +1011,7 @@ describe('Authentication controller (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post('/v1/auth/login')
         .set('X-Client-Kind', 'mobile')
-        .send({ email: 'ada@example.com', password: 'pw' });
+        .send({ email: 'ada@example.com' });
       expect(res.status).toBe(500);
       expect(res.body.error.message).toBe('Internal server error');
       expect(JSON.stringify(res.body)).not.toContain('db secret 12345');

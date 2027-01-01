@@ -20,7 +20,6 @@ import { assertFontsReady, serveVendoredAssets } from './prototype-assets';
 // Server authorization, cookie issuance and persistence require the API suite.
 const INCIDENT_ID = 'incident-media-storage';
 const EMAIL = 'responder@example.test';
-const PASSWORD = 'Test-only-response-passphrase-2026';
 const CREATED = '2026-12-12T05:30:00.000Z';
 const RESPONDER: TechnicalTeamMember = { id: 'technical-1', displayName: 'Nour Responder' };
 const TECHNICAL_USER = {
@@ -98,7 +97,7 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
   const state = {
     user,
     incident: initialIncident(),
-    loginRequests: [] as Array<{ email: string; password: string }>,
+    loginRequests: [] as Array<{ email: string }>,
     updates: [] as TechnicalIncidentUpdateRequest[],
     requests: [] as Array<{ method: string; path: string; search: string }>,
     unexpected: [] as string[],
@@ -129,11 +128,21 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
       state.user = null;
       return route.fulfill({ status: 204 });
     }
-    if (path === '/v1/technical/auth/login' && method === 'POST') {
-      const body = request.postDataJSON() as { email: string; password: string };
+    if (path === '/v1/auth/login' && method === 'POST') {
+      const body = request.postDataJSON() as { email: string };
       state.loginRequests.push(body);
-      if (body.email !== EMAIL || body.password !== PASSWORD)
-        return json({ error: { code: 'AUTH_INVALID_CREDENTIALS' } }, 401);
+      return json({
+        otpRequired: true,
+        challengeId: 'technical-browser-fixture-1234567',
+        channel: 'email',
+        expiresInSeconds: 300,
+        codeLength: 6,
+      });
+    }
+    if (path === '/v1/auth/verify-otp' && method === 'POST') {
+      const body = request.postDataJSON() as { code: string; challengeId: string };
+      if (body.code !== '123456' || body.challengeId !== 'technical-browser-fixture-1234567')
+        return json({ error: { code: 'AUTH_OTP_INVALID' } }, 400);
       state.user = TECHNICAL_USER;
       return json({ userId: RESPONDER.id, roles: ['technical'], mfaRequired: false, tokens: null });
     }
@@ -230,8 +239,9 @@ async function prepare(page: Page, lang: Lang, user: Record<string, unknown> | n
 }
 
 async function expectTargets(locator: Locator) {
+  // The keyboard input is visually hidden. All six boxes share a single tap target.
   const targets = locator.locator(
-    'button:visible, input:visible, select:visible, textarea:visible',
+    'button:visible, input:not([data-testid="otp-input"]):visible, select:visible, textarea:visible, [role="group"]:has([data-testid="otp-box-0"])',
   );
   expect(await targets.count()).toBeGreaterThan(0);
   for (const target of await targets.all()) {
@@ -301,13 +311,12 @@ for (const lang of ['en', 'ar'] as const) {
     await fixture.check();
   });
 
-  test(`${lang}: incorrect staff password stays in the login form without refreshing a session`, async ({
+  test(`${lang}: incorrect staff code stays in the login form without refreshing a session`, async ({
     page,
   }) => {
     const fixture = await prepare(page, lang, null);
     await page.goto('/technical/login');
-    const email = page.getByLabel(copy(lang, 'Email', 'البريد الإلكتروني'), { exact: true });
-    const password = page.getByLabel(copy(lang, 'Password', 'كلمة المرور'), { exact: true });
+    const email = page.locator('input[type="email"]');
     await expect(email).toBeVisible();
     // Install only after anonymous bootstrap; a surviving CSRF marker makes an
     // accidental login-401 refresh observable, without provoking bootstrap refresh.
@@ -316,18 +325,14 @@ for (const lang of ['en', 'ar'] as const) {
     });
     await email.fill(EMAIL);
     await expectVisibleFocusIndicator(email, 'staff email');
-    await page.keyboard.press('Tab');
-    await expect(password).toBeFocused();
-    await password.fill('Wrong-password-for-browser-test');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('alert')).toContainText(
-      copy(lang, 'Sign-in failed.', 'تعذر الدخول بهذه البيانات.'),
-    );
-    expect(fixture.state.loginRequests).toEqual([
-      { email: EMAIL, password: 'Wrong-password-for-browser-test' },
-    ]);
+    const otp = page.getByTestId('otp-input');
+    await otp.fill('000000');
+    await otp.press('Enter');
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(fixture.state.loginRequests).toEqual([{ email: EMAIL }]);
     expect(fixture.state.refreshCalls).toBe(0);
-    await expect(password).toHaveValue('');
+    await expect(page.getByRole('alert')).not.toContainText('000000');
     await expect(page).toHaveURL(/\/technical\/login$/);
     await expect(page.locator('#technical-monitor-heading')).toHaveCount(0);
     await expectTargets(page.locator('.tm-login'));
@@ -341,10 +346,11 @@ for (const lang of ['en', 'ar'] as const) {
     const fixture = await prepare(page, lang, null);
     await page.goto(`/technical/incidents/${INCIDENT_ID}`);
     await expect(page).toHaveURL(/\/technical\/login$/);
-    await page.getByLabel(copy(lang, 'Email', 'البريد الإلكتروني'), { exact: true }).fill(EMAIL);
-    const password = page.getByLabel(copy(lang, 'Password', 'كلمة المرور'), { exact: true });
-    await password.fill(PASSWORD);
-    await password.press('Enter');
+    await page.locator('input[type="email"]').fill(EMAIL);
+    await page.keyboard.press('Enter');
+    const otp = page.getByTestId('otp-input');
+    await otp.fill('123456');
+    await otp.press('Enter');
     await expect(page).toHaveURL(new RegExp(`/technical/incidents/${INCIDENT_ID}$`));
     await expect(page.locator('#technical-ticket-title')).toHaveText(
       copy(lang, 'Image upload or storage failure', 'تعطل حفظ أو رفع الصور'),
@@ -359,7 +365,7 @@ for (const lang of ['en', 'ar'] as const) {
     ).toHaveCount(0);
     await expect(page.getByText('503', { exact: true })).toBeVisible();
     await expect(page.getByText('PORTFOLIO', { exact: true })).toBeVisible();
-    expect(fixture.state.loginRequests).toEqual([{ email: EMAIL, password: PASSWORD }]);
+    expect(fixture.state.loginRequests).toEqual([{ email: EMAIL }]);
 
     const manage = page.getByRole('button', {
       name: copy(lang, 'Manage ticket', 'معالجة التذكرة'),
@@ -460,9 +466,7 @@ for (const lang of ['en', 'ar'] as const) {
     await expect(page.locator('#technical-ticket-title')).toHaveCount(0);
     await page.goto(`/technical/incidents/${INCIDENT_ID}`);
     await expect(page).toHaveURL(/\/technical\/login$/);
-    await expect(
-      page.getByLabel(copy(lang, 'Email', 'البريد الإلكتروني'), { exact: true }),
-    ).toBeVisible();
+    await expect(page.locator('input[type="email"]')).toBeVisible();
     expect(
       fixture.state.requests.filter((request) => request.path === '/v1/technical/accounts'),
     ).toEqual([]);

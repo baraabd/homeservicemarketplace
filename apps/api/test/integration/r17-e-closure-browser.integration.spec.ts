@@ -2,13 +2,12 @@ import { fork, spawn, type ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { mkdtemp, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { hash as hashPassword } from 'argon2';
 
 import { normaliseCityKey } from '../../src/shared/geo/service-area';
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // R17-E post-merge closure (CLOSURE-1) — every provider booking is reachable
-// in a real browser: real Vite, real password/OTP login, the real AppModule,
+// in a real browser: real Vite, real OTP login, the real AppModule,
 // PostgreSQL and Redis, both work-access axes armed. Every page the screen
 // shows is a real API response; one labelled fault step fails a real page-2
 // request at the network layer to prove retry, and substitutes nothing.
@@ -93,7 +92,6 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
     vite.stderr?.on('data', (x) => logs.push(String(x)));
 
     // ── Fixtures: one provider with three pages of accepted work ─────────
-    const passwordHash = await hashPassword(h.fixture.password!);
     const role = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
     await db.serviceCategory.create({
       data: {
@@ -114,7 +112,6 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
         status: 'ACTIVE',
         isActive: true,
         emailVerifiedAt: new Date(),
-        passwordHash,
       },
     });
     await db.userRole.create({ data: { userId: PROVIDER.user, roleId: role.id } });
@@ -297,7 +294,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
             output,
             owned: OWNED,
             pageSize: PAGE,
-            provider: { email: `${PROVIDER.user}@example.test`, password: h.fixture.password },
+            provider: { email: `${PROVIDER.user}@example.test` },
           },
         });
       });

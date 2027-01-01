@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import type { ReactNode } from 'react';
 import { CalendarDays, ClipboardList, HandCoins, MessageSquare, Scale } from 'lucide-react';
 import type {
@@ -30,9 +31,7 @@ export function BidLink({ bid }: { bid: ActivityBid }) {
         <small>
           <Stamp date={bid.createdAt} />
         </small>
-        <small>
-          {ar ? 'العرض' : 'Bid'} <bdi>{bid.id}</bdi>
-        </small>
+        <small>{ar ? 'العرض' : 'Bid'}</small>
       </span>
       <State value={bid.status} />
     </Jump>
@@ -46,7 +45,10 @@ export function RequestMap({ job, bids, chats, cases }: RequestGraph) {
     <div className="ax-map">
       <div className="ax-origin">
         <Person person={job.client} />
-        <Jump kind="requests" id={job.id}>
+        <Jump
+          kind="requests"
+          id={isValidEntityCode(job.publicCode, 'serviceRequest') ? job.publicCode : job.id}
+        >
           <ClipboardList size={18} aria-hidden />
           {job.service}
           <State value={job.status} />
@@ -83,7 +85,7 @@ export function RequestMap({ job, bids, chats, cases }: RequestGraph) {
                       <span>
                         {ar ? 'الحجز' : 'Booking'}
                         <small>
-                          <bdi>{b.booking.id}</bdi>
+                          <Stamp date={b.booking.createdAt} />
                         </small>
                       </span>
                       <State value={b.booking.status} />
@@ -173,11 +175,11 @@ export function CompareBids({ job, bids, chats }: Omit<RequestGraph, 'cases'>) {
                     <Jump kind="bids" id={b.id}>
                       {ar ? 'تفاصيل العرض' : 'Bid details'}
                     </Jump>
-                    {related.map((c) => (
+                    {related.map((c, i) => (
                       <Jump key={c.id} kind="chats" id={c.id}>
                         <MessageSquare size={16} aria-hidden />
                         {ar ? 'المحادثة' : 'Chat'}
-                        {related.length > 1 && <bdi>{c.id}</bdi>}
+                        {related.length > 1 && <bdi>{i + 1}</bdi>}
                       </Jump>
                     ))}
                   </div>
@@ -223,7 +225,7 @@ export function RequestTimeline({ job, bids, chats, cases }: RequestGraph) {
         label: ar ? 'إنشاء الحجز' : 'Booking created',
         detail: (
           <Jump kind="bids" id={b.id} variant="ax-person">
-            <bdi>{b.provider.name}</bdi> · <bdi>{b.booking.id}</bdi>
+            <bdi>{b.provider.name}</bdi> · <State value={b.booking.status} />
           </Jump>
         ),
       });
@@ -235,7 +237,7 @@ export function RequestTimeline({ job, bids, chats, cases }: RequestGraph) {
       label: ar ? 'بدء المحادثة' : 'Conversation started',
       detail: (
         <Jump kind="chats" id={c.id} variant="ax-person">
-          <bdi>{c.provider.name}</bdi> · <bdi>{c.id}</bdi>
+          <bdi>{c.provider.name}</bdi>
         </Jump>
       ),
     });
