@@ -37,7 +37,12 @@ process.on('message', async (msg) => {
       await run(msg.data);
       process.exit(0);
     } catch (error) {
-      process.send({ kind: 'failure', error: String(error.stack || error) });
+      // Playwright errors can include request bodies or OTP input values.
+      const source = /[a-z0-9-]+-browser\.cjs:\d+:\d+/u.exec(error?.stack ?? '')?.[0];
+      process.send({
+        kind: 'failure',
+        error: source ? `Browser check failed at ${source}` : 'Browser check failed',
+      });
       process.exit(1);
     }
   }
@@ -78,7 +83,6 @@ async function run(data) {
     await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
     await page.locator('input[type=email]').waitFor({ timeout: 180000 });
     await page.locator('input[type=email]').fill(data.provider.email);
-    await page.locator('input[type=password]').fill(data.provider.password);
     let status = 0;
     for (let attempt = 0; attempt < 3 && status !== 200; attempt++) {
       const res = page.waitForResponse(
@@ -211,9 +215,9 @@ async function run(data) {
     const truth = await rpc('truth');
     expect(truth).toHaveLength(data.owned);
 
-    // 1 ── Real password/OTP provider session.
+    // 1 ── Real OTP provider session.
     await login();
-    check('real password/OTP provider session');
+    check('real OTP provider session');
 
     // 2 ── The first page is the server's first page, and says there is more.
     const first = await openList();

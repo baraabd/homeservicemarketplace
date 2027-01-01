@@ -7,7 +7,7 @@ import { extractAuthError } from '../../../lib/auth-errors';
 import { normalizeDecimalDigits } from '../../../lib/normalize-decimal-digits';
 import type { AuthExperienceId } from '../../../lib/auth-experience';
 
-/** One password-confirmed ownership journey for either account contact. */
+import { useOtpCountdown } from '../auth/use-otp-countdown';
 export function AccountContactEnrollment({
   channel,
   lang,
@@ -21,7 +21,7 @@ export function AccountContactEnrollment({
   disabled: boolean;
   canRequest?: boolean;
   experience?: AuthExperienceId;
-  onVerified: () => Promise<void>;
+  onVerified: (pending: string) => Promise<void>;
 }) {
   const ar = lang === 'ar';
   const whatsapp = channel === 'whatsapp';
@@ -29,7 +29,8 @@ export function AccountContactEnrollment({
   const [country, setCountry] = useState('');
   const [number, setNumber] = useState('');
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [expiresAt, setExpiresAt] = useState<number>();
+  const countdown = useOtpCountdown(expiresAt);
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<OtpChallengeResponse | null>(null);
   const [contactConfirmed, setContactConfirmed] = useState(false);
@@ -39,14 +40,15 @@ export function AccountContactEnrollment({
   const validIdentity = whatsapp
     ? isValidPhoneIdentity(country, number)
     : /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email.trim());
-  const validCode = /^\d{6}$/u.test(code);
+  if (countdown.expired && code) setCode('');
+  const validCode = /^\d{6}$/u.test(code) && !countdown.expired;
   const contact = whatsapp ? toE164Phone(country, number) : email.trim();
   const requestDisabled = disabled || busy || !canRequest;
   async function submit() {
     if (
       flight.current ||
       disabled ||
-      (challenge ? !contactConfirmed && !validCode : !canRequest || !password || !validIdentity)
+      (challenge ? !contactConfirmed && !validCode : !canRequest || !validIdentity)
     )
       return;
     flight.current = true;
@@ -60,9 +62,10 @@ export function AccountContactEnrollment({
           confirmed = true;
           setContactConfirmed(true);
         }
-        await onVerified();
         setCode('');
+        await onVerified(contact);
         setChallenge(null);
+        setExpiresAt(undefined);
         setContactConfirmed(false);
         setFeedback(
           whatsapp
@@ -74,8 +77,9 @@ export function AccountContactEnrollment({
               : 'Email address verified.',
         );
       } else {
-        setChallenge(await requestContactVerification(channel, contact, password));
-        setPassword('');
+        const issued = await requestContactVerification(channel, contact);
+        setChallenge(issued);
+        setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
       }
     } catch (error) {
       const { status } = extractAuthError(error);
@@ -89,8 +93,8 @@ export function AccountContactEnrollment({
               ? 'طلبات كثيرة. انتظر قليلًا ثم حاول مجددًا.'
               : 'Too many requests. Please wait before trying again.'
             : ar
-              ? 'تعذّر التحقق. راجع بيانات التواصل وكلمة المرور أو الرمز وحاول مجددًا.'
-              : 'Verification failed. Check the contact details, password or code and try again.',
+              ? 'تعذّر التحقق. راجع بيانات التواصل أو الرمز وحاول مجددًا.'
+              : 'Verification failed. Check the contact details or code and try again.',
       );
     } finally {
       flight.current = false;
@@ -117,6 +121,7 @@ export function AccountContactEnrollment({
           : 'Protect access to your account by verifying this contact before using it to sign in.'}
       </p>
       <form
+        aria-busy={busy}
         className="mt-4 flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -134,9 +139,13 @@ export function AccountContactEnrollment({
                   ? 'رمز التحقق المرسل إلى البريد الإلكتروني'
                   : 'Verification code sent to email'}
             </label>
-            {challenge.maskedDestination && (
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                <bdi>{challenge.maskedDestination}</bdi>
+            {!contactConfirmed && (
+              <p role={countdown.expired ? 'status' : 'timer'}>
+                {countdown.expired
+                  ? ar
+                    ? 'انتهت صلاحية الرمز. اطلب رمزًا جديدًا.'
+                    : 'Code expired. Request a new code.'
+                  : countdown.label}
               </p>
             )}
             <input
@@ -150,9 +159,9 @@ export function AccountContactEnrollment({
               maxLength={6}
               pattern="[0-9]{6}"
               dir="ltr"
-              className="min-h-12 rounded-xl border border-slate-300 bg-transparent px-4 text-center text-xl tracking-widest dark:border-slate-600"
+              className="min-h-12 rounded-xl border border-slate-300 bg-transparent px-4 text-center text-xl tracking-widest [-webkit-text-security:disc] dark:border-slate-600"
               required
-              disabled={disabled || busy || contactConfirmed}
+              disabled={disabled || busy || contactConfirmed || countdown.expired}
             />
           </>
         ) : (
@@ -184,30 +193,16 @@ export function AccountContactEnrollment({
                 />
               </>
             )}
-            <label htmlFor={`${id}-password`} className="text-sm font-semibold">
-              {ar ? 'كلمة المرور الحالية' : 'Current password'}
-            </label>
-            <input
-              id={`${id}-password`}
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="min-h-12 rounded-xl border border-slate-300 bg-transparent px-4 text-base dark:border-slate-600"
-              required
-              disabled={requestDisabled}
-            />
           </>
         )}
         <div className="flex flex-wrap gap-3">
           <button
             type="submit"
+            aria-busy={busy}
             disabled={
               disabled ||
               busy ||
-              (challenge
-                ? !contactConfirmed && !validCode
-                : !canRequest || !password || !validIdentity)
+              (challenge ? !contactConfirmed && !validCode : !canRequest || !validIdentity)
             }
             className="min-h-11 rounded-xl bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
           >
@@ -246,6 +241,7 @@ export function AccountContactEnrollment({
               onClick={() => {
                 setCode('');
                 setChallenge(null);
+                setExpiresAt(undefined);
                 setContactConfirmed(false);
                 setFeedback('');
               }}

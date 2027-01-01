@@ -31,29 +31,23 @@ describe('new login policy guard', () => {
               onOtpVerify={onOtpVerify}
               onOtpResend={onOtpResend}
               onSignUp={vi.fn()}
-              onForgotPassword={vi.fn()}
             />
           </LanguageProvider>
         </MemoryRouter>
       );
       const view = render(screenFor({ status, retry: vi.fn() }));
-      const email = await screen.findByLabelText('Email Address');
-      const password = screen.getByLabelText('Password');
+      const email = screen.getByLabelText('Email Address');
       fireEvent.change(email, { target: { value: 'draft@example.test' } });
-      fireEvent.change(password, { target: { value: 'Long-test-password-17' } });
       expect(screen.getByRole('button', { name: 'Log In' })).toBeDisabled();
-      // The password field invokes the handler directly on Enter. The guard
-      // must hold independently of the primary button's disabled attribute.
-      fireEvent.keyDown(password, { key: 'Enter' });
+      fireEvent.keyDown(email, { key: 'Enter' });
       expect(onLogin).not.toHaveBeenCalled();
 
       view.rerender(screenFor({ status: 'ready' }));
       expect(screen.getByLabelText('Email Address')).toBe(email);
-      expect(screen.getByLabelText('Password')).toBe(password);
       expect(screen.getByRole('button', { name: 'Log In' })).toBeEnabled();
-      fireEvent.keyDown(password, { key: 'Enter' });
+      fireEvent.keyDown(email, { key: 'Enter' });
       await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
-      expect(onLogin).toHaveBeenCalledWith('draft@example.test', 'Long-test-password-17', 'email');
+      expect(onLogin).toHaveBeenCalledWith('draft@example.test', 'email');
     },
   );
 });

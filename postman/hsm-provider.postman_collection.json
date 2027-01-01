@@ -50,7 +50,7 @@
             "url": "{{apiUrl}}/{{apiVersion}}/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{providerEmail}}\",\n  \"password\": \"{{providerPassword}}\"\n}"
+              "raw": "{\n  \"email\": \"{{providerEmail}}\"\n}"
             }
           },
           "event": [

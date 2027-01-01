@@ -38,7 +38,6 @@ const ACTOR_LANDING: Record<Actor, string> = {
 };
 export interface Credential {
   email: string;
-  password: string;
   userId: string;
   profileId: string;
   otpFile: string;
@@ -200,8 +199,7 @@ export class World {
     const cached = this.sessions.get(actor);
     if (cached) return cached;
     const account = this.project.accounts[actor];
-    if (!account?.userId || !account.email || !account.password)
-      throw new Error('R35 actor fixture is incomplete.');
+    if (!account?.userId || !account.email) throw new Error('R35 actor fixture is incomplete.');
     const context = await this.browser.newContext({
       baseURL: WEB,
       viewport: { width: 390, height: 844 },
@@ -255,7 +253,6 @@ export class World {
     // Respect the real ten-per-minute login ceiling without retrying failures.
     await new Promise((resolve) => setTimeout(resolve, 7_000));
     await page.locator('input[type="email"]').fill(account.email);
-    await page.locator('input[type="password"]').fill(account.password);
     const challenge = page.waitForResponse(isCall('POST', '/v1/auth/login'));
     await page.getByRole('button', { name: 'Log In', exact: true }).click();
     expect((await challenge).status()).toBe(200);

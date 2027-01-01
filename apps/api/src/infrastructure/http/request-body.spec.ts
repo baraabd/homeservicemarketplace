@@ -30,11 +30,11 @@ describe.each([true, false])('R26 HTTP parser boundary (production=%s)', (produc
     const res = await request(server(production))
       .post('/v1/auth/login')
       .set('Content-Type', 'application/json')
-      .send(JSON.stringify({ password: sentinel }).slice(0, -1) + ',');
+      .send(JSON.stringify({ code: sentinel }).slice(0, -1) + ',');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(JSON.stringify(res.body)).not.toContain(sentinel);
-    expect(JSON.stringify(res.body)).not.toMatch(/password|SyntaxError|stack/);
+    expect(JSON.stringify(res.body)).not.toMatch(/sentinel|SyntaxError|stack/);
   });
   it('maps an oversized JSON request to a safe 413', async () => {
     const res = await request(server(production))
@@ -42,12 +42,7 @@ describe.each([true, false])('R26 HTTP parser boundary (production=%s)', (produc
       .send({ value: 'x'.repeat(1024 * 1024) });
     expect(res.status).toBe(413);
     expect(res.body.error.code).toBe('PAYLOAD_TOO_LARGE');
-    if (production) expect(res.body.error).not.toHaveProperty('details');
-    else
-      expect(res.body.error.details).toEqual({
-        code: 'PAYLOAD_TOO_LARGE',
-        message: 'Request body is too large.',
-      });
+    expect(res.body.error).not.toHaveProperty('details');
   });
   it('refuses unsupported encoding without reflecting it', async () => {
     const res = await request(server(production))

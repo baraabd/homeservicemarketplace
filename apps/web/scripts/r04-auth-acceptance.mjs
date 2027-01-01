@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,8 +37,6 @@ let loginRecoveryCheckpoint = () => null;
 let signupRecoveryCheckpoint = () => null;
 let browser;
 const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
-const pwd = randomBytes(24).toString('base64url');
-const nextPwd = randomBytes(24).toString('base64url');
 async function phase(name, fn) {
   stage = name;
   const start = performance.now();
@@ -90,7 +88,7 @@ async function call(page, endpoint, body, csrf = true) {
     { api: API, endpoint, body, csrf },
   );
 }
-async function message(address, kind = 'code') {
+async function message(address) {
   let text;
   await expect
     .poll(
@@ -105,7 +103,7 @@ async function message(address, kind = 'code') {
             await fetch(`${MAIL}/api/v1/message/${encodeURIComponent(mail.ID)}`)
           ).json();
           const candidate = detail.Text ?? '';
-          if (kind === 'code' ? otpFromText(candidate) : candidate.includes(`/${kind}?token=`)) {
+          if (otpFromText(candidate)) {
             mailIds.add(mail.ID);
             text = candidate;
             return true;
@@ -123,13 +121,6 @@ async function code(address) {
   assert.ok(value, 'Expected SMTP code');
   return value;
 }
-async function link(address, kind) {
-  const value = new RegExp(`http://127\\.0\\.0\\.1:4173/${kind}\\?token=[A-Za-z0-9_-]+`, 'u').exec(
-    await message(address, kind),
-  )?.[0];
-  assert.ok(value, 'Expected local SMTP link');
-  return value;
-}
 async function submitOtp(page, value, expected = 200) {
   await page.getByTestId('otp-input').fill(value);
   const response = page.waitForResponse(
@@ -138,7 +129,7 @@ async function submitOtp(page, value, expected = 200) {
   await page.getByTestId('otp-input').press('Enter');
   assert.equal((await response).status(), expected, 'OTP HTTP status');
 }
-async function signIn(page, address, password = pwd, returnTo = '') {
+async function signIn(page, address, returnTo = '') {
   const target = returnTo ? `?${new URLSearchParams({ returnTo })}` : '';
   await page.goto(`${WEB}/login${target}`);
   if (returnTo) {
@@ -150,7 +141,6 @@ async function signIn(page, address, password = pwd, returnTo = '') {
     ).toBeVisible();
   }
   await page.getByLabel('Email Address', { exact: true }).fill(address);
-  await page.getByLabel('Password', { exact: true }).fill(password);
   const response = page.waitForResponse(
     (r) => r.url() === `${API}/v1/auth/login` && r.request().method() === 'POST',
   );
@@ -193,20 +183,6 @@ try {
     await expect(a.page.locator('input[type="tel"]')).toHaveCount(0);
     await a.page.getByRole('button', { name: 'Next', exact: true }).click();
     await a.page.getByLabel('Email Address', { exact: true }).fill(addressA);
-    const password = a.page.getByLabel('Password', { exact: true });
-    const eye = a.page.getByRole('button', { name: 'Show password', exact: true });
-    await password.fill(pwd);
-    await expect(password).toHaveAttribute('type', 'password');
-    // Keep the tap target outside the native input's autofill surface.
-    const inputBox = await password.boundingBox();
-    const eyeBox = await eye.boundingBox();
-    assert.ok(inputBox && eyeBox && inputBox.x + inputBox.width <= eyeBox.x);
-    await eye.tap();
-    await expect(password).toHaveAttribute('type', 'text');
-    await expect(password).toHaveCSS('-webkit-text-security', 'none');
-    await eye.tap();
-    await expect(password).toHaveAttribute('type', 'password');
-    assert.ok((await password.inputValue()) === pwd, 'Visibility preserves the credential');
     // K02 — a real consent checkbox, enabled once the server's current
     // policy versions load; the policy links beside it never toggle it.
     const consent = a.page.getByRole('checkbox', {
@@ -262,7 +238,7 @@ try {
       await a.page.getByRole('button', { name: 'Resend code', exact: true }).click();
       assert.equal((await resend).status(), 202);
       const rotated = await code(addressA);
-      assert.notEqual(rotated, originalCode);
+      assert.ok(rotated !== originalCode, 'Resending must rotate the challenge code');
       await submitOtp(a.page, rotated);
       await expect(a.page).toHaveURL(`${WEB}/home/profile?from=r04#details`);
       assert.equal(
@@ -297,69 +273,12 @@ try {
   await phase('offline-local-logout-clears-two-tabs-and-does-not-auto-restore', () =>
     acceptOfflineLogout({ ...a, peer, web: WEB, api: API, prepareLogout }),
   );
-  await phase(
-    'recovery-through-real-mail-revokes-pending-codes-and-every-previous-session',
-    async () => {
-      await signIn(a.page, addressA);
-      const oldChallenge = await call(a.page, '/v1/auth/login', { email: addressA, password: pwd });
-      assert.equal(oldChallenge.status, 200);
-      const pendingCode = await code(addressA);
-      const resetContext = await newPage();
-      await resetContext.page.goto(`${WEB}/forgot-password`);
-      await resetContext.page.getByLabel('Email Address', { exact: true }).fill(addressA);
-      await resetContext.page.getByRole('button', { name: 'Send Reset Link', exact: true }).click();
-      await expect(resetContext.page.getByText(/Request received/u)).toBeVisible();
-      const resetLink = await link(addressA, 'reset-password');
-      await resetContext.page.goto(resetLink);
-      await resetContext.page.getByLabel('New password', { exact: true }).fill(nextPwd);
-      await resetContext.page.getByLabel('Confirm password', { exact: true }).fill(nextPwd);
-      const response = resetContext.page.waitForResponse(
-        (r) => r.url() === `${API}/v1/auth/reset-password` && r.request().method() === 'POST',
-      );
-      await resetContext.page.getByRole('button', { name: 'Update password', exact: true }).click();
-      assert.equal((await response).status(), 200);
-      await expect(
-        resetContext.page.getByRole('heading', { name: 'Password updated' }),
-      ).toBeVisible();
-      assert.equal(
-        (
-          await call(a.page, '/v1/auth/verify-otp', {
-            challengeId: oldChallenge.body.challengeId,
-            code: pendingCode,
-          })
-        ).status,
-        400,
-      );
-      assert.equal(
-        (
-          await call(a.page, '/v1/auth/reset-password', {
-            token: new URL(resetLink).searchParams.get('token'),
-            newPassword: pwd,
-          })
-        ).status,
-        400,
-      );
-      assert.equal(
-        (
-          await db.query(
-            'SELECT count(*)::int AS n FROM "Session" WHERE "userId"=$1 AND "revokedAt" IS NULL',
-            [userA.id],
-          )
-        ).rows[0].n,
-        0,
-      );
-      await a.page.reload();
-      await expect(a.page).toHaveURL(/\/login$/u);
-      await signIn(a.page, addressA, nextPwd);
-    },
-  );
-  await phase('cold-verification-recovery-and-arabic-narrow-viewport', async () => {
+  await phase('identifier-first-login-and-arabic-narrow-viewport', async () => {
     const b = await newPage(320, 'en');
     const address = `r04-${randomUUID()}@example.test`;
     await b.page.goto(`${WEB}/signup`);
     const result = await call(b.page, '/v1/auth/register', {
       email: address,
-      password: pwd,
       firstName: 'R04',
       lastName: 'Recovery',
       legalAcceptance: await legalAcceptance('ar'),
@@ -370,10 +289,9 @@ try {
     await b.page.goto(`${WEB}/login?returnTo=%2Fadmin`);
     await expect(b.page.getByRole('heading', { name: 'BAmrak Admin', exact: true })).toBeVisible();
     await b.page.getByLabel('Email Address', { exact: true }).fill(address);
-    await b.page.getByLabel('Password', { exact: true }).fill(`${pwd}-incorrect`);
     let loginRequests = 0;
     let refreshRequests = 0;
-    let recoveryStep = 'invalid-login-ready';
+    let recoveryStep = 'email-entered';
     loginRecoveryCheckpoint = () => ({ recoveryStep, loginRequests, refreshRequests });
     const countRequests = (request) => {
       if (request.method() !== 'POST') return;
@@ -381,53 +299,17 @@ try {
       if (request.url() === `${API}/v1/auth/refresh`) refreshRequests += 1;
     };
     b.page.on('request', countRequests);
-    const invalidLogin = b.page.waitForResponse(
-      (response) =>
-        response.url() === `${API}/v1/auth/login` && response.request().method() === 'POST',
-    );
-    await b.page.getByRole('button', { name: 'Log In', exact: true }).click();
-    const invalidResponse = await invalidLogin;
-    assert.equal(invalidResponse.status(), 401);
-    assert.equal((await invalidResponse.json()).error.code, 'AUTH_INVALID_CREDENTIALS');
-    await expect(b.page.getByText('Incorrect email or password.', { exact: true })).toBeVisible();
-    await expect(
-      b.page.getByRole('button', { name: 'Request email verification', exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      b.page.getByRole('button', { name: 'Forgot Password?', exact: true }),
-    ).toBeVisible();
-    await expect(b.page.getByTestId('otp-input')).toHaveCount(0);
-    assert.equal(loginRequests, 1, 'A refused login is not replayed');
-    assert.equal(refreshRequests, 0, 'A refused login does not refresh a session');
-    await b.page.screenshot({
-      path: path.join(OUT, 'login-invalid-credentials-en-320.png'),
-      fullPage: true,
-    });
-
-    recoveryStep = 'invalid-login-refused';
     await b.page.getByTestId('lang-toggle').click();
     const arabicEmail = b.page.getByLabel('البريد الإلكتروني', { exact: true });
-    const arabicPassword = b.page.getByLabel('كلمة المرور', { exact: true });
     await expect(arabicEmail).toBeVisible();
     assert.equal(
       (await arabicEmail.inputValue()) === address,
       true,
       'The language change preserves the entered email',
     );
-    await arabicPassword.fill(pwd);
-    const recoveryButton = b.page.getByRole('button', {
-      name: 'طلب رابط للتحقق من البريد',
-      exact: true,
-    });
-    await expect(recoveryButton).toHaveCount(0);
     const arabicLogin = b.page.getByRole('button', { name: 'دخول', exact: true });
     await expect(arabicLogin).toBeVisible();
     await expect(arabicLogin).toBeEnabled();
-    assert.equal(
-      (await arabicPassword.inputValue()) === pwd,
-      true,
-      'The Arabic retry retains the intended password',
-    );
     recoveryStep = 'arabic-fields-ready';
     const unverifiedLogin = b.page
       .waitForResponse(
@@ -444,8 +326,6 @@ try {
     const { response: unverifiedResponse } = await unverifiedLogin;
     assert.ok(unverifiedResponse, 'The Arabic login response must arrive');
     recoveryStep = 'arabic-response-received';
-    // Correct credentials on a pending account resume registration ownership
-    // verification. A challenge is not an authenticated session.
     assert.equal(unverifiedResponse.status(), 200);
     const recoveryChallenge = await unverifiedResponse.json();
     assert.equal(recoveryChallenge.otpRequired, true);
@@ -471,54 +351,23 @@ try {
       0,
     );
     recoveryStep = 'arabic-registration-challenge-without-session';
-    assert.equal(loginRequests, 2);
+    assert.equal(loginRequests, 1);
     assert.equal(refreshRequests, 0);
     b.page.off('request', countRequests);
     await b.page.screenshot({
       path: path.join(OUT, 'login-pending-otp-ar-320.png'),
       fullPage: true,
     });
-    // Email-link recovery must still work from a cold page without router state.
-    await b.page.goto(`${WEB}/check-email`);
-    await expect(b.page.getByTestId('auth-logout-notice')).toHaveCount(0);
-    await b.page.getByLabel('البريد الإلكتروني', { exact: true }).fill(address);
-    const resend = b.page.waitForResponse(
-      (r) => r.url() === `${API}/v1/auth/resend-verification` && r.request().method() === 'POST',
-    );
-    await b.page.getByRole('button', { name: 'طلب رابط تحقق', exact: true }).click();
-    assert.equal((await resend).status(), 202, 'Verification request HTTP status');
-    await expect(b.page.getByRole('status')).toHaveCount(1);
-    await expect(b.page.getByRole('status')).toContainText('تم استلام الطلب');
-    const target = await link(address, 'verify-email');
-    await b.page.goto(target);
-    await expect(
-      b.page.getByRole('heading', { name: 'تم التحقق من البريد الإلكتروني', exact: true }),
-    ).toBeVisible();
-    assert.equal((await call(b.page, '/v1/auth/me')).status, 401);
-    assert.equal((await ownUser(address)).status, 'ACTIVE');
-    assert.equal(
-      (
-        await db.query('SELECT count(*)::int AS n FROM "Session" WHERE "userId"=$1', [
-          pendingUser.id,
-        ])
-      ).rows[0].n,
-      0,
-      'Email-link activation alone must not create a session',
-    );
     const size = await b.page.evaluate(() => ({
       width: globalThis.document.documentElement.clientWidth,
       content: globalThis.document.documentElement.scrollWidth,
     }));
     assert.ok(size.content <= size.width + 1, 'No horizontal overflow at 320px');
-    await b.page.screenshot({
-      path: path.join(OUT, 'arabic-link-recovery-320.png'),
-      fullPage: true,
-    });
   });
-  await phase('signup-expired-resend-recovers-through-real-link-in-arabic', async () => {
+  await phase('signup-expired-challenge-denies-proof-in-arabic', async () => {
     const { page } = await newPage(320);
     const address = `r04-${randomUUID()}@example.test`;
-    const requests = { register: 0, resendOtp: 0, verifyOtp: 0, verificationLink: 0 };
+    const requests = { register: 0, resendOtp: 0, verifyOtp: 0 };
     let recoveryStep = 'signup';
     signupRecoveryCheckpoint = () => ({ recoveryStep, ...requests });
     const countRequests = (request) => {
@@ -526,14 +375,12 @@ try {
       if (request.url() === `${API}/v1/auth/register`) requests.register += 1;
       if (request.url() === `${API}/v1/auth/resend-otp`) requests.resendOtp += 1;
       if (request.url() === `${API}/v1/auth/verify-otp`) requests.verifyOtp += 1;
-      if (request.url() === `${API}/v1/auth/resend-verification`) requests.verificationLink += 1;
     };
     page.on('request', countRequests);
     await page.goto(`${WEB}/signup`);
     await page.getByLabel('Full Name', { exact: true }).fill('R04 Expiry Recovery');
     await page.getByRole('button', { name: 'Next', exact: true }).click();
     await page.getByLabel('Email Address', { exact: true }).fill(address);
-    await page.getByLabel('Password', { exact: true }).fill(pwd);
     const consent = page.getByRole('checkbox', {
       name: 'I agree to the Terms of Service and acknowledge that I have read the Privacy Notice.',
       exact: true,
@@ -553,7 +400,7 @@ try {
     assert.equal(user.status, 'PENDING_VERIFICATION');
     assert.equal(user.emailVerifiedAt, null);
     // Exercise SMTP delivery but never enter or photograph the secret code.
-    await code(address);
+    const original = await code(address);
     await expect(page.getByTestId('otp-input')).toBeEnabled();
     await page.getByTestId('lang-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
@@ -563,7 +410,7 @@ try {
     // is expired. Do not change account state, counters, hashes or permissions.
     assert.ok(users.includes(user.id));
     const expired = await db.query(
-      `UPDATE "VerificationToken" SET "expiresAt" = NOW() - INTERVAL '1 second'
+      `UPDATE "VerificationToken" SET "expiresAt" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '1 second'
        WHERE "challengeId"=$1 AND "userId"=$2
          AND "purpose"='REGISTRATION_OTP' AND "usedAt" IS NULL`,
       [challengeId, user.id],
@@ -577,20 +424,14 @@ try {
         response.url() === `${API}/v1/auth/resend-otp` && response.request().method() === 'POST',
     );
     await resendButton.click();
-    const refused = await resend;
-    assert.equal(refused.status(), 400);
-    assert.equal((await refused.json()).error.code, 'AUTH_OTP_EXPIRED');
-    const alert = page.getByRole('alert');
-    await expect(alert).toHaveText(
-      'انتهت صلاحية طلب التحقق. استخدم خيار الاستعادة أدناه للبدء مجددًا.',
-    );
-    await expect(page.getByTestId('otp-input')).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'تأكيد', exact: true })).toBeDisabled();
-    await expect(resendButton).toBeDisabled();
-    const recover = page.getByRole('button', {
-      name: 'طلب رابط تحقق بدلاً من الرمز',
-      exact: true,
-    });
+    assert.equal((await resend).status(), 202, 'Expired resends receive a neutral response');
+    const invalid = await call(page, '/v1/auth/verify-otp', { challengeId, code: original });
+    assert.equal(invalid.status, 400);
+    assert.equal((await call(page, '/v1/auth/me')).status, 401);
+    // The accessible input is clipped by design. Check its state, the visible
+    // six-digit controls and the action the user can actually tap to restart.
+    await expect(page.getByTestId('otp-input')).toBeEnabled();
+    const recover = page.getByRole('button', { name: 'استكمال التسجيل', exact: true });
     await expect(recover).toBeEnabled();
     const unchanged = await db.query(
       'SELECT "attemptCount", "resendCount", "usedAt" FROM "VerificationToken" WHERE "challengeId"=$1 AND "userId"=$2',
@@ -602,8 +443,10 @@ try {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => globalThis.document.fonts.ready.then(() => undefined));
       await recover.scrollIntoViewIfNeeded();
-      await expect(alert).toBeInViewport();
       await expect(recover).toBeInViewport();
+      for (let i = 0; i < 6; i++) {
+        await expect(page.getByTestId(`otp-box-${i}`)).toBeInViewport();
+      }
       const overflow = await page.evaluate(
         () =>
           globalThis.document.documentElement.scrollWidth -
@@ -615,43 +458,10 @@ try {
         fullPage: true,
       });
     }
-    await page.setViewportSize({ width: 320, height: 900 });
     await recover.click();
-    await expect(page).toHaveURL(/\/check-email$/u);
-    await expect(page.getByLabel('البريد الإلكتروني', { exact: true })).toHaveValue(address);
-    assert.deepEqual(requests, { register: 1, resendOtp: 1, verifyOtp: 0, verificationLink: 0 });
-    recoveryStep = 'verification-link-ready';
-    const linkRequest = page.waitForResponse(
-      (response) =>
-        response.url() === `${API}/v1/auth/resend-verification` &&
-        response.request().method() === 'POST',
-    );
-    await page.getByRole('button', { name: 'طلب رابط تحقق', exact: true }).click();
-    assert.equal((await linkRequest).status(), 202);
-    await expect(page.getByRole('status')).toContainText('تم استلام الطلب');
-    const target = await link(address, 'verify-email');
-    recoveryStep = 'verification-link-delivered';
-    const verification = page.waitForResponse(
-      (response) =>
-        response.url() === `${API}/v1/auth/verify-email` && response.request().method() === 'POST',
-    );
-    await page.goto(target);
-    assert.equal((await verification).status(), 200);
-    await expect(
-      page.getByRole('heading', { name: 'تم التحقق من البريد الإلكتروني', exact: true }),
-    ).toBeVisible();
-    const activated = await ownUser(address);
-    assert.equal(activated.id, user.id);
-    assert.equal(activated.status, 'ACTIVE');
-    assert.ok(activated.emailVerifiedAt);
-    assert.equal((await call(page, '/v1/auth/me')).status, 401);
-    assert.equal(
-      (await db.query('SELECT count(*)::int AS n FROM "Session" WHERE "userId"=$1', [user.id]))
-        .rows[0].n,
-      0,
-      'Email recovery activates only the owned account without creating a session',
-    );
-    assert.deepEqual(requests, { register: 1, resendOtp: 1, verifyOtp: 0, verificationLink: 1 });
+    await expect(page.getByTestId('otp-input')).toHaveCount(0);
+    await expect(page.getByLabel('البريد الإلكتروني', { exact: true })).toBeVisible();
+    assert.deepEqual(requests, { register: 1, resendOtp: 1, verifyOtp: 1 });
     page.off('request', countRequests);
     recoveryStep = 'complete';
   });
@@ -664,7 +474,6 @@ try {
       await c.page.goto(`${WEB}/login`);
       const response = await call(c.page, '/v1/auth/register', {
         email: address,
-        password: pwd,
         firstName: 'R04',
         lastName: role,
         legalAcceptance: await legalAcceptance(),
@@ -685,7 +494,7 @@ try {
         [user.id, role],
       );
       assert.equal((await call(c.page, '/v1/auth/logout', {})).status, 204);
-      await signIn(c.page, address, pwd, `/${role}`);
+      await signIn(c.page, address, `/${role}`);
       const me = (await call(c.page, '/v1/auth/me')).body;
       assert.ok(me.roles.includes(role));
       await c.page.goto(`${WEB}/${role === 'admin' ? 'admin' : 'provider'}`);
@@ -713,7 +522,7 @@ try {
     ),
   );
 } catch (error) {
-  // Never upload mailbox content, cookie jars, passwords, OTPs, traces or raw API logs.
+  // Keep the evidence free of secrets, HTTP logs and mailbox contents.
   console.error(`FAIL R04 stage: ${stage}; ${error?.name ?? 'Error'}`);
   await writeFile(
     path.join(OUT, 'failure.json'),

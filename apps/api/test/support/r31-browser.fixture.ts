@@ -36,7 +36,6 @@ type AccountName = (typeof ACCOUNT_NAMES)[number];
 
 interface BrowserAccount {
   email: string;
-  password: string;
   userId: string;
   providerProfileId: string;
   subscriptionId: string | null;
@@ -209,7 +208,7 @@ export async function r31BrowserFixture(options: {
     }
     // This journey signs in with fixture email credentials and delivered mail.
     // Its isolated database selects email explicitly while the real channel
-    // service and password/OTP session flow remain authoritative.
+    // service and OTP session flow remain authoritative.
     await prisma.platformSetting.upsert({
       where: { key: 'auth.otpChannel' },
       create: { key: 'auth.otpChannel', value: 'email' },
@@ -223,6 +222,8 @@ export async function r31BrowserFixture(options: {
       REDIS_HOST: redisHost,
       REDIS_PORT: String(redisPort),
       REDIS_DB: '11',
+      // This disposable app shares one loopback address across its synthetic users.
+      AUTH_REGISTER_THROTTLE_LIMIT: '500',
       COOKIE_SECURE: 'false',
       COOKIE_SAMESITE: 'lax',
       FRONTEND_URL: web.origin,
@@ -248,8 +249,6 @@ export async function r31BrowserFixture(options: {
     const { AppConfigService } = await import('../../src/config/app-config.service');
     const { PrismaService } = await import('../../src/infrastructure/prisma/prisma.service');
     const { RedisService } = await import('../../src/infrastructure/redis/redis.service');
-    const { PasswordService } =
-      await import('../../src/modules/iam/authentication/services/password.service');
     const { MoneyCommandService } =
       await import('../../src/modules/money/application/money-command.service');
     const { LedgerService } = await import('../../src/modules/money/ledger/ledger.service');
@@ -320,7 +319,6 @@ export async function r31BrowserFixture(options: {
       throw new Error('R31 requires the existing migrated money permissions.');
     for (const name of ACCOUNT_NAMES) {
       const userId = `${prefix}-${name}`;
-      const password = `R31!${randomBytes(24).toString('base64url')}a7`;
       const role = await prisma.role.create({ data: { name: `${userId}-capabilities` } });
       await prisma.user.create({
         data: {
@@ -331,7 +329,6 @@ export async function r31BrowserFixture(options: {
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash: await app.get(PasswordService).hash(password),
           userRoles: { create: [{ roleId: providerRole.id }, { roleId: role.id }] },
         },
       });
@@ -351,7 +348,6 @@ export async function r31BrowserFixture(options: {
         });
       accounts[name] = {
         email: `${userId}@example.test`.toLowerCase(),
-        password,
         userId,
         providerProfileId,
         subscriptionId: null,

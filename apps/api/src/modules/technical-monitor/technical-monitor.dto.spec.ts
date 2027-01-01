@@ -84,7 +84,7 @@ describe('technical monitor request boundaries', () => {
     );
     expect(errors.map((error) => error.property).sort()).toEqual(['expectedVersion', 'status']);
   });
-  it('provisioning normalizes email, requires a passphrase, and rejects public role escalation fields', async () => {
+  it('provisioning normalizes email, rejects unsupported credentials, and rejects public role escalation fields', async () => {
     const dto = plainToInstance(CreateTechnicalAccountDto, {
       email: ' TECH@EXAMPLE.TEST ',
       password: 'short',
@@ -96,27 +96,9 @@ describe('technical monitor request boundaries', () => {
     const errors = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
     expect(errors.map((error) => error.property).sort()).toEqual(['password', 'role']);
   });
-  it('refuses whitespace-only passwords on creation and reset', async () => {
-    const password = ' '.repeat(12);
-    const input = {
-      email: 'tech@example.test',
-      password,
-      firstName: 'Technical',
-      lastName: 'Staff',
-    };
-    for (const dto of [
-      plainToInstance(CreateTechnicalAccountDto, input),
-      plainToInstance(UpdateTechnicalAccountDto, { password }),
-    ]) {
-      expect((await validate(dto)).map((error) => error.property)).toEqual(['password']);
-    }
-  });
-
-  it('rejects explicit null account mutations before they reach password hashing or persistence', async () => {
-    const errors = await validate(
-      plainToInstance(UpdateTechnicalAccountDto, { active: null, password: null }),
-    );
-    expect(errors.map((error) => error.property).sort()).toEqual(['active', 'password']);
+  it('rejects explicit null account mutations before they reach persistence', async () => {
+    const errors = await validate(plainToInstance(UpdateTechnicalAccountDto, { active: null }));
+    expect(errors.map((error) => error.property).sort()).toEqual(['active']);
     expect(await validate(plainToInstance(UpdateTechnicalAccountDto, { active: false }))).toEqual(
       [],
     );

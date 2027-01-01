@@ -62,7 +62,7 @@ export function changeImpact({ role, action }: AdminRoleChange, isAr: boolean) {
     case 'technical':
       return grant
         ? isAr
-          ? 'سيتمكن المسؤول من متابعة الأعطال ومعالجتها بحسابه الحالي دون كلمة مرور جديدة.'
+          ? 'سيتمكن المسؤول من متابعة الأعطال ومعالجتها بحسابه الحالي.'
           : 'This administrator can manage incidents using their existing sign-in.'
         : isAr
           ? 'سيفقد المسؤول الوصول إلى مراقبة الأعطال ويحتفظ بصلاحيات الإدارة.'

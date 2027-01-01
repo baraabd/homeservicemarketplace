@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MockAdapter from 'axios-mock-adapter';
 import { api } from './api';
 import { recordAccessWindow } from './auth-access-window';
-import * as authApi from './auth-api';
 import { AuthProvider, createAuthQueryClient, useAuth } from './auth-provider';
 import {
   AUTH_BOUNDARY_KEY,
@@ -268,34 +267,6 @@ describe('R04 persistent logout notice state', () => {
     expect(client.getQueryData(['private', 'messages'])).toBeUndefined();
     expect(screen.getByTestId('logout-state')).toHaveTextContent('idle');
     expect(mock.history.get).toHaveLength(reads);
-    client.clear();
-  });
-
-  it('successful password reset does not revive the unconfirmed logout notice after remount', async () => {
-    mock.onGet('/v1/auth/session').reply(200, user);
-    mock.onPost('/v1/auth/reset-password').reply(200);
-    const client = createAuthQueryClient();
-    const view = render(
-      <AuthProvider client={client}>
-        <Probe />
-      </AuthProvider>,
-    );
-    await screen.findByText(user.id);
-    await act(async () => {
-      await authApi.resetPassword('synthetic-token', 'synthetic-new-passphrase');
-    });
-    await screen.findByText('guest');
-    expect(screen.getByTestId('logout-state')).toHaveTextContent('confirmed');
-    expect(isLocallySignedOut()).toBe(true);
-    expect(hasUnconfirmedLogout()).toBe(false);
-    view.unmount();
-    render(
-      <AuthProvider>
-        <Probe />
-      </AuthProvider>,
-    );
-    await screen.findByText('guest');
-    expect(screen.getByTestId('logout-state')).toHaveTextContent('idle');
     client.clear();
   });
 });

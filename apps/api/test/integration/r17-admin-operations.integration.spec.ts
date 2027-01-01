@@ -1,6 +1,6 @@
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
-// R17-D — Admin operations through the real AppModule: real password/OTP
+// R17-D — Admin operations through the real AppModule: real OTP
 // sessions, real JWT/Roles/Permissions/CSRF guards, real PostgreSQL and Redis.
 // Nothing between the HTTP request and the database is stubbed.
 //
@@ -832,7 +832,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         type: 'ADMIN_SETTING_UPDATED' as const,
         // Every tenth row shares a timestamp with its neighbour: the id breaks the tie.
         createdAt: new Date(base + Math.floor(i / 2) * 1000),
-        metadata: { key: `r17d-${i}`, password: 'not-for-display', note: 'synthetic' },
+        metadata: { key: `r17d-${i}`, accessToken: 'not-for-display', note: 'synthetic' },
       })),
     });
     const seen: string[] = [];
@@ -848,7 +848,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         nextCursor: string | null;
       };
       for (const item of body.items) {
-        expect(item.metadata.password).toBe('<redacted>');
+        expect(item.metadata.accessToken).toBe('<redacted>');
         seen.push(item.id);
       }
       cursor = body.nextCursor;

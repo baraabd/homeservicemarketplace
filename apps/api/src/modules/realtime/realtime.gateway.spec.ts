@@ -904,7 +904,7 @@ describe('RealtimeGateway', () => {
       expect(disconnected.map((d) => d.room)).not.toContain('user:u-1');
     });
 
-    it.each(['logout-all', 'password-reset', 'account-suspended'] as const)(
+    it.each(['logout-all', 'account-suspended'] as const)(
       '%s disconnects every socket the user holds',
       async (reason) => {
         const { m, disconnected } = bootWithServer();

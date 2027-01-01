@@ -8,8 +8,7 @@
 // security scenario in the remediation brief:
 //
 //   D-1   registration rate limiting, including the cross-instance aggregate
-//   D-2   immediate access-token revocation (logout / logout-all / password
-//         reset / global suspension / refresh rotation)
+//   D-2   immediate access-token revocation (logout / logout-all / global suspension / refresh rotation)
 //   D-4   WebSocket handshake authorization and post-connection eviction
 //   Admin the AdminAccessRequest lifecycle and admin-endpoint authorization
 //   Prov. the DRAFT → submit → PENDING_REVIEW → ACTIVE lifecycle and gating
@@ -17,8 +16,7 @@
 //   IDOR  cross-user resource access
 //
 // ── Output contract ──────────────────────────────────────────────────────────
-// Nothing secret is ever printed. Tokens, cookies, passwords, OTP codes, reset
-// tokens, and hashes are replaced with a stable placeholder before anything
+// Nothing secret is ever printed. Tokens, cookies, OTP codes, and hashes are replaced with a stable placeholder before anything
 // reaches stdout or the JSON report — see `redact()`. The report records
 // method, path, status, and the error CODE, which is all the evidence a
 // reviewer needs and none of the material an attacker would want.
@@ -44,9 +42,6 @@ const B = arg('b', 'http://localhost:4011');
 const MAILPIT = arg('mailpit', 'http://localhost:8025');
 const OUT = arg('out', path.join(process.cwd(), 'sprint01-security-report.json'));
 
-// One password for every harness account. Never printed; `redact()` scrubs it
-// from anything that would be written out.
-const PASSWORD = 'Harness!Passw0rd-2026';
 // K02 — signup names the exact Terms/Privacy versions (shared registry).
 const { CURRENT_LEGAL_DOCUMENTS } = require(
   path.resolve(__dirname, '../../packages/contracts/dist'),
@@ -99,16 +94,15 @@ function redact(value) {
 }
 
 function redactString(s) {
-  if (s === PASSWORD) return REDACTED;
   // OTP codes are six digits. Matched by SHAPE rather than by the key name
   // `code`, because `code` is also where the stable error codes live — and
   // those codes ARE the evidence these proofs are built on.
-  if (/^d{6}$/.test(s)) return REDACTED;
+  if (/^\d{6}$/.test(s)) return REDACTED;
   // JWT
   if (/^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(s)) return REDACTED;
   // Long opaque token (refresh / reset / csrf)
   if (/^[A-Za-z0-9_-]{32,}$/.test(s)) return REDACTED;
-  return s.split(PASSWORD).join(REDACTED);
+  return s;
 }
 
 // ─── report ──────────────────────────────────────────────────────────────────
@@ -222,7 +216,7 @@ class Client {
 
 // ─── mail (OTP retrieval) ────────────────────────────────────────────────────
 
-// The API sends OTP codes and reset links by email. Reading them back from the
+// The API sends OTP codes by email. Reading them back from the
 // SMTP sink keeps AUTH_REQUIRE_EMAIL_VERIFICATION=true for the whole run — the
 // harness proves the real flow instead of a weakened one.
 async function latestMailFor(address, matcher, attempts = 40) {
@@ -254,7 +248,6 @@ async function latestMailFor(address, matcher, attempts = 40) {
 }
 
 const otpFrom = (text) => text.match(/\b(\d{6})\b/)?.[1] ?? null;
-const resetTokenFrom = (text) => text.match(/token=([A-Za-z0-9_-]+)/)?.[1] ?? null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -313,7 +306,6 @@ async function signUpAndLogin(baseUrl, prefix, label) {
 
   const reg = await client.post('/v1/auth/register', {
     email,
-    password: PASSWORD,
     firstName: 'Test',
     lastName: prefix,
     legalAcceptance: LEGAL_ACCEPTANCE,
@@ -334,7 +326,7 @@ async function signUpAndLogin(baseUrl, prefix, label) {
 // Log an already-registered identity in again (a second device / session).
 async function loginExisting(baseUrl, email, label) {
   const client = new Client(baseUrl, label);
-  const login = await client.post('/v1/auth/login', { email, password: PASSWORD });
+  const login = await client.post('/v1/auth/login', { email });
   if (login.status !== 200) throw new Error(`login failed for ${label}: ${login.status}`);
   const code = await latestMailFor(email, otpFrom);
   const verified = await client.post('/v1/auth/verify-otp', {
@@ -395,7 +387,6 @@ module.exports = {
   loginExisting,
   latestMailFor,
   otpFrom,
-  resetTokenFrom,
   openSocket,
   awaitDisconnect,
   sleep,
@@ -403,7 +394,6 @@ module.exports = {
   A,
   B,
   OUT,
-  PASSWORD,
   LEGAL_ACCEPTANCE,
   RUN,
   resetRateLimits,

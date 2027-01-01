@@ -1,4 +1,3 @@
-import { hash as hashPassword } from 'argon2';
 import { clearOfferEvents } from '../support/marketplace-outbox';
 import { ProviderCapability } from '@homeservicemarketplace/contracts';
 
@@ -24,7 +23,7 @@ import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dis
 //              may be narrower than the feed, never broader — at the
 //              dispatcher AND when each slice is written.
 //
-// Real AppModule, real password/OTP sessions, real guards, PostgreSQL and
+// Real AppModule, real OTP sessions, real guards, PostgreSQL and
 // Redis; both Sprint 9 work-access axes armed, as production requires. The
 // outbox stages run through the real handlers and the real once-per-handler
 // marker (OutboxRepository.claimHandlerRun), exactly as OutboxWorker drives
@@ -327,7 +326,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     });
     const { db } = h.fixture;
     await clean();
-    const passwordHash = await hashPassword(h.fixture.password!);
     const providerRole = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
     for (const [i, id] of Object.values(cat).entries())
       await db.serviceCategory.create({
@@ -350,7 +348,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           status: f.account ?? 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash,
         },
       });
       await db.userRole.create({ data: { userId: f.user, roleId: providerRole.id } });

@@ -277,7 +277,6 @@ d('K05/R09 — radius feed pagination reaches every eligible request (real Postg
         data: {
           id,
           email: `${id}@k05-geopage.invalid`,
-          passwordHash: 'x',
           firstName: 'K05',
           lastName: 'Fixture',
           status: 'ACTIVE',

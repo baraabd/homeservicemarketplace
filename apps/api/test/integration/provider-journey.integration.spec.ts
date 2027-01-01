@@ -8,6 +8,7 @@
 export {};
 
 import { Test } from '@nestjs/testing';
+import { otpBudgetIdentity } from '../../src/infrastructure/throttle/otp-budget-identity';
 import { INestApplication, VersioningType } from '@nestjs/common';
 import request from 'supertest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -61,7 +62,6 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
   const addr = (local: string): string => `${local}@${EMAIL_DOMAIN}`;
   const PROVIDER_EMAIL = addr('walker');
   const REVIEWER_EMAIL = addr('reviewer');
-  const PASSWORD = 'Journey!Passw0rd';
 
   // Use a real supported market and catalog city through the same LOCATION
   // route as a provider. The temporary SE policy is protected by the exclusive
@@ -87,6 +87,8 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
    *  "the flags were on" is checkable rather than claimed. */
   const ENV: Record<string, string> = {
     NODE_ENV: 'test',
+    // This disposable app shares one loopback address across its synthetic users.
+    AUTH_REGISTER_THROTTLE_LIMIT: '500',
     // Long enough for the schema's 32-character floor, and deliberately
     // low-entropy and self-describing: a random-looking literal in a spec file
     // is indistinguishable from a real leaked key to a secret scanner, and to
@@ -152,10 +154,10 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       mail.outbox as Array<{ to: string; subject?: string; text?: string; html?: string }>
     ).filter((m) => m.to === email);
     const last = messages[messages.length - 1];
-    if (!last) throw new Error(`no mail was sent to ${email}`);
+    if (!last) throw new Error('No mail was sent to the fixture');
     const body = `${last.text ?? ''} ${last.html ?? ''}`;
     const code = /\b(\d{6})\b/.exec(body);
-    if (!code) throw new Error(`no 6-digit code in the mail to ${email}`);
+    if (!code) throw new Error('No six-digit code in the delivery');
     return code[1];
   }
 
@@ -165,7 +167,6 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
       .post('/v1/auth/register')
       .send({
         email,
-        password: PASSWORD,
         firstName: 'Jo',
         lastName: 'Walker',
         legalAcceptance: currentLegalAcceptance(),
@@ -224,12 +225,14 @@ d('Provider journey, flags ON (real AppModule, real Postgres, real Redis)', () =
     const { RedisService } = require('../../src/infrastructure/redis/redis.service');
     const redis = app.get(RedisService).getClient();
     const identities = ['127.0.0.1', '::1', PROVIDER_EMAIL, REVIEWER_EMAIL];
-    const keys = identities.flatMap((id) => [
-      `rl:auth:register:ip:${id}`,
-      `rl:auth:register:ip:${id}:blocked`,
-      `rl:auth:register:email:${id}`,
-      `rl:auth:register:email:${id}:blocked`,
-    ]);
+    const keys = identities
+      .map(otpBudgetIdentity)
+      .flatMap((id) => [
+        `rl:auth:register:ip:${id}`,
+        `rl:auth:register:ip:${id}:blocked`,
+        `rl:auth:register:email:${id}`,
+        `rl:auth:register:email:${id}:blocked`,
+      ]);
     await redis.del(...keys);
   }
 

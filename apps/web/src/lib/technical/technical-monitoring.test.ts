@@ -149,7 +149,7 @@ describe('technical diagnostic metadata boundaries', () => {
     expect(currentTechnicalApplication('/technical/login')).toBe('TECHNICAL');
     expect(currentTechnicalApplication('/provider')).toBe('PROVIDER');
     setIntendedApp('provider');
-    expect(currentTechnicalApplication('/verify-email')).toBe('PROVIDER');
+    expect(currentTechnicalApplication('/signup')).toBe('PROVIDER');
   });
   it('uses the rendered brand for a deep link even when the launcher still remembers a different app', () => {
     setIntendedApp('seeker');
@@ -300,12 +300,12 @@ describe('authenticated best-effort reporting', () => {
           source: 'FRONTEND',
           code: 'NETWORK_ERROR',
           route: '/v1/requests/private-id?email=private',
-          operation: 'password=private',
+          operation: 'otpCode=private',
           onboardingStep: 'private',
           application: 'private',
           message: 'private',
           stack: 'private',
-          password: 'private',
+          otpCode: 'private',
           diagnostics: {
             method: 'private',
             script: 'private',

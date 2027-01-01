@@ -28,10 +28,9 @@ export class PermissionResolverService {
     let cached: (string | null)[];
     try {
       cached = (await this.redis.getClient().mget(...keys)) as (string | null)[];
-    } catch (err) {
+    } catch {
       this.logger.warn({
         msg: 'permission-cache.mget.failed',
-        err: (err as Error).message,
       });
       cached = keys.map(() => null);
     }
@@ -57,11 +56,9 @@ export class PermissionResolverService {
         perms.forEach((p) => union.add(p));
         try {
           await this.redis.getClient().setex(this.keyPrefix + roleName, ttl, JSON.stringify(perms));
-        } catch (err) {
+        } catch {
           this.logger.warn({
             msg: 'permission-cache.setex.failed',
-            roleName,
-            err: (err as Error).message,
           });
         }
       }

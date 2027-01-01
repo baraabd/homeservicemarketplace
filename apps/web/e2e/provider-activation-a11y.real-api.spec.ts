@@ -44,7 +44,6 @@ import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EVIDENCE_DIR = join(HERE, '..', 'test-results', 'a11y-evidence');
 const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
-const PASSWORD = 'a-reasonable-passphrase-1';
 const SURFACE = { width: 388, height: 764 };
 
 /** WCAG 2.2 AA, the level the rule names. */
@@ -150,7 +149,6 @@ test.describe('activation screens 0 and 1 — accessibility', () => {
       method: 'POST',
       body: {
         email,
-        password: PASSWORD,
         firstName: 'Sam',
         lastName: 'Seeker',
         legalAcceptance: LEGAL_ACCEPTANCE,
@@ -168,7 +166,6 @@ test.describe('activation screens 0 and 1 — accessibility', () => {
   async function signIn(page: Page, email: string): Promise<void> {
     await page.goto('/login');
     await page.locator('input[type="email"]').fill(email);
-    await page.locator('input[type="password"]').fill(PASSWORD);
     await page.getByRole('button', { name: 'Log In', exact: true }).click();
     const otp = page.getByTestId('otp-input');
     await otp.waitFor({ state: 'visible', timeout: 45_000 });

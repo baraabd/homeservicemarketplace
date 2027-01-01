@@ -7,6 +7,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
 import { WhatsAppAuthAdapter } from '../../src/infrastructure/auth-channel/whatsapp-auth.adapter';
+import { awaitDeliveredOtp, withAuthBackoff } from './otp-delivery';
 import { workspaceFixture } from './dispute-workspace-fixture';
 import { withEmailAuthenticationPolicy } from './auth-channel';
 
@@ -24,10 +25,20 @@ export async function disputeHttpApp(
   } = {},
 ) {
   const fixture = await workspaceFixture({ authentication: true });
+  // The workspace lock makes these deterministic synthetic accounts exclusive
+  // to this fixture. EmailDelivery has no user FK, so its per-recipient history
+  // otherwise survives teardown and suppresses unrelated suites' first OTPs.
+  const enrolled = new Set<string>();
+  const clearOwnedDeliveries = () =>
+    fixture.db.emailDelivery.deleteMany({
+      where: { userId: { in: [...Object.values(fixture.users), ...enrolled] }, category: 'AUTH' },
+    });
   const redis = new URL(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379/0');
   const previous = { ...process.env };
   Object.assign(process.env, {
     NODE_ENV: 'test',
+    // This disposable app shares one loopback address across its synthetic users.
+    AUTH_REGISTER_THROTTLE_LIMIT: '500',
     JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
     REDIS_HOST: redis.hostname,
     REDIS_PORT: redis.port || '6379',
@@ -55,9 +66,11 @@ export async function disputeHttpApp(
     PRIMARY_ADMIN_USER_ID: options.primaryAdmin ? fixture.users[options.primaryAdmin] : '',
     ...options.env,
   });
-  delete process.env.SMTP_HOST;
+  // Keep the synthetic mailbox even if Nest loads SMTP_HOST from a local .env.
+  process.env.SMTP_HOST = '';
   let app: NestExpressApplication | undefined;
   try {
+    await clearOwnedDeliveries();
     // ConfigModule validates at import time, after the synthetic environment exists.
     const { AppModule } = await import('../../src/app.module');
     const builder = Test.createTestingModule({ imports: [AppModule] });
@@ -88,7 +101,6 @@ export async function disputeHttpApp(
     // Suites that need more synthetic accounts than the fixture's six (R17-E
     // creates several providers) enrol them here; OTPs stay readable only for
     // explicitly synthetic, prefixed recipients.
-    const enrolled = new Set<string>();
     return {
       app,
       url,
@@ -97,17 +109,19 @@ export async function disputeHttpApp(
         if (!id.startsWith('it-')) throw new Error('Only prefixed synthetic accounts');
         enrolled.add(id);
       },
-      otp(email: string) {
+      otp(email: string, firstMessage = 0) {
         const known = [...Object.values(fixture.users), ...enrolled];
         if (!known.some((id) => `${id}@example.test` === email))
           throw new Error('Unknown synthetic recipient');
-        const code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/)?.[0];
-        if (!code) throw new Error('Real login did not deliver an OTP to the test mailbox');
-        return code;
+        return awaitDeliveredOtp(mailbox, email, firstMessage);
       },
       async dispose() {
-        await app?.close();
-        await fixture.dispose();
+        try {
+          await app?.close();
+          await clearOwnedDeliveries();
+        } finally {
+          await fixture.dispose();
+        }
         for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
         Object.assign(process.env, previous);
       },
@@ -156,27 +170,21 @@ export function httpSession(h: DisputeHttpApp) {
     },
     async login(id: string) {
       const email = `${id}@example.test`;
-      // The login route allows 10 attempts per minute per client IP, and every
-      // suite connects from 127.0.0.1 against one Redis. When suites in parallel
-      // workers share that budget, behave like a real client: wait for the
-      // server's Retry-After (bounded) instead of weakening the limit.
-      let start = await this.request<{ challengeId: string }>('/v1/auth/login', {
-        method: 'POST',
-        body: { email, password: h.fixture.password },
-      });
-      for (let attempt = 1; start.status === 429 && attempt < 3; attempt++) {
-        const seconds = Math.min(Number(start.headers.get('retry-after')) || 60, 65);
-        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-        start = await this.request<{ challengeId: string }>('/v1/auth/login', {
+      const firstMessage = h.app.get(InMemoryMailAdapter).outbox.length;
+      const start = await withAuthBackoff(() =>
+        this.request<{ challengeId: string }>('/v1/auth/login', {
           method: 'POST',
-          body: { email, password: h.fixture.password },
-        });
-      }
+          body: { email },
+        }),
+      );
       if (start.status !== 200) throw new Error(`Login HTTP ${start.status}`);
-      const verified = await this.request('/v1/auth/verify-otp', {
-        method: 'POST',
-        body: { challengeId: start.body.challengeId, code: h.otp(email) },
-      });
+      const code = await h.otp(email, firstMessage);
+      const verified = await withAuthBackoff(() =>
+        this.request('/v1/auth/verify-otp', {
+          method: 'POST',
+          body: { challengeId: start.body.challengeId, code },
+        }),
+      );
       if (verified.status !== 200) throw new Error(`OTP HTTP ${verified.status}`);
       return this;
     },

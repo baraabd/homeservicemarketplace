@@ -369,7 +369,7 @@ async function safeDiagnostic(value, privateDir) {
       await fsp.readFile(path.join(privateDir, 'credentials.json'), 'utf8'),
     );
     for (const account of Object.values(credentials.accounts))
-      for (const key of ['email', 'password']) {
+      for (const key of ['email']) {
         text = text.replaceAll(account[key], '[PRIVATE]');
       }
   } catch {

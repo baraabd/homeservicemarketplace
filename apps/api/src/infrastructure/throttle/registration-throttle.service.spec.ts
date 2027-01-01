@@ -134,6 +134,20 @@ describe('RegistrationThrottleService', () => {
     });
   });
 
+  it('keeps normalized IP, email and phone values out of Redis keys', async () => {
+    const { service, counts } = build();
+    const ip = '203.0.113.55';
+    const email = 'person@example.test';
+    const phone = '+963944123456';
+    await attempt(service, ip, email);
+    await attempt(service, ip, phone);
+    expect(counts.size).toBe(3);
+    for (const key of counts.keys()) {
+      expect(key).toMatch(/\|[a-f0-9]{64}$/u);
+      for (const identity of [ip, email, phone]) expect(key).not.toContain(identity);
+    }
+  });
+
   it('charges BOTH dimensions on every attempt', async () => {
     const { service, store } = build();
     await attempt(service, '203.0.113.5', 'ada@example.com');

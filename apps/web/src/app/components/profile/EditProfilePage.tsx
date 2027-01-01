@@ -1,3 +1,4 @@
+import { EmailChange } from './EmailChange';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { motion } from 'motion/react';
@@ -80,7 +81,7 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
   // Who is signed in. An edit is recorded against this account, so the first
   // profile answer can tell "this person's own profile, still loading" from
   // "someone else's profile" (R05 recovery; see the seeding effect).
-  const { user: sessionUser } = useAuth();
+  const { user: sessionUser, isDegraded, isLoading } = useAuth();
   const sessionAccount: ProfileAccount | null = sessionUser
     ? { userId: sessionUser.id, email: sessionUser.email }
     : null;
@@ -476,7 +477,10 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
         : 'New categories need admin approval. You can remove your own at any time.',
     saveBtn: lang === 'ar' ? 'حفظ التغييرات' : 'Save Changes',
     saved: lang === 'ar' ? 'تم الحفظ بنجاح ✓' : 'Saved successfully ✓',
-    emailNote: lang === 'ar' ? 'لا يمكن تغيير البريد الإلكتروني' : 'Email cannot be changed',
+    emailNote:
+      lang === 'ar'
+        ? 'لن يتغيّر بريدك إلا بعد تأكيد العنوان الجديد برمز تحقق.'
+        : 'Your email changes only after you verify the new address with a code.',
   };
 
   const profileUnavailable = !profile || (isProviderContext && !providerProfile);
@@ -573,13 +577,21 @@ export function EditProfilePage({ onBack, appContext }: EditProfilePageProps) {
               label={L.email}
               type="email"
               value={email}
-              onChange={() => {}}
+              disabled
               leadingIcon={<Mail size={16} />}
             />
             <div className="mt-1 px-1">
               <p className="text-slate-400" style={{ fontSize: '11px' }}>
                 {L.emailNote}
               </p>
+              {sessionUser && profile && sameAccount(sessionAccount, profile) && (
+                <EmailChange
+                  key={sessionUser.id}
+                  accountId={sessionUser.id}
+                  hasEmail={!!email}
+                  canRequest={!isLoading && !isDegraded && !updateMut.isPending}
+                />
+              )}
             </div>
           </div>
           {isProviderContext ? (

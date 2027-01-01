@@ -460,9 +460,14 @@ test('provider real history isolates ownership and distinguishes paid from unpai
   const foreignBody = await foreignRead.json();
   const missingBody = await missingRead.json();
   for (const refused of [foreignBody, missingBody]) {
-    expect(refused).toMatchObject({
+    // Unknown and inaccessible records share the same public envelope.
+    expect(refused).toEqual({
       success: false,
-      error: { code: 'NOT_FOUND', message: 'Financial resource not found.' },
+      error: {
+        code: 'NOT_FOUND',
+        message: 'Resource not found.',
+        requestId: expect.stringMatching(/^req_[A-Za-z0-9_-]{22}$/),
+      },
     });
   }
   expect((await page.request.get(REAL_API + '/v1/money/operations/summary')).status()).toBe(403);

@@ -116,8 +116,15 @@ jobs:
         run: |
           set -euo pipefail
           cp -R ../harness/scripts/perf/post-r18/. scripts/perf/post-r18/
+          # Historical subjects use the pre-cutover registration contract.
+          # Reuse the reviewed setup fixture from the last compatible runtime
+          # only on those subjects. Keep all measurements and budgets identical.
+          if ! grep -Eq '^[[:space:]]+signupData[[:space:]]' packages/database/prisma/schema.prisma; then
+            test "$(git rev-parse HEAD)" != "$R27_CANDIDATE_SHA"
+            git -C ../harness show 6714a95a23e75503d6d1d0e4aa9e806435ba4af1:scripts/perf/post-r18/lib/fixtures.mjs > scripts/perf/post-r18/lib/fixtures.mjs
+          fi
           mkdir -p scripts/testing
-          cp ../harness/scripts/testing/email-auth-fixture.cjs ../harness/scripts/testing/email-auth-fixture.test.cjs scripts/testing/
+          cp ../harness/scripts/testing/admin-otp-accounts.cjs ../harness/scripts/testing/email-auth-fixture.cjs ../harness/scripts/testing/email-auth-fixture.test.cjs scripts/testing/
           git diff --exit-code -- apps packages infra .github/workflows pnpm-lock.yaml
           cp ../harness/apps/web/playwright.r27.config.ts apps/web/playwright.r27.config.ts
           mkdir -p apps/web/r27-tests

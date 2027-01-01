@@ -11,14 +11,10 @@ export {
 
 // K02 — public Arabic/English policy pages.
 //
-// The owner approved the current Terms and Privacy text as presented on
-// 2026-11-29. Their bodies remain unchanged; the new release identifiers and
-// approval reference are recorded in the server registry. See
-// docs/production-readiness/ksa-launch/K02/approvals/HSM-LEGAL-OWNER-2026-11-29-01.md.
+// Owner approval for the Arabic and English OTP revisions is recorded in
+// docs/production-readiness/ksa-launch/K02/approvals/HSM-LEGAL-OWNER-2027-01-01-01.md.
 // Operator, Contact and Subscriptions remain draft informational pages.
-// The approval does not fill the facts still labelled "pending", amend the
-// existing descriptions, or claim approval by legal counsel. Outstanding
-// owner inputs remain listed in K02/OWNER_DECISIONS.md.
+// Outstanding owner inputs remain listed in K02/OWNER_DECISIONS.md.
 //
 // Versioning: `version` MUST equal the server registry
 // (packages/contracts/src/iam/legal/legal-documents.ts). legal-copy.test.ts
@@ -46,8 +42,8 @@ export const ACCEPTED_DOCUMENTS: Readonly<Record<'terms' | 'privacy', LegalDocum
 
 /** Published versions shown on the page; must equal the server registry. */
 export const LEGAL_COPY_VERSIONS = {
-  terms: 'ksa-terms-2026-11-29.v1',
-  privacy: 'ksa-privacy-2026-11-29.v1',
+  terms: 'ksa-terms-2027-01-01.v1',
+  privacy: 'ksa-privacy-2027-01-01.v1',
 } as const;
 
 export const LEGAL_CHROME: Record<
@@ -107,7 +103,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'Accounts',
           paragraphs: [
-            'You must give accurate information, keep your password secret and tell us if you think your account was used without permission. We confirm your email address with a one-time code before the account is active.',
+            'You must give accurate information, keep your verification code secret and tell us if you think your account was used without permission. We confirm your email address or WhatsApp number with a one-time code before the account is active.',
             'Phone numbers you add are not verified by text message.',
           ],
         },
@@ -156,7 +152,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'الحسابات',
           paragraphs: [
-            'يجب أن تقدّم معلومات صحيحة، وأن تحافظ على سرية كلمة المرور، وأن تبلغنا إذا ظننت أن حسابك استُخدم دون إذنك. نتحقق من بريدك الإلكتروني برمز لمرة واحدة قبل تفعيل الحساب.',
+            'يجب أن تقدّم معلومات صحيحة، وأن تحافظ على سرية رمز التحقق، وأن تبلغنا إذا ظننت أن حسابك استُخدم دون إذنك. نتحقق من بريدك الإلكتروني أو رقم واتساب برمز لمرة واحدة قبل تفعيل الحساب.',
             'أرقام الهواتف التي تضيفها لا يتم التحقق منها برسالة نصية.',
           ],
         },
@@ -200,7 +196,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'Data we process',
           paragraphs: [
-            'Account: name, email address, a one-way hash of your password, sign-in and security records (such as device and IP address).',
+            'Account: name, email address or WhatsApp number, sign-in and security records (such as device and IP address).',
             'Requests and bookings: the service you need, its description, photos or videos you choose to add, the address or map point you give, the time you choose, and messages between you and the provider.',
             'Providers: profile details, service categories, work area, availability, an optional phone number, and the verification evidence requested during onboarding.',
           ],
@@ -255,7 +251,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'البيانات التي نعالجها',
           paragraphs: [
-            'الحساب: الاسم، والبريد الإلكتروني، وتجزئة أحادية الاتجاه لكلمة المرور، وسجلات الدخول والأمان (مثل الجهاز وعنوان IP).',
+            'الحساب: الاسم، والبريد الإلكتروني أو رقم واتساب، وسجلات الدخول والأمان (مثل الجهاز وعنوان IP).',
             'الطلبات والحجوزات: الخدمة المطلوبة ووصفها، والصور أو المقاطع التي تختار إضافتها، والعنوان أو النقطة على الخريطة، والوقت الذي تختاره، والرسائل بينك وبين المزوّد.',
             'المزوّدون: بيانات الملف الشخصي، وفئات الخدمة، ونطاق العمل، والتوفر، ورقم هاتف اختياري، ووثائق التحقق المطلوبة أثناء التسجيل.',
           ],

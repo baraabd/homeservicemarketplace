@@ -23,8 +23,8 @@ export function IncidentDiagnostics({ incident }: { incident: Incident }) {
       </h3>
       <p className="tm-muted">
         {ar
-          ? 'نعرض مؤشرات تشخيصية فقط. لا تُحفظ رسائل المتصفح الأصلية أو كلمات المرور أو محتويات الطلبات أو الصور في التذكرة.'
-          : 'Only diagnostic metadata is shown. Raw console messages, passwords, request bodies and images are excluded.'}
+          ? 'نعرض مؤشرات تشخيصية فقط. لا تُحفظ رسائل المتصفح الأصلية أو رموز التحقق أو محتويات الطلبات أو الصور في التذكرة.'
+          : 'Only diagnostic metadata is shown. Raw console messages, verification codes, request bodies and images are excluded.'}
       </p>
       <ol className="tm-evidence-list">
         {incident.occurrences.map((entry, index) => (

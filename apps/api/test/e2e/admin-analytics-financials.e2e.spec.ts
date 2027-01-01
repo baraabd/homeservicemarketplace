@@ -314,11 +314,11 @@ describe('Admin Analytics + Financials (e2e) — Sprint 6.4', () => {
       );
     });
 
-    it('does not leak passwordHash / mfaSecret / payment secrets', async () => {
+    it('does not leak tokenHash / mfaSecret / payment secrets', async () => {
       financialsService.summary.mockResolvedValue(FIN_SUMMARY_FIXTURE);
       const res = await request(app.getHttpServer()).get('/v1/admin/financials/summary');
       const body = JSON.stringify(res.body);
-      expect(body).not.toContain('passwordHash');
+      expect(body).not.toContain('tokenHash');
       expect(body).not.toContain('mfaSecret');
       expect(body).not.toContain('refreshToken');
       expect(body).not.toContain('JWT_SECRET');

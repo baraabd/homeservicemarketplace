@@ -1,3 +1,4 @@
+import { retryPublicCodeCollision } from '@homeservicemarketplace/database';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -76,5 +77,31 @@ describe('public entity labels', () => {
     'U2A4M9K2X',
   ])('does not accept an invalid label %p', (invalid) => {
     expect(isValidEntityCode(invalid)).toBe(false);
+  });
+});
+
+describe('public code transaction boundary', () => {
+  it.each([
+    { code: '23505', constraint: 'User_publicCode_key' },
+    { code: 'P2002', meta: { modelName: 'User', target: ['publicCode'] } },
+  ])('restarts the transaction for a %s code collision only', async (failure) => {
+    const run = jest.fn().mockRejectedValueOnce(failure).mockResolvedValue('ok');
+    await expect(retryPublicCodeCollision(run, 'User')).resolves.toBe('ok');
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+  it.each([
+    { code: '23505', constraint: 'User_email_key' },
+    { code: 'P2002', meta: { target: ['email'] } },
+    { code: 'P2002', meta: { modelName: 'ServiceRequest', target: ['publicCode'] } },
+  ])('propagates unrelated unique conflicts', async (failure) => {
+    const run = jest.fn().mockRejectedValue(failure);
+    await expect(retryPublicCodeCollision(run, 'User')).rejects.toBe(failure);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+  it('bounds contention retries', async () => {
+    const failure = { code: '23505', constraint: 'User_publicCode_key' };
+    const run = jest.fn().mockRejectedValue(failure);
+    await expect(retryPublicCodeCollision(run, 'User')).rejects.toBe(failure);
+    expect(run).toHaveBeenCalledTimes(3);
   });
 });

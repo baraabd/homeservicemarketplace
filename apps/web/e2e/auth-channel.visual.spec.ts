@@ -80,7 +80,7 @@ for (const channel of CHANNELS)
               documents: Object.values(CURRENT_LEGAL_DOCUMENTS),
             });
           if (pathname === '/v1/auth/register' || pathname === '/v1/auth/login')
-            return response(202, {
+            return response(pathname === '/v1/auth/register' ? 202 : 200, {
               otpRequired: true,
               challengeId: 'visual-fixture-challenge',
               codeLength: 6,
@@ -170,7 +170,6 @@ for (const channel of CHANNELS)
         if (channel === 'email')
           await page.locator('input[type="email"]').fill('visual@example.test');
         else await expect(page.locator('input[type="email"]')).toHaveCount(0);
-        await page.locator('input[type="password"]').fill('Presentation-fixture-27');
         await page.getByRole('checkbox').check();
         await page
           .getByRole('button', {
@@ -195,7 +194,7 @@ for (const channel of CHANNELS)
         await page.getByTestId('otp-box-0').click();
         await expect(page.getByTestId('otp-input')).toBeFocused();
         await page.keyboard.type('123456');
-        await expect(page.getByTestId('otp-box-5')).toHaveText('6');
+        await expect(page.getByTestId('otp-box-5')).toHaveText('•');
         await page.screenshot({
           path: info.outputPath(`otp-${channel}-${app}-${lang}-390.png`),
           fullPage: true,

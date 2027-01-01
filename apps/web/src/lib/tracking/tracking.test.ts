@@ -209,10 +209,10 @@ describe('consented engagement and signup', () => {
     expect(send.mock.calls[2][0]).toMatch(/tracking\/withdraw$/);
     expect(sessionHeader()).toBeUndefined();
   });
-  it('uses the dedicated contact endpoint, includes only enumerated errors and never sends OTP bytes or raw errors', async () => {
+  it('sends anonymous progress and enumerated errors without contacts, OTP bytes or raw errors', async () => {
     await progress('provider', 'signup_started');
     await progress('provider', 'signup_started');
-    await progress('provider', 'contact_entered', 'test@example.org');
+    await progress('provider', 'otp_sent');
     await feedback('otp_sent', 'otp_problem');
     authFailure('provider', true, {
       response: {
@@ -223,7 +223,7 @@ describe('consented engagement and signup', () => {
     });
     flush();
     expect(payloads().filter((payload) => payload.step_name === 'signup_started')).toHaveLength(1);
-    expect(payloads()[1].contact).toBe('test@example.org');
+    expect(payloads()[1]).not.toHaveProperty('contact');
     expect(send.mock.calls[1][0]).toMatch(/leads\/progress$/);
     expect(send.mock.calls[1][1]).toMatchObject({
       credentials: 'omit',
@@ -258,7 +258,7 @@ describe('consented engagement and signup', () => {
     const stop = observeFriction('contact_entered', 'credentials', prompt)!;
     const control = document.createElement('button');
     control.disabled = true;
-    control.dataset.invalidField = 'password';
+    control.dataset.invalidField = 'consent';
     control.textContent = 'never collect this';
     document.body.append(control);
     for (let i = 0; i < 3; i++)
@@ -276,7 +276,7 @@ describe('consented engagement and signup', () => {
       expect.objectContaining({
         event_name: 'registration_error',
         properties: expect.objectContaining({
-          field_name: 'password',
+          field_name: 'consent',
           error_code: 'validation_loop',
         }),
       }),

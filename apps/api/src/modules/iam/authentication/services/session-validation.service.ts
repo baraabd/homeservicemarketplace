@@ -13,7 +13,7 @@ import { isActiveSession, isIdentifier, type SessionIdentity } from '../helpers/
 //
 //   - logout revoked the Session row, but the access token it belonged to kept
 //     passing every guard until `exp` (up to JWT_ACCESS_TTL_SECONDS).
-//   - logout-all and password reset had the same hole: refresh was killed, but
+//   - logout-all had the same hole: refresh was killed, but
 //     already-issued access tokens survived.
 //   - a token from a session that had been rotated away by refresh stayed
 //     valid alongside its replacement.

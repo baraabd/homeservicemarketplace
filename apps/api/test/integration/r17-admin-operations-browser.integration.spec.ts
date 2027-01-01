@@ -144,7 +144,7 @@ const enabled = process.env.RUN_ADMIN_BROWSER === '1';
         userId: users.reader,
         type: 'ADMIN_SETTING_UPDATED' as const,
         createdAt: new Date(Date.parse('2026-03-01T00:00:00Z') + i * 1000),
-        metadata: { key: `r17d-browser-${i}`, password: 'not-for-display' },
+        metadata: { key: `r17d-browser-${i}`, accessToken: 'not-for-display' },
       })),
     });
 
@@ -188,7 +188,7 @@ const enabled = process.env.RUN_ADMIN_BROWSER === '1';
           if (!m.id) return;
           try {
             let data: unknown = true;
-            if (m.kind === 'otp') data = h.otp(m.payload!.email);
+            if (m.kind === 'otp') data = await h.otp(m.payload!.email);
             else if (m.kind === 'setting')
               data =
                 (await db.platformSetting.findUnique({ where: { key: m.payload!.key } }))?.value ??
@@ -244,7 +244,7 @@ const enabled = process.env.RUN_ADMIN_BROWSER === '1';
             api: h.url,
             web,
             output,
-            admin: { email: `${users.reviewer}@example.test`, password: h.fixture.password },
+            admin: { email: `${users.reviewer}@example.test` },
             target: { id: users.outsider, email: `${users.outsider}@example.test` },
             auditActor: users.reader,
             auditRows: 60,

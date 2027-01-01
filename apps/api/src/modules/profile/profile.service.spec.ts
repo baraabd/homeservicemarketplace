@@ -16,13 +16,11 @@ function makeUser(over: Partial<User> = {}): User {
   return {
     id: 'user-1',
     email: 'ada@example.com',
-    passwordHash: null,
     firstName: 'Ada',
     lastName: 'Lovelace',
     isActive: true,
     status: 'ACTIVE',
     emailVerifiedAt: new Date('2026-04-29T00:00:00.000Z'),
-    passwordUpdatedAt: null,
     failedLoginCount: 0,
     lockedUntil: null,
     mfaEnabled: false,
@@ -95,7 +93,6 @@ describe('ProfileService', () => {
       expect(typeof out.profile.updatedAt).toBe('string');
       // Internal fields never leak.
       expect(out.profile).not.toHaveProperty('id');
-      expect(out.profile).not.toHaveProperty('passwordHash');
     });
 
     it('keeps a stable account ID and verified account phone when the account has no email or profile', async () => {

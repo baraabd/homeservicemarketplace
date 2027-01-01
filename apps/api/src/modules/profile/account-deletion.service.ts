@@ -92,8 +92,6 @@ export class AccountDeletionService {
             phoneVerifiedAt: null,
             firstName: 'Deleted',
             lastName: '',
-            passwordHash: null,
-            passwordUpdatedAt: null,
             mfaEnabled: false,
             mfaEnrolledAt: null,
             mfaSecret: null,

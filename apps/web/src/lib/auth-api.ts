@@ -7,9 +7,10 @@ import type {
   SessionStatusResponse,
   OtpChallengeResponse,
 } from '@homeservicemarketplace/contracts';
+import { checkedChallenge } from './otp-challenge';
 import { api, BROWSER_LOGOUT_PATH } from './api';
 import { extractAuthError } from './auth-error-code';
-import { authRequestScope, recordSessionEnded, recordVerifiedLogin } from './auth-session-boundary';
+import { authRequestScope, recordVerifiedLogin } from './auth-session-boundary';
 import { withAuthCookieLock } from './auth-cookie-lock';
 
 // ─── Auth API functions ──────────────────────────────────────────────────────
@@ -21,15 +22,14 @@ import { withAuthCookieLock } from './auth-cookie-lock';
 // issued by verifyOtp(), which is why that's the function the consumer
 // must await before treating the user as authenticated.
 
-export interface RegisterInput {
-  email?: string;
-  phoneNumber?: string;
-  password: string;
+export interface SignupDetails {
   firstName: string;
   lastName: string;
   /** K02 — the exact policy versions shown next to the consent box. */
   legalAcceptance: LegalAcceptanceInput;
 }
+
+export type RegisterInput = LoginInput & SignupDetails;
 
 /** K02 — public: the current Terms/Privacy versions and whether signup is open. */
 export async function getLegalDocuments(): Promise<LegalDocumentsResponse> {
@@ -56,11 +56,16 @@ export async function getLegalDocuments(): Promise<LegalDocumentsResponse> {
   return data;
 }
 
-export interface LoginInput {
-  email?: string;
-  phoneNumber?: string;
-  /** Email sign-in requires a password; WhatsApp sign-in requests an OTP with a phone only. */
-  password?: string;
+export type LoginInput =
+  | { email: string; phoneNumber?: never }
+  | { phoneNumber: string; email?: never };
+
+function identifier(data: LoginInput): LoginInput {
+  return data.email !== undefined ? { email: data.email } : { phoneNumber: data.phoneNumber };
+}
+
+function details({ firstName, lastName, legalAcceptance }: SignupDetails): SignupDetails {
+  return { firstName, lastName, legalAcceptance };
 }
 
 export interface OtpResendResponse {
@@ -69,28 +74,31 @@ export interface OtpResendResponse {
 }
 
 export async function register(data: RegisterInput): Promise<OtpChallengeResponse> {
-  const { data: body } = await api.post<OtpChallengeResponse>('/v1/auth/register', data);
-  return body;
+  const { data: body } = await api.post<OtpChallengeResponse>('/v1/auth/register', {
+    ...identifier(data),
+    ...details(data),
+  });
+  return checkedChallenge(body, data.email ? 'email' : 'whatsapp');
 }
 
 export async function login(data: LoginInput): Promise<OtpChallengeResponse> {
-  const { data: body } = await api.post<OtpChallengeResponse>('/v1/auth/login', data);
-  return body;
+  const { data: body } = await api.post<OtpChallengeResponse>('/v1/auth/login', identifier(data));
+  return checkedChallenge(body, data.email ? 'email' : 'whatsapp');
 }
 
-export async function verifyOtp(challengeId: string, code: string): Promise<void> {
+export async function verifyOtp(
+  challengeId: string,
+  code: string,
+  signup?: SignupDetails,
+): Promise<void> {
   await withAuthCookieLock(authRequestScope(), async () => {
-    await api.post('/v1/auth/verify-otp', { challengeId, code }, { timeout: 15_000 });
+    await api.post(
+      '/v1/auth/verify-otp',
+      { challengeId, code, signup: signup && details(signup) },
+      { timeout: 15_000 },
+    );
     // Publish before releasing the lock: a peer's queued old request must be
     // cancelled rather than issued with this new account's cookies.
-    recordVerifiedLogin();
-  });
-}
-
-/** Dedicated staff login; ordinary customer/provider authentication remains OTP based. */
-export async function technicalLogin(email: string, password: string): Promise<void> {
-  await withAuthCookieLock(authRequestScope(), async () => {
-    await api.post('/v1/technical/auth/login', { email, password }, { timeout: 15_000 });
     recordVerifiedLogin();
   });
 }
@@ -100,11 +108,12 @@ export async function resendOtp(challengeId: string): Promise<OtpResendResponse>
   if (
     !data ||
     data.success !== true ||
-    !Number.isFinite(data.expiresInSeconds) ||
+    !Number.isSafeInteger(data.expiresInSeconds) ||
+    data.expiresInSeconds > 3600 ||
     data.expiresInSeconds <= 0
   )
     throw new Error('The verification request could not be confirmed.');
-  return data;
+  return { success: true, expiresInSeconds: data.expiresInSeconds };
 }
 
 export async function getMe(signal?: AbortSignal): Promise<MeResponse> {
@@ -149,47 +158,4 @@ export async function refresh(): Promise<void> {
   await withAuthCookieLock(authRequestScope(), () =>
     api.post('/v1/auth/refresh', undefined, { timeout: 15_000 }).then(() => undefined),
   );
-}
-
-export async function forgotPassword(email: string): Promise<void> {
-  await api.post('/v1/auth/forgot-password', { email });
-}
-
-export async function resetPassword(token: string, newPassword: string): Promise<void> {
-  await withAuthCookieLock(authRequestScope(), async () => {
-    await api.post('/v1/auth/reset-password', { token, newPassword }, { timeout: 15_000 });
-    recordSessionEnded();
-    window.dispatchEvent(new Event('auth:credentials-reset'));
-  });
-}
-
-export async function verifyEmail(token: string): Promise<void> {
-  await api.post('/v1/auth/verify-email', { token });
-}
-
-export async function resendVerification(email: string): Promise<void> {
-  await api.post('/v1/auth/resend-verification', { email });
-}
-
-export async function forgotPasswordOtp(phoneNumber: string): Promise<OtpChallengeResponse> {
-  const { data } = await api.post<OtpChallengeResponse>('/v1/auth/forgot-password-otp', {
-    phoneNumber,
-  });
-  return data;
-}
-
-export async function resetPasswordOtp(
-  challengeId: string,
-  code: string,
-  newPassword: string,
-): Promise<void> {
-  await withAuthCookieLock(authRequestScope(), async () => {
-    await api.post(
-      '/v1/auth/reset-password-otp',
-      { challengeId, code, newPassword },
-      { timeout: 15_000 },
-    );
-    recordSessionEnded();
-    window.dispatchEvent(new Event('auth:credentials-reset'));
-  });
 }

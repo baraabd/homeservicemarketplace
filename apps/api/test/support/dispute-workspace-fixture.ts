@@ -1,4 +1,3 @@
-import { hash as hashPassword } from 'argon2';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -230,13 +229,7 @@ export async function workspaceFixture(options: { authentication?: boolean } = {
       });
     }
     const authRoles: string[] = [];
-    const password = options.authentication ? `T!${randomBytes(24).toString('base64url')}a7` : null;
-    if (password) {
-      const passwordHash = await hashPassword(password);
-      await db.user.updateMany({
-        where: { id: { in: Object.values(users) } },
-        data: { passwordHash },
-      });
+    if (options.authentication) {
       for (const [name, id] of Object.entries(users)) {
         const roleName = ['reviewer', 'independent', 'reader'].includes(name)
           ? 'admin'
@@ -379,7 +372,6 @@ export async function workspaceFixture(options: { authentication?: boolean } = {
       db,
       prefix,
       users,
-      password,
       configValues,
       config,
       database,

@@ -95,16 +95,80 @@ function createDatabaseClient(url) {
   return new PrismaClient({ datasources: { db: { url } }, log: [] });
 }
 
+// Only the Phase 5 workflow sources. test.info().file also reports the source
+// of imported tests, so include the R09 identity cases alongside the entrypoint.
+const PHASE5_SOURCES = [
+  'request-intake.real-api.spec.ts',
+  'provider-onboarding-v2-real-api.spec.ts',
+  'provider-onboarding-v2-persistence.spec.ts',
+  'provider-onboarding-repairs.real-api.spec.ts',
+  'r05-seeker-durability.real-api.spec.ts',
+  'r06-request-media.real-api.spec.ts',
+  'r07-request-provider-lifecycle.real-api.spec.ts',
+  'r08-provider-v2-all-field-authority.real-api.spec.ts',
+  'r09-work-area-geo-authority.real-api.spec.ts',
+  'r10-working-hours-schedule-durability.real-api.spec.ts',
+  'r11-reviews-reputation.real-api.spec.ts',
+  'seeker-history-pagination.real-api.spec.ts',
+  'r12-booking-communication.real-api.spec.ts',
+  'r13-support.real-api.spec.ts',
+  'r14-budget-authority.real-api.spec.ts',
+  'r18-functional-completion.real-api.spec.ts',
+  'r17-messaging-cross-instance.real-api.spec.ts',
+  'r17-notifications.real-api.spec.ts',
+  'platform-transaction-commit.real-api.spec.ts',
+  'marketplace-session-identity.cases.ts',
+];
+
+function grantFixtureAdmin(tx, email) {
+  const { grantAdminWithTx } = require(path.resolve(__dirname, '../../packages/database/dist'));
+  return grantAdminWithTx(tx, email, false);
+}
+
+// Called only after checking the hosted job and its disposable loopback database.
+// Never promote an existing user, mutate OTP records or change delivery limits.
+async function seedBrowserAdmins(client, env, grantAdmin) {
+  const {
+    REVIEW_MAILBOXES,
+    hostedAdminJob,
+    phase5AdminEmail,
+  } = require('./admin-otp-accounts.cjs');
+  const job = hostedAdminJob(env);
+  if (!job) return;
+  if (env.NODE_ENV !== 'test' || env.APP_ENV !== 'test') throw new Error('Test process required');
+  const emails =
+    job === 'admin-review-real-api' ? REVIEW_MAILBOXES : PHASE5_SOURCES.map(phase5AdminEmail);
+  await client.$transaction(async (tx) => {
+    for (const email of emails) {
+      const user = await tx.user.create({
+        data: {
+          email,
+          firstName: 'Test1',
+          lastName: 'Admin',
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      const grant = await grantAdmin(tx, email);
+      if (grant.userId !== user.id || !grant.rolesAttached.includes('admin'))
+        throw new Error('Administrator fixture not granted');
+    }
+  });
+}
+
 async function seedEmailAuthFixture({
   env = process.env,
   scope,
   createClient = createDatabaseClient,
+  grantAdmin = grantFixtureAdmin,
 } = {}) {
   const url = approvedFixtureDatabase(env, scope);
   let client;
   let failed = false;
   try {
     client = createClient(url);
+    if (scope === 'ci-browser') await seedBrowserAdmins(client, env, grantAdmin);
     await client.platformSetting.upsert({
       where: { key: KEY },
       create: { key: KEY, value: 'email', updatedBy: null },

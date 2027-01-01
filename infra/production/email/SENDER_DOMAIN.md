@@ -18,7 +18,7 @@ hosts, selectors or key material.
 | Message-ID             | `<EmailDelivery.id@domain of SMTP_FROM>`: stable across retries                                                             |
 | Transport              | SMTP, implicit TLS (465) or mandatory STARTTLS (587) in production                                                          |
 | Timeouts               | connect 15 s, greeting 30 s, socket 30 s (`SMTP_*_TIMEOUT_MS`)                                                              |
-| Mail kinds             | AUTH (OTP, verification link, password reset) and NOTIFICATION (provider verification outcome / correction, payment status) |
+| Mail kinds             | AUTH (OTP) and NOTIFICATION (provider verification outcome / correction, payment status) |
 | Content                | bilingual English + Arabic, text + HTML; no documents, images, reviewer notes, document numbers or amounts                  |
 
 Use a dedicated sending subdomain (for example `mail.<product-domain>`), so

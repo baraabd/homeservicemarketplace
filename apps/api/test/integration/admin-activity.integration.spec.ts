@@ -205,6 +205,11 @@ dbDescribe('Admin user activity across HTTP and PostgreSQL', () => {
         ).status,
       ).toBe(403);
       const job = await admin.request<ActivityRequest>(root + '/requests/' + requestId);
+      const byCode = await admin.request<ActivityRequest>(
+        root + '/requests/' + job.body.publicCode,
+      );
+      expect(byCode.body.publicCode).toBe(job.body.publicCode);
+      expect(byCode.body.id).toBe(requestId);
       expect(job.body.winner?.id).toBe(booking.bidId);
       expect(job.body.publicCode).toMatch(/^R[0-9]{2}[2-9A-HJKMNP-Z]{6}$/);
       const spaced = (code: string) =>

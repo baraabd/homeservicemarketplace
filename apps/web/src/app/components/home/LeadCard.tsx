@@ -1,3 +1,4 @@
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { ServiceArtwork } from './ServiceArtwork';
 import { Clock, ChevronRight } from 'lucide-react';
 import { useLang } from '../../i18n/LanguageContext';
@@ -6,6 +7,7 @@ export type LeadStatus = 'pending' | 'active' | 'completed' | 'cancelled';
 
 export interface LeadCardProps {
   id: string;
+  publicCode?: string;
   categorySlug?: string | null;
   service: string;
   description?: string | null;
@@ -87,6 +89,7 @@ const statusConfig: Record<
 export function LeadCard({
   service,
   categorySlug,
+  publicCode,
   status,
   proName,
   proInitials,
@@ -139,6 +142,11 @@ export function LeadCard({
           {service}
         </p>
 
+        {isValidEntityCode(publicCode, 'serviceRequest') && (
+          <bdi dir="ltr" className="block mb-1.5 text-xs text-slate-600">
+            {publicCode}
+          </bdi>
+        )}
         {/* Status badge */}
         <div
           className={`inline-flex items-center gap-1.5 border rounded-full px-2 py-0.5 mb-3 ${cfg.badge}`}

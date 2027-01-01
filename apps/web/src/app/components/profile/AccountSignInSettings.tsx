@@ -1,3 +1,5 @@
+import { EmailChange } from './EmailChange';
+import { isValidEntityCode } from '@homeservicemarketplace/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { AuthOtpChannel, MeResponse } from '@homeservicemarketplace/contracts';
@@ -44,10 +46,15 @@ export function AccountSignInSettings() {
       <h2 id="account-sign-in-title" className="text-lg font-bold text-slate-900 dark:text-white">
         {ar ? 'وسائل تسجيل الدخول' : 'Sign-in methods'}
       </h2>
+      {isValidEntityCode(user.publicCode, 'user') && (
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+          {ar ? 'رمز الحساب' : 'Account code'} <bdi dir="ltr">{user.publicCode}</bdi>
+        </p>
+      )}
       <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
         {ar
-          ? 'اربط رقم واتساب أو بريدًا إلكترونيًا بهذا الحساب باستخدام كلمة مرورك الحالية ورمز تحقق. وسائل الدخول الموثقة الحالية تظل متاحة.'
-          : 'Link WhatsApp or email to this account using your current password and a verification code. Your existing verified sign-in methods remain available.'}
+          ? 'اربط رقم واتساب أو حدّث بريدك الإلكتروني برمز تحقق. يبقى بريدك الحالي فعالًا حتى تؤكد العنوان الجديد.'
+          : 'Link WhatsApp or update your email with a verification code. Your current email stays active until you confirm the new address.'}
       </p>
       <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
         {ar
@@ -99,6 +106,9 @@ export function AccountSignInSettings() {
               <bdi dir="ltr" className="mt-1 block break-all">
                 {whatsapp ? user.phoneNumber : user.email}
               </bdi>
+              {!whatsapp && (
+                <EmailChange key={accountId} accountId={accountId} canRequest={canRequest} />
+              )}
             </div>
           );
         }
@@ -120,7 +130,7 @@ export function AccountSignInSettings() {
               lang={lang}
               disabled={false}
               canRequest={canRequest && (!whatsapp || config.data?.whatsappAvailable === true)}
-              onVerified={() => refreshVerifiedContact(qc, accountId, channel)}
+              onVerified={(pending) => refreshVerifiedContact(qc, accountId, channel, pending)}
             />
           </div>
         );

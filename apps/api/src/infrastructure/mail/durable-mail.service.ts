@@ -41,19 +41,12 @@ import {
  *  aimed at one inbox. Over the limit nothing is recorded or sent, and the
  *  caller's public response is unchanged (no enumeration signal).
  *
- *  Email login codes still require a password. WhatsApp login is passwordless,
- *  so its initial codes and resends also consume this recipient budget. Pending
- *  phone registration shares the same budget, including the original signup,
- *  so moving between signup and login cannot reset the recipient ceiling. The
- *  issuing transaction holds the account lock so count + insert is serialized.
- *  Email signup, restarts and resends all use the registration template. */
+ *  Sign-in and registration share one ceiling across issuance and resend.
+ *  Account locks in the issuing transaction serialize count + enqueue. */
 export const AUTH_THROTTLE = { limit: 6, windowMs: 15 * 60_000 } as const;
-const WHATSAPP_SIGN_IN_TEMPLATES = ['auth.login_otp', 'auth.registration_otp'] as const;
+const SIGN_IN_TEMPLATES = ['auth.login_otp', 'auth.registration_otp'] as const;
 const THROTTLED_TEMPLATES: ReadonlySet<string> = new Set([
-  'auth.password_reset',
-  'auth.password_reset_otp',
-  'auth.email_verification',
-  'auth.registration_otp',
+  'auth.phone_verification_otp',
   'auth.email_contact_otp',
 ]);
 
@@ -66,8 +59,7 @@ const RETRY_POLICY: RetryPolicy = { baseMs: 5_000, capMs: 300_000, jitter: 0.2 }
  *
  *   enqueue()  inside the producer's transaction: validate, throttle, seal the
  *              envelope, insert EmailDelivery. Rolled back with the producer.
- *   dispatch() after commit: one immediate attempt (ADR 0004 keeps OTP and
- *              reset mail synchronous because the user is waiting). Never
+ *   dispatch() after commit: one immediate attempt (ADR 0004 keeps OTP mail synchronous because the user is waiting). Never
  *              throws; a failure leaves the row QUEUED for the dispatcher.
  *   process()  one attempt on a claimed row, shared with MailDispatcher.
  *
@@ -112,14 +104,12 @@ export class DurableMailService extends MailPort {
     const hash = recipientHash(intent.channel === 'whatsapp' ? `whatsapp:${intent.to}` : intent.to);
     const db = tx ?? (this.prisma.client as unknown as PrismaTx);
 
-    const phoneSignIn =
-      intent.channel === 'whatsapp' &&
-      WHATSAPP_SIGN_IN_TEMPLATES.some((template) => template === intent.template);
-    if (THROTTLED_TEMPLATES.has(intent.template) || phoneSignIn) {
+    const signIn = SIGN_IN_TEMPLATES.some((template) => template === intent.template);
+    if (THROTTLED_TEMPLATES.has(intent.template) || signIn) {
       const since = new Date(Date.now() - AUTH_THROTTLE.windowMs);
       const recent = await this.repo.countRecent(
         hash,
-        phoneSignIn ? WHATSAPP_SIGN_IN_TEMPLATES : intent.template,
+        signIn ? SIGN_IN_TEMPLATES : intent.template,
         since,
         db,
       );
@@ -168,7 +158,6 @@ export class DurableMailService extends MailPort {
       // lapses. Never surface a mail failure to an auth response.
       this.log.error({
         msg: 'mail.delivery.dispatch_failed',
-        deliveryId: ticket.deliveryId,
         errClass: classifyMailFailure(err).failureClass,
       });
     }
@@ -192,7 +181,6 @@ export class DurableMailService extends MailPort {
       const level = status === 'FAILED' ? 'error' : 'warn';
       this.log[level]({
         msg: 'mail.delivery.closed',
-        deliveryId: row.id,
         template: row.template,
         status,
         errClass: cls,
@@ -273,13 +261,11 @@ export class DurableMailService extends MailPort {
       this.metrics.attemptsTotal.inc({ category, outcome: 'accepted' });
       this.log.log({
         msg: 'mail.delivery.accepted',
-        deliveryId: row.id,
         template: row.template,
         attempts,
         channel: envelope.channel ?? 'email',
         ...(whatsappAcceptance && {
           provider: whatsappAcceptance.provider,
-          providerMessageId: whatsappAcceptance.messageId,
           deliveryConfirmed: false,
         }),
       });
@@ -307,7 +293,6 @@ export class DurableMailService extends MailPort {
       const level = failureClass === 'config' ? 'error' : 'warn';
       this.log[level]({
         msg: 'mail.delivery.retry_scheduled',
-        deliveryId: row.id,
         template: row.template,
         attempts,
         errClass: failureClass,

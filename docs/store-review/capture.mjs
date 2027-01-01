@@ -22,13 +22,11 @@ async function signIn(browser, role) {
   await page.addInitScript(() => {
     if (!localStorage.getItem('hsm.lang')) localStorage.setItem('hsm.lang', 'en');
   });
-  const password = process.env['STORE_REVIEW_' + role + '_PASSWORD'];
   const code = process.env['STORE_REVIEW_' + role + '_CODE'];
-  if (!password || !code) throw new Error();
+  if (!code) throw new Error();
   await page.goto(origin + (role === 'CUSTOMER' ? '/home' : '/provider/bids'));
   const email = role.toLowerCase() + '@store-review.example.test';
   await page.locator('input[type=email]').fill(email);
-  await page.locator('input[type=password]').fill(password);
   await page.getByRole('button', { name: 'Log In', exact: true }).click();
   await page.getByTestId('otp-input').fill(code);
   await page.getByRole('button', { name: 'Confirm' }).click();
@@ -45,7 +43,7 @@ async function screen(page, path, filename, ready) {
   await ready();
   await page.evaluate(() => document.fonts.ready);
   await page.waitForLoadState('networkidle');
-  if (page.url() !== origin + path || (await page.locator('input[type=password]').count()))
+  if (page.url() !== origin + path || (await page.locator('input[autocomplete=username]').count()))
     throw new Error();
   // Check only text actually in the viewport. The full public policy includes
   // a support contact outside the captured permission guide.

@@ -5,7 +5,6 @@ import type { MailTemplateId } from '../mail/templates/mail-template.types';
 const purposes = {
   'auth.registration_otp': { ar: 'رمز إكمال التسجيل', en: 'sign-up code' },
   'auth.login_otp': { ar: 'رمز تسجيل الدخول', en: 'sign-in code' },
-  'auth.password_reset_otp': { ar: 'رمز استعادة كلمة المرور', en: 'password reset code' },
   'auth.phone_verification_otp': { ar: 'رمز تأكيد رقم الهاتف', en: 'phone verification code' },
 } as const satisfies Partial<Record<MailTemplateId, { ar: string; en: string }>>;
 

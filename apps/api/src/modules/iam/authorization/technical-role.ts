@@ -1,7 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { TECHNICAL_SYSTEM_ROLE, type PrismaTx } from '@homeservicemarketplace/database';
 
-/** Only this exact membership is eligible for the separate password sign-in. */
+/** Only this exact membership is eligible for dedicated team account administration. */
 export function isDedicatedTechnicalAccount(roles: readonly string[]): boolean {
   return roles.length === 1 && roles[0] === TECHNICAL_SYSTEM_ROLE.name;
 }

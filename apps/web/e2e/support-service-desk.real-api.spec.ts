@@ -35,10 +35,9 @@ interface Actor extends Account {
 async function requester(firstName: string, lastName: string): Promise<Actor> {
   const jar = newJar();
   const email = `support-desk-${key()}@itest.local`;
-  const password = `Support-${key()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
-    body: { email, password, firstName, lastName, legalAcceptance: LEGAL_ACCEPTANCE },
+    body: { email, firstName, lastName, legalAcceptance: LEGAL_ACCEPTANCE },
   });
   expect(registered.status, 'A fresh requester registers through the public endpoint').toBe(202);
   const verified = await api(jar, '/v1/auth/verify-otp', {
@@ -48,7 +47,7 @@ async function requester(firstName: string, lastName: string): Promise<Actor> {
   expect(verified.status).toBe(200);
   const me = await api<{ id: string }>(jar, '/v1/auth/me');
   expect(me.status).toBe(200);
-  return { email, password, jar, profileId: '', userId: me.body.id };
+  return { email, jar, profileId: '', userId: me.body.id };
 }
 
 async function operator(firstName: string): Promise<Actor> {

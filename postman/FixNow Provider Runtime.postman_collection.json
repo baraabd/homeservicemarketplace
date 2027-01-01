@@ -44,7 +44,7 @@
             "url": "{{apiUrl}}/{{apiVersion}}/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+              "raw": "{\n  \"email\": \"{{customerEmail}}\"\n}"
             }
           },
           "event": [
@@ -84,7 +84,7 @@
             "url": "{{apiUrl}}/{{apiVersion}}/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{providerEmail}}\",\n  \"password\": \"{{providerPassword}}\"\n}"
+              "raw": "{\n  \"email\": \"{{providerEmail}}\"\n}"
             }
           },
           "event": [
@@ -121,7 +121,7 @@
             "url": "{{apiUrl}}/{{apiVersion}}/auth/login",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+              "raw": "{\n  \"email\": \"{{adminEmail}}\"\n}"
             }
           },
           "event": [

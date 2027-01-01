@@ -27,12 +27,10 @@ const BASE_URL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 async function registerSeeker(): Promise<Account> {
   const jar = newJar();
   const email = `r07-seeker-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  const password = `R07-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'R07',
       lastName: 'Seeker',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -44,7 +42,7 @@ async function registerSeeker(): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'R07 seeker OTP should verify').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 async function applySession(context: BrowserContext, jar: Jar): Promise<void> {

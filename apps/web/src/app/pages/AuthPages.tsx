@@ -2,6 +2,7 @@ import { lazy, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth-provider';
+import type { OtpChannel } from '../../lib/auth-channel';
 import {
   clearSignupPhone,
   peekSignupPhone,
@@ -39,9 +40,9 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const { login, user, verifyOtp, resendOtp } = useAuth();
   const state = location.state as {
+    channelChoice?: OtpChannel;
     registered?: boolean;
     returnTo?: string;
-    email?: string;
     // Some internal navigations (e.g. an "Admin login" button on a
     // landing page) can pass an explicit experience id so the theme
     // resolves without waiting for sessionStorage to kick in.
@@ -62,22 +63,20 @@ export function LoginPage() {
   });
 
   return (
-    <AuthConfigurationGate experience={experience}>
+    <AuthConfigurationGate initialChoice={state?.channelChoice}>
       {(channel, whatsappAvailable, configuration) => (
         <LoginScreen
           configuration={configuration}
           channel={channel}
           whatsappAvailable={whatsappAvailable}
           experience={experience}
-          onLogin={async (identity, password, selectedChannel) => {
+          onLogin={async (identity, selectedChannel) => {
             return login(
-              selectedChannel === 'whatsapp'
-                ? { phoneNumber: identity }
-                : { email: identity, password },
+              selectedChannel === 'whatsapp' ? { phoneNumber: identity } : { email: identity },
             );
           }}
-          onOtpVerify={async (challengeId: string, code: string) => {
-            await verifyOtp(challengeId, code);
+          onOtpVerify={async (challengeId, code, signup) => {
+            await verifyOtp(challengeId, code, signup);
             // After OTP verify the auth provider has refetched /me. The
             // destination resolver applies the full precedence chain;
             // experienceId is the load-bearing fallback when no intent
@@ -103,18 +102,17 @@ export function LoginPage() {
           onChannelChanged={() =>
             queryClient.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY })
           }
-          onRecoverVerification={(email) =>
-            navigate('/check-email', { state: { app: experience.id, returnTo, email } })
-          }
           onSignUp={(phoneNumber) => {
             // A phone may be carried only in memory. React Router history.state
             // can persist across reloads and must not hold sensitive contact.
             prepareSignupPhone(phoneNumber);
-            navigate('/signup', { state: { app: experience.id, returnTo } });
+            const channelChoice = phoneNumber
+              ? 'whatsapp'
+              : configuration.status === 'ready'
+                ? configuration.choice
+                : undefined;
+            navigate('/signup', { state: { app: experience.id, returnTo, channelChoice } });
           }}
-          onForgotPassword={() =>
-            navigate('/forgot-password', { state: { app: experience.id, returnTo } })
-          }
           banner={justRegistered ? 'Your account is ready. Sign in to continue.' : undefined}
         />
       )}
@@ -131,6 +129,7 @@ export function LoginPage() {
 export function SignUpPage() {
   const location = useLocation();
   const state = location.state as {
+    channelChoice?: OtpChannel;
     app?: 'seeker' | 'provider' | 'admin';
     returnTo?: string;
   } | null;
@@ -141,7 +140,7 @@ export function SignUpPage() {
   const experience = useAuthExperience({ explicit: state?.app, returnTo });
 
   return (
-    <AuthConfigurationGate experience={experience}>
+    <AuthConfigurationGate initialChoice={state?.channelChoice}>
       {(channel, whatsappAvailable, configuration) => (
         <AsyncBoundary>
           <SignUpFlow

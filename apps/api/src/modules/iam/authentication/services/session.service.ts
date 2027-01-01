@@ -263,8 +263,7 @@ export class SessionService {
   }
 
   // `tx` lets a caller revoke every session as part of a larger atomic unit
-  // (e.g. password reset revokes sessions in the SAME transaction that
-  // consumes the token and rewrites the password hash). Omit it for
+  // (e.g. administrative suspension). Omit it for
   // standalone revocation (logout-all).
   async revokeAllForUser(
     userId: string,

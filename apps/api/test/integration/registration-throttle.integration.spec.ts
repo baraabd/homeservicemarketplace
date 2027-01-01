@@ -49,9 +49,17 @@ d('Registration throttle — aggregate budget across API instances (real Redis)'
 
   // One RegistrationThrottleService per simulated API instance. They share
   // only Redis — never a JS object.
+  const owned = new Set<string>();
   function makeInstance() {
     const redisService = { getClient: () => client };
     const store = new RateLimitStore(redisService, config);
+    const consume = store.consume.bind(store);
+    store.consume = (params: { bucket: string; identity: string }) => {
+      const key = `rl:${params.bucket}:${params.identity}`;
+      owned.add(key);
+      owned.add(key + ':blocked');
+      return consume(params);
+    };
     return new RegistrationThrottleService(store, config);
   }
 
@@ -60,7 +68,6 @@ d('Registration throttle — aggregate budget across API instances (real Redis)'
     client = new Redis({
       host: process.env.REDIS_HOST ?? 'localhost',
       port: Number(process.env.REDIS_PORT ?? 6379),
-      password: process.env.REDIS_PASSWORD || undefined,
       db: Number(process.env.REDIS_DB ?? 0),
       maxRetriesPerRequest: 3,
     });
@@ -75,8 +82,7 @@ d('Registration throttle — aggregate budget across API instances (real Redis)'
 
   afterAll(async () => {
     if (client) {
-      const keys = await client.keys(`rl:auth:register:*${runId}*`);
-      if (keys.length > 0) await client.del(...keys);
+      if (owned.size > 0) await client.del(...owned);
       await client.quit();
     }
   });

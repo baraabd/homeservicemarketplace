@@ -13,7 +13,7 @@ function makeUser(over: Partial<User> = {}): User {
   return {
     id: 'u-1',
     email: 'ada@example.com',
-    passwordHash: null,
+    publicCode: 'U274M9K2X',
     firstName: 'Ada',
     lastName: 'Lovelace',
     isActive: true,
@@ -26,7 +26,6 @@ function makeUser(over: Partial<User> = {}): User {
     mfaEnabled: false,
     mfaEnrolledAt: null,
     mfaSecret: null,
-    passwordUpdatedAt: null,
     status: 'ACTIVE',
     ...over,
   } as User;

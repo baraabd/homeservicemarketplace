@@ -63,7 +63,6 @@ gated('Account deletion with real OTP, CSRF, PostgreSQL and Redis', () => {
           status: 'DELETED',
           isActive: false,
           deletedAt: expect.any(Date),
-          passwordHash: null,
           phoneNumber: null,
           email: expect.stringMatching(/@deleted\.invalid$/),
         });

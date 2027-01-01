@@ -21,7 +21,9 @@ it('submits a normalized code to the real client and opens only the selected req
   expect(calls).toBe(0);
   fireEvent.change(field, { target: { value: ' r-27 8k4M2P ' } });
   fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-  await screen.findByText(record.title);
+  await screen.findByText('عُثر على الطلب');
+  expect(screen.getByText(code).textContent).toBe(code);
+  expect(screen.queryByText(record.title)).toBeNull();
   expect(calls).toBe(1);
   expect(document.body.innerHTML).not.toContain(record.id);
   expect(document.body.innerHTML).not.toContain(record.description);
@@ -44,7 +46,8 @@ it.each([
     expect(field.value).toBe(code);
     server.use(http.get(endpoint, () => HttpResponse.json({ ...record, title: null })));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await screen.findByText(record.service);
+    await screen.findByText('Request found');
+    expect(screen.queryByText(record.service)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   },
 );

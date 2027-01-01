@@ -164,8 +164,6 @@ export class AuditService {
       this.logger.error({
         msg: 'audit.write.failed',
         type: input.type,
-        requestId: input.requestId ?? undefined,
-        err: (err as Error).message,
       });
       throw err;
     }

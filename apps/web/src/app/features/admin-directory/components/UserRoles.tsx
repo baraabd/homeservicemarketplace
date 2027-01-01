@@ -271,13 +271,13 @@ export function UserRoles({
         <>
           <p>
             {isAr
-              ? 'يدخل التقني إلى هذا الحساب بكلمة مرور فقط، لذلك يبقى مخصصًا لمتابعة الأعطال. لإضافة أدوار أخرى، استخدم حسابًا منفصلًا ببيانات تواصل موثّقة.'
-              : 'This password-only account is dedicated to incident response. Use a separate account with a verified contact for other roles.'}
+              ? 'هذا الحساب مخصصًا لمتابعة الأعطال. لإضافة أدوار أخرى، استخدم حسابًا منفصلًا ببيانات تواصل موثّقة.'
+              : 'This account is dedicated to incident response. Use a separate account with a verified contact for other roles.'}
           </p>
           <p>
             {isAr
-              ? 'يمكنك إيقاف هذا الحساب أو إعادة تفعيله أو تغيير كلمة مروره من إعدادات الفريق.'
-              : 'Use team settings to deactivate, reactivate or reset the password for this account.'}
+              ? 'يمكنك إيقاف هذا الحساب أو إعادة تفعيله من إعدادات الفريق.'
+              : 'Use team settings to deactivate or reactivate this account.'}
           </p>
           <Link className={directoryButton} to="/admin/settings/technical-team">
             {isAr ? 'إدارة الحسابات التقنية' : 'Manage technical accounts'}

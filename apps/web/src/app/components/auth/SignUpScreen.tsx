@@ -1,9 +1,9 @@
 import { PrivacyChoices } from '../../features/tracking/PrivacyChoices';
 import { ProviderAssistance } from '../../features/tracking/ProviderAssistance';
-import { authFailure, beforeChallenge, progress } from '../../../lib/tracking/registration';
-import { getChoice, observeChoice, sessionHeader } from '../../../lib/tracking/consent';
-import { Suspense, lazy, useSyncExternalStore, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, CheckCircle2, Lock, Mail, User } from 'lucide-react';
+import { authFailure, progress } from '../../../lib/tracking/registration';
+import { getChoice, observeChoice } from '../../../lib/tracking/consent';
+import { Suspense, lazy, useSyncExternalStore, useEffect, useRef, useState } from 'react';
+import { ArrowRight, CheckCircle2, Mail, User } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CURRENT_LEGAL_DOCUMENTS,
@@ -11,21 +11,18 @@ import {
   type LegalAcceptanceInput,
 } from '@homeservicemarketplace/contracts';
 import { Button } from '../ds/Button';
-import { PasswordVisibilityButton } from './PasswordVisibilityButton';
 import { TextField } from '../ds/TextField';
 import { useLang } from '../../i18n/LanguageContext';
-import { getLegalDocuments } from '../../../lib/auth-api';
+import { getLegalDocuments, type LoginInput, type SignupDetails } from '../../../lib/auth-api';
 import {
   SIGNUP_CONSENT_COPY,
   clearSignupDraft,
   legalRefusalReason,
-  readSignupDraft,
-  writeSignupDraft,
 } from '../../features/legal/signup-consent';
 import type { OtpChannel } from '../../../lib/auth-channel';
 import { PhoneIdentityField } from './PhoneIdentityField';
 import { toE164Phone, isValidPhoneIdentity } from '../../../lib/phone-identity';
-import { AuthChannelNotice, type AuthConfigurationState } from './AuthChannelNotice';
+import { SwitchChannel, AuthChannelNotice, type AuthConfigurationState } from './AuthChannelNotice';
 import {
   extractAuthError,
   otpRecoveryAction,
@@ -49,44 +46,6 @@ const PolicyDialog = lazy(() =>
   })),
 );
 
-// ─── Password Strength ────────────────────────────────────────────────────────
-function PasswordStrength({ password }: { password: string }) {
-  const score =
-    (password.length >= 8 ? 1 : 0) +
-    (/[A-Z]/.test(password) ? 1 : 0) +
-    (/[0-9]/.test(password) ? 1 : 0) +
-    (/[^A-Za-z0-9]/.test(password) ? 1 : 0);
-
-  const config = [
-    { label: 'Too short', labelAr: 'قصير جداً', color: 'bg-slate-200' },
-    { label: 'Weak', labelAr: 'ضعيفة', color: 'bg-red-500' },
-    { label: 'Fair', labelAr: 'مقبولة', color: 'bg-amber-500' },
-    { label: 'Good', labelAr: 'جيدة', color: 'bg-yellow-400' },
-    { label: 'Strong', labelAr: 'قوية', color: 'bg-green-500' },
-  ];
-
-  const { lang } = useLang();
-  if (!password) return null;
-
-  return (
-    <div className="flex items-center gap-3 mt-1.5 px-1">
-      <div className="flex gap-1 flex-1">
-        {[1, 2, 3, 4].map((level) => (
-          <div
-            key={level}
-            className={`flex-1 h-1 rounded-full transition-all duration-300 ${
-              level <= score ? config[score].color : 'bg-slate-200'
-            }`}
-          />
-        ))}
-      </div>
-      <span className="text-slate-500 flex-shrink-0" style={{ fontSize: '11px', fontWeight: 500 }}>
-        {lang === 'ar' ? config[score].labelAr : config[score].label}
-      </span>
-    </div>
-  );
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // SIGN UP SCREEN — server-selected identity, credentials, then OTP verification.
 // Country is suggested from device settings; precise location remains opt-in.
@@ -98,17 +57,16 @@ interface SignUpProps {
   /** Optional login-screen carry-over; never an assertion that the number is registered. */
   initialPhoneNumber?: string;
   onBack: () => void;
-  onRecoverVerification?: (email: string) => void;
+  onVerifiedSignup?: (details: SignupDetails) => Promise<void>;
   // Parent POSTs the credentials, receives the OTP challenge, and returns
   // it so this screen can drive Step 3. Session issuance happens via the
   // OTP callbacks below, NOT here.
-  onCredentialsSubmit: (data: {
-    name: string;
-    email?: string;
-    phoneNumber?: string;
-    password: string;
-    legalAcceptance: LegalAcceptanceInput;
-  }) => Promise<LoginOtpChallenge>;
+  onCredentialsSubmit?: (
+    data: LoginInput & {
+      name: string;
+      legalAcceptance: LegalAcceptanceInput;
+    },
+  ) => Promise<LoginOtpChallenge>;
   onOtpVerify: (challengeId: string, code: string) => Promise<void>;
   onOtpResend: (challengeId: string) => Promise<{ expiresInSeconds: number }>;
   // Sprint 5.1.1: experience-aware theming. See LoginScreen prop
@@ -122,7 +80,7 @@ export function SignUpScreen({
   whatsappAvailable = false,
   initialPhoneNumber,
   onBack,
-  onRecoverVerification,
+  onVerifiedSignup,
   onCredentialsSubmit,
   onOtpVerify,
   onOtpResend,
@@ -133,40 +91,19 @@ export function SignUpScreen({
   const role = experience.id === 'provider' ? 'provider' : 'customer';
   const consent = useSyncExternalStore(observeChoice, getChoice);
   const track = consent.analytics && experience.id !== 'admin';
-  const delivery = useRef<{ session?: string; sent: Promise<boolean> }>();
   useEffect(() => {
     if (track) void progress(role, 'signup_started');
   }, [track, role, consent]);
 
-  // K02 — a non-secret draft (never the password) survives a reload or a
-  // visit to a full policy page; the in-place policy dialog keeps everything
-  // in memory, so it needs no storage at all.
-  const draft = useMemo(readSignupDraft, []);
-  // A phone is not persisted across reloads for privacy. A restored WhatsApp
-  // draft without that contact must restart at the phone field, never render a
-  // disabled Create Account button with no explanation of what is missing.
-  const [step, setStep] = useState<number>(draft?.step ?? 1); // 1 = info, 2 = credentials, 3 = OTP
-  // The initial channel can be the fallback while /auth/config loads.
-  // Decide whether a resumed WhatsApp step needs phone re-entry only after
-  // the server-selected channel has been confirmed. Email drafts still resume
-  // their credentials step, even if the configuration request first failed.
-  const [restoredChannelResolved, setRestoredChannelResolved] = useState(false);
-  if (!restoredChannelResolved && configuration.status === 'ready') {
-    setRestoredChannelResolved(true);
-    if (channel === 'whatsapp' && draft?.step === 2 && !initialPhoneNumber) {
-      setStep(1);
-    }
-  }
-  const [name, setName] = useState(draft?.name ?? '');
+  useEffect(() => clearSignupDraft(), []);
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState('');
   // Phone is split into a dial code the user can override + the local number.
   const [countryCode, setCountryCode] = useState('');
   // The phone carries between login and signup only in in-memory router state.
   // Never restore it from sessionStorage or any other persistent browser store.
   const [localNumber, setLocalNumber] = useState(initialPhoneNumber ?? '');
-  const [email, setEmail] = useState(draft?.email ?? '');
-  const [password, setPassword] = useState('');
-  const [recoveringPhone, setRecoveringPhone] = useState<string | null>(null);
-  const [showPw, setShowPw] = useState(false);
+  const [email, setEmail] = useState('');
   const [acceptance, setAcceptance] = useState<LegalAcceptanceInput | null>(null);
   const [policyOpen, setPolicyOpen] = useState<'terms' | 'privacy' | null>(null);
   const legalQuery = useQuery({
@@ -194,9 +131,6 @@ export function SignUpScreen({
   }, [acceptance, agreed]);
   const consentCopy = SIGNUP_CONSENT_COPY[lang === 'ar' ? 'ar' : 'en'];
 
-  useEffect(() => {
-    if (step < 3) writeSignupDraft({ step, name, email });
-  }, [step, name, email]);
   const [isLoading, setIsLoading] = useState(false);
   const [signUpError, setSignUpError] = useState<string | undefined>();
   const [challenge, setChallenge] = useState<LoginOtpChallenge | null>(null);
@@ -210,18 +144,19 @@ export function SignUpScreen({
   const requestFlight = useRef(false);
 
   const phoneNumber = toE164Phone(countryCode, localNumber);
-  const recoveringRegistration = channel === 'whatsapp' && recoveringPhone === phoneNumber;
   const configurationReady = configuration.status === 'ready';
   const canStep1 =
     configurationReady &&
     name.trim().length > 2 &&
-    (channel === 'email' || (whatsappAvailable && isValidPhoneIdentity(countryCode, localNumber)));
+    (onVerifiedSignup ||
+      channel === 'email' ||
+      (whatsappAvailable && isValidPhoneIdentity(countryCode, localNumber)));
   const canStep2 =
     configurationReady &&
-    (channel === 'whatsapp'
-      ? whatsappAvailable && isValidPhoneIdentity(countryCode, localNumber)
-      : email.includes('@')) &&
-    password.length >= 12 &&
+    (onVerifiedSignup ||
+      (channel === 'whatsapp'
+        ? whatsappAvailable && isValidPhoneIdentity(countryCode, localNumber)
+        : /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email.trim()))) &&
     agreed &&
     legalReady;
 
@@ -229,11 +164,7 @@ export function SignUpScreen({
     if (!configurationReady || requestFlight.current) return;
     if (step === 1) {
       if (!canStep1) return;
-      if (track && channel === 'whatsapp') {
-        const sent = progress(role, 'contact_entered', phoneNumber);
-        delivery.current = { session: sessionHeader(), sent };
-      }
-      setShowPw(false);
+
       setStep(2);
       return;
     }
@@ -243,25 +174,25 @@ export function SignUpScreen({
       setSignUpError(undefined);
       try {
         if (!canStep2 || !acceptance) return;
-        if (track) {
-          const sent =
-            channel === 'whatsapp' && delivery.current?.session === sessionHeader()
-              ? delivery.current?.sent
-              : undefined;
-          await beforeChallenge(role, channel === 'whatsapp' ? phoneNumber : email.trim(), sent);
+        if (onVerifiedSignup) {
+          const [firstName, ...rest] = name.trim().split(/\s+/u);
+          await onVerifiedSignup({
+            firstName,
+            lastName: rest.join(' ') || firstName,
+            legalAcceptance: acceptance,
+          });
+          return;
         }
+        if (!onCredentialsSubmit) return;
         const issued = await onCredentialsSubmit({
           name,
           ...(channel === 'whatsapp' ? { phoneNumber } : { email: email.trim() }),
-          password,
           legalAcceptance: acceptance,
         });
         if (!Number.isFinite(issued.expiresInSeconds) || issued.expiresInSeconds <= 0)
           throw new Error('The verification request could not be confirmed.');
         if (track) void progress(role, 'otp_sent');
         clearSignupDraft();
-        setShowPw(false);
-        if (channel === 'whatsapp') setPassword('');
         setChallenge({ ...issued, channel: issued.channel ?? channel });
         setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
         setCodeRevision((current) => current + 1);
@@ -364,13 +295,8 @@ export function SignUpScreen({
     }
   };
 
-  const restartWhatsAppRegistration = () => {
+  const restartRegistration = () => {
     if (requestFlight.current) return;
-    // An expired or neutral challenge cannot be resent. The existing signup
-    // endpoint can recover a pending phone only after checking its password.
-    setRecoveringPhone(phoneNumber);
-    setPassword('');
-    setShowPw(false);
     setChallenge(null);
     setExpiresAt(undefined);
     setOtpError(undefined);
@@ -381,8 +307,9 @@ export function SignUpScreen({
   };
 
   const handleBack = () => {
-    if (step === 3 && (challenge?.channel ?? channel) === 'whatsapp') {
-      restartWhatsAppRegistration();
+    if (requestFlight.current) return;
+    if (step === 3) {
+      restartRegistration();
     } else if (step > 1) {
       setStep((current) => current - 1);
     } else {
@@ -424,7 +351,11 @@ export function SignUpScreen({
     );
   }
 
-  const stepLabels = [t('accountInfo'), t('createAccount'), t('verification')];
+  const stepLabels = [
+    t('accountInfo'),
+    t('createAccount'),
+    ...(onVerifiedSignup ? [] : [t('verification')]),
+  ];
 
   return (
     <SwipeableScreen onBack={handleBack}>
@@ -506,7 +437,7 @@ export function SignUpScreen({
             ))}
           </div>
 
-          {step < 3 && (
+          {step < 3 && !onVerifiedSignup && (
             <div className="mb-4">
               <AuthChannelNotice
                 channel={channel}
@@ -528,7 +459,7 @@ export function SignUpScreen({
                 hint={t('nameOnId')}
               />
 
-              {channel === 'whatsapp' && (
+              {!onVerifiedSignup && channel === 'whatsapp' && (
                 <PhoneIdentityField
                   experience={experience.id}
                   countryCode={countryCode}
@@ -537,17 +468,30 @@ export function SignUpScreen({
                   onNumberChange={setLocalNumber}
                 />
               )}
+              {!onVerifiedSignup && (
+                <SwitchChannel
+                  channel={channel}
+                  available={whatsappAvailable}
+                  configuration={configuration}
+                  disabled={isLoading}
+                  onChange={() => {
+                    setAcceptance(null);
+                    setSignUpError(undefined);
+                  }}
+                />
+              )}
             </div>
           )}
 
           {/* ── Step 2: Account Credentials ── */}
           {step === 2 && (
             <div className="flex flex-col gap-4">
-              {channel === 'email' ? (
+              {onVerifiedSignup ? null : channel === 'email' ? (
                 <TextField
                   label={t('emailAddress')}
                   type="email"
-                  autoComplete="email"
+                  autoComplete="username webauthn"
+                  disabled={isLoading}
                   value={email}
                   onChange={setEmail}
                   leadingIcon={<Mail size={16} />}
@@ -556,7 +500,7 @@ export function SignUpScreen({
                 <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-950">
                   <p>{lang === 'ar' ? 'رقم واتساب' : 'WhatsApp number'}</p>
                   <p dir="ltr" className="mt-1 font-semibold">
-                    {phoneNumber}
+                    {'•••• ' + phoneNumber.slice(-3)}
                   </p>
                   <button
                     type="button"
@@ -567,33 +511,6 @@ export function SignUpScreen({
                   </button>
                 </div>
               )}
-              {recoveringRegistration && (
-                <p role="status" className="text-sm text-slate-700">
-                  {lang === 'ar'
-                    ? 'لاستكمال التسجيل وطلب رمز جديد، أدخل كلمة المرور التي اخترتها لهذا الرقم.'
-                    : 'To continue registration and request a new code, enter the password you chose for this number.'}
-                </p>
-              )}
-              <div>
-                <TextField
-                  label={t('password')}
-                  contrast="strong"
-                  type={showPw ? 'text' : 'password'}
-                  autoComplete={recoveringRegistration ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={setPassword}
-                  leadingIcon={<Lock size={16} />}
-                  hint={t('minPassword')}
-                  trailingIcon={
-                    <PasswordVisibilityButton
-                      visible={showPw}
-                      onToggle={() => setShowPw((visible) => !visible)}
-                    />
-                  }
-                />
-                <PasswordStrength password={password} />
-              </div>
-
               <div className="flex flex-col gap-2" data-testid="signup-consent">
                 <div className="flex items-start gap-3">
                   <input
@@ -684,49 +601,29 @@ export function SignUpScreen({
           {/* ── Step 3: Email OTP verification ── */}
           {step === 3 && challenge && (
             <DeferredOtpPanel
-              email={
-                challenge.maskedDestination ??
-                ((challenge.channel ?? channel) === 'whatsapp' ? phoneNumber : email.trim())
-              }
               channel={challenge.channel ?? channel}
               codeLength={challenge.codeLength}
               expiresAt={expiresAt}
               codeRevision={codeRevision}
               onVerify={handleOtpVerify}
               onResend={handleOtpResend}
-              onRequestNewCode={
-                (challenge.channel ?? channel) === 'whatsapp'
-                  ? restartWhatsAppRegistration
-                  : undefined
-              }
+              onRequestNewCode={restartRegistration}
               isVerifying={isVerifying}
               isResending={isResending}
               verifyError={otpError}
               recovery={otpRecovery}
               resendNotice={resendNotice}
               experience={experience}
-              onRestart={() => {
-                if ((challenge.channel ?? channel) === 'whatsapp') restartWhatsAppRegistration();
-                else if (onRecoverVerification) onRecoverVerification(email.trim());
-                else onBack();
-              }}
-              restartLabel={
-                (challenge.channel ?? channel) === 'whatsapp'
-                  ? lang === 'ar'
-                    ? 'استكمال التسجيل'
-                    : 'Continue registration'
-                  : lang === 'ar'
-                    ? 'طلب رابط تحقق بدلاً من الرمز'
-                    : 'Use a verification link instead'
-              }
+              onRestart={restartRegistration}
+              restartLabel={lang === 'ar' ? 'استكمال التسجيل' : 'Continue registration'}
             />
           )}
 
           {step === 3 && challenge && (challenge.channel ?? channel) === 'email' && (
             <p className="mt-4 text-center text-sm text-slate-600">
               {lang === 'ar'
-                ? 'لم يصلك الرمز؟ تحقّق من البريد غير المرغوب فيه. إذا سبق أن سجّلت بهذا البريد، استخدم كلمة مرورك الأصلية عند تسجيل الدخول.'
-                : 'No code? Check your junk folder. If you already signed up with this address, sign in with your original password.'}{' '}
+                ? 'لم يصلك الرمز؟ تحقّق من البريد غير المرغوب فيه.'
+                : 'No code? Check your junk folder.'}{' '}
               <button
                 type="button"
                 disabled={isVerifying || isResending}
@@ -750,11 +647,9 @@ export function SignUpScreen({
                 ? name.trim().length <= 2
                   ? 'name'
                   : 'contact'
-                : channel === 'email' && !email.includes('@')
+                : !onVerifiedSignup && channel === 'email' && !email.includes('@')
                   ? 'contact'
-                  : password.length < 12
-                    ? 'password'
-                    : 'consent'
+                  : 'consent'
             }
             className="bg-white border-t border-slate-100 px-6 py-4 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
           >
@@ -770,6 +665,7 @@ export function SignUpScreen({
             <Button
               variant="primary"
               tone={experience.id}
+              loadingLabel={lang === 'ar' ? 'يرجى الانتظار…' : 'Please wait…'}
               state={
                 isLoading
                   ? 'loading'
@@ -781,13 +677,7 @@ export function SignUpScreen({
               onClick={goNext}
               leadingIcon={step < 2 ? <ArrowRight size={16} /> : <CheckCircle2 size={16} />}
             >
-              {step === 2
-                ? recoveringRegistration
-                  ? lang === 'ar'
-                    ? 'طلب رمز جديد'
-                    : 'Request a new code'
-                  : t('register')
-                : t('next')}
+              {step === 2 ? t('register') : t('next')}
             </Button>
             <p className="text-center text-slate-600 mt-3" style={{ fontSize: '12px' }}>
               {t('alreadyHaveAccount')}{' '}

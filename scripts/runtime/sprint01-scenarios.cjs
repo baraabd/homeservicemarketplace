@@ -3,7 +3,7 @@
 // Sprint 01 remediation — the security scenarios themselves.
 //
 // Every scenario runs against LIVE API instances. Nothing here is mocked; the
-// only accommodation for automation is reading OTP codes and reset links back
+// only accommodation for automation is reading OTP codes back
 // out of the SMTP sink, which keeps AUTH_REQUIRE_EMAIL_VERIFICATION=true so the
 // real flow is what gets proved.
 //
@@ -24,14 +24,12 @@ async function run(h) {
     loginExisting,
     latestMailFor,
     otpFrom,
-    resetTokenFrom,
     openSocket,
     awaitDisconnect,
     sleep,
     nextEmail,
     A,
     B,
-    PASSWORD,
     RUN,
   } = h;
 
@@ -57,14 +55,12 @@ async function run(h) {
     loginExisting,
     latestMailFor,
     otpFrom,
-    resetTokenFrom,
     openSocket,
     awaitDisconnect,
     sleep,
     nextEmail,
     A,
     B,
-    PASSWORD,
     RUN,
   ];
 }
@@ -97,7 +93,7 @@ async function bootstrapAdmin(h) {
 // ─── D-1 ─────────────────────────────────────────────────────────────────────
 
 async function d1RegistrationThrottle(h) {
-  const { Client, check, section, resetRateLimits, A, B, PASSWORD, RUN, LEGAL_ACCEPTANCE } = h;
+  const { Client, check, section, resetRateLimits, A, B, RUN, LEGAL_ACCEPTANCE } = h;
   section('D-1 — production-safe registration rate limiting');
 
   // Each sub-scenario uses a distinct forwarded identity so the buckets do not
@@ -115,7 +111,6 @@ async function d1RegistrationThrottle(h) {
   for (let i = 1; i <= 6; i += 1) {
     const res = await client.post('/v1/auth/register', {
       email: `d1-${RUN}-${i}@harness.local`,
-      password: PASSWORD,
       firstName: 'Rate',
       lastName: 'Limit',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -155,7 +150,6 @@ async function d1RegistrationThrottle(h) {
     const instance = new Client(i % 2 === 1 ? A : B, `alt-${i}`);
     const res = await instance.post('/v1/auth/register', {
       email: `d1-alt-${RUN}-${i}@harness.local`,
-      password: PASSWORD,
       firstName: 'Alt',
       lastName: 'Instance',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -181,14 +175,12 @@ async function d1RegistrationThrottle(h) {
   const probe = new Client(A, 'probe');
   const known = await probe.post('/v1/auth/register', {
     email: `d1-${RUN}-1@harness.local`, // registered in the first block
-    password: PASSWORD,
     firstName: 'Known',
     lastName: 'Probe',
     legalAcceptance: LEGAL_ACCEPTANCE,
   });
   const unknown = await probe.post('/v1/auth/register', {
     email: `d1-never-${RUN}@harness.local`,
-    password: PASSWORD,
     firstName: 'Unknown',
     lastName: 'Probe',
     legalAcceptance: LEGAL_ACCEPTANCE,
@@ -208,7 +200,6 @@ async function d1RegistrationThrottle(h) {
     '/v1/auth/register',
     {
       email: `d1-forged-${RUN}@harness.local`,
-      password: PASSWORD,
       firstName: 'Forged',
       lastName: 'Header',
     },
@@ -224,18 +215,7 @@ async function d1RegistrationThrottle(h) {
 // ─── D-2 ─────────────────────────────────────────────────────────────────────
 
 async function d2TokenRevocation(h) {
-  const {
-    check,
-    section,
-    signUpAndLogin,
-    loginExisting,
-    latestMailFor,
-    resetTokenFrom,
-    Client,
-    A,
-    B,
-    PASSWORD,
-  } = h;
+  const { check, section, signUpAndLogin, loginExisting, Client, A, B } = h;
   section('D-2 — immediate access-token revocation');
 
   // ── single-session logout ──────────────────────────────────────────────────
@@ -308,44 +288,6 @@ async function d2TokenRevocation(h) {
     { status: afterOnB.status, code: afterOnB.code },
   );
   void xEmail;
-
-  // ── password reset ─────────────────────────────────────────────────────────
-  const { email: rEmail, client: rClient } = await signUpAndLogin(A, 'd2-reset', 'reset');
-  const rSecond = await loginExisting(A, rEmail, 'reset-2');
-  const preReset1 = rClient.snapshot();
-  const preReset2 = rSecond.snapshot();
-
-  const anonymous = new Client(A, 'anon');
-  const forgot = await anonymous.post('/v1/auth/forgot-password', { email: rEmail });
-  check('D-2 forgot-password is accepted', forgot.status === 202, { status: forgot.status });
-
-  const resetToken = await latestMailFor(rEmail, resetTokenFrom);
-  const reset = await anonymous.post('/v1/auth/reset-password', {
-    token: resetToken,
-    newPassword: `${PASSWORD}-rotated`,
-  });
-  check('D-2 password reset succeeds', reset.status === 200, { status: reset.status });
-
-  for (const [label, snap] of [
-    ['session 1', preReset1],
-    ['session 2', preReset2],
-  ]) {
-    const probe = new Client(A, `reset-${label}`);
-    probe.restore(snap);
-    const res = await probe.get(PROTECTED, { absorb: false });
-    check(
-      `D-2 pre-reset ${label} access token returns 401 immediately after password reset`,
-      res.status === 401,
-      { status: res.status, code: res.code },
-    );
-    // The refresh token issued with it must be dead too.
-    const refreshed = await probe.post('/v1/auth/refresh', undefined, { absorb: false });
-    check(
-      `D-2 pre-reset ${label} refresh token is rejected after password reset`,
-      refreshed.status === 401,
-      { status: refreshed.status, code: refreshed.code },
-    );
-  }
 
   // ── refresh rotation invalidates the replaced token ────────────────────────
   const { client: rotClient } = await signUpAndLogin(A, 'd2-rotate', 'rotate');
@@ -897,11 +839,9 @@ async function customerLifecycle(h) {
 
   const me = await client.get(PROTECTED);
   check('Customer: /auth/me works', me.status === 200, { status: me.status });
-  check(
-    'Customer: /auth/me leaks no credential material',
-    !('passwordHash' in (me.body ?? {})) && !('mfaSecret' in (me.body ?? {})),
-    { keys: Object.keys(me.body ?? {}) },
-  );
+  check('Customer: /auth/me leaks no credential material', !('mfaSecret' in (me.body ?? {})), {
+    keys: Object.keys(me.body ?? {}),
+  });
 
   check(
     'Customer: can read their own profile',
@@ -944,7 +884,6 @@ async function customerLifecycle(h) {
   for (const field of ['role', 'roles', 'status', 'isAdmin', 'userId', 'permissions']) {
     const payload = {
       email: `inject-${field}-${h.RUN}@harness.local`,
-      password: h.PASSWORD,
       firstName: 'Inject',
       lastName: 'Probe',
       legalAcceptance: LEGAL_ACCEPTANCE,

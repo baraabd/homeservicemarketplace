@@ -233,16 +233,41 @@ describe('EditProfilePage — Save Changes persists', () => {
     expect(screen.queryByText(/bio too long/i)).toBeNull();
   });
 
-  it('email field stays read-only (legacy hardcoded address never appears)', async () => {
-    mock.onGet('/v1/auth/session').reply(200, MOCK_ME_ADA);
-    mock.onGet('/v1/me/profile').reply(200, { profile: MOCK_PROFILE });
+  it('changes email via a verified challenge without sending a profile patch', async () => {
+    const next = 'pending@example.test';
+    const current = { ...MOCK_ME_ADA };
+    mock.onGet('/v1/auth/session').reply(() => [200, current]);
+    mock
+      .onGet('/v1/me/profile')
+      .reply(() => [
+        200,
+        { profile: { ...MOCK_PROFILE, userId: current.id, email: current.email } },
+      ]);
+    mock.onPost('/v1/auth/email/challenge').reply(202, {
+      otpRequired: true,
+      challengeId: 'private-id',
+      codeLength: 6,
+      channel: 'email',
+      expiresInSeconds: 300,
+    });
+    mock.onPost('/v1/auth/email/verify').reply(() => {
+      current.email = next;
+      current.emailVerifiedAt = '2027-01-01T10:00:00Z';
+      return [200, { success: true }];
+    });
 
     renderEdit();
-    await waitFor(() => expect(screen.getByDisplayValue('ada@example.com')).toBeInTheDocument());
-    // The email-cannot-be-changed hint is rendered next to the field.
-    expect(screen.getByText(/Email cannot be changed|لا يمكن تغيير البريد/i)).toBeInTheDocument();
-    // The legacy hardcoded address never appears.
-    expect(screen.queryByDisplayValue('ahmed@fixnow.app')).toBeNull();
+    expect(await screen.findByDisplayValue(MOCK_ME_ADA.email)).toBeDisabled();
+    fireEvent.click(await screen.findByRole('button', { name: 'Change email' }));
+    fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: next } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send code to email' }));
+    const otp = await screen.findByLabelText('Verification code sent to email');
+    expect(screen.getByDisplayValue(MOCK_ME_ADA.email)).toBeDisabled();
+    fireEvent.change(otp, { target: { value: '071245' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    expect(await screen.findByDisplayValue(next)).toBeDisabled();
+    expect(mock.history.patch).toHaveLength(0);
+    expect(document.body.textContent).not.toMatch(/071245|private-id/);
   });
 });
 

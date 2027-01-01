@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { AxiosError } from 'axios';
 import { extractAuthError, loginErrorMessage, otpErrorMessage } from './auth-errors';
-import { resetPasswordErrorMessage } from './password-recovery-errors';
 import { registrationErrorMessage } from './registration-errors';
 
 // Build an axios-style error envelope.
@@ -36,22 +35,17 @@ describe('loginErrorMessage', () => {
     const msg = loginErrorMessage(e);
     expect(msg).not.toBe('Unauthorized Exception');
     expect(msg).not.toContain('Exception');
-    expect(msg).toBe('Incorrect email or password.');
+    expect(msg).toBe('Sign-in could not be confirmed. Please try again.');
   });
 
-  it('AUTH_ACCOUNT_LOCKED — tells the user to wait or reset (covers login-after-lockout flow)', () => {
-    const e = axiosErr(401, { error: { code: 'AUTH_ACCOUNT_LOCKED' } });
-    const msg = loginErrorMessage(e);
-    expect(msg.toLowerCase()).toContain('locked');
-    expect(msg.toLowerCase()).toMatch(/reset|try again/);
-    expect(msg).not.toContain('Exception');
-  });
-
-  it('AUTH_ACCOUNT_UNVERIFIED — tells the user to verify their email', () => {
-    const e = axiosErr(403, { error: { code: 'AUTH_ACCOUNT_UNVERIFIED' } });
-    expect(loginErrorMessage(e).toLowerCase()).toContain('verify');
-  });
-
+  it.each(['AUTH_ACCOUNT_LOCKED', 'AUTH_ACCOUNT_UNVERIFIED', 'AUTH_ACCOUNT_SUSPENDED'])(
+    'hides account state %s',
+    (code) => {
+      expect(loginErrorMessage(axiosErr(403, { error: { code } }))).toBe(
+        loginErrorMessage(axiosErr(401)),
+      );
+    },
+  );
   it('localizes Arabic login refusals without displaying server messages', () => {
     const codes = [
       'AUTH_INVALID_CREDENTIALS',
@@ -74,19 +68,14 @@ describe('loginErrorMessage', () => {
     }
   });
 
-  it('AUTH_ACCOUNT_SUSPENDED — tells the user the account is suspended', () => {
-    const e = axiosErr(403, { error: { code: 'AUTH_ACCOUNT_SUSPENDED' } });
-    expect(loginErrorMessage(e).toLowerCase()).toContain('suspended');
-  });
-
   it('RATE_LIMITED — tells the user to wait', () => {
     const e = axiosErr(429, { error: { code: 'RATE_LIMITED' } });
     expect(loginErrorMessage(e).toLowerCase()).toMatch(/too many|wait/);
   });
 
-  it('unknown code on a 401 still says "incorrect email or password" (not a leak)', () => {
+  it('does not expose unknown codes on 401', () => {
     const e = axiosErr(401, { error: { code: 'NEW_CODE_NOT_IN_MAP' } });
-    expect(loginErrorMessage(e)).toBe('Incorrect email or password.');
+    expect(loginErrorMessage(e)).toBe('Sign-in could not be confirmed. Please try again.');
   });
 
   it.each(['en', 'ar'] as const)(
@@ -190,7 +179,7 @@ describe('otpErrorMessage', () => {
           'resend',
           lang,
         );
-        expect(msg).toContain(lang === 'ar' ? 'خيار الاستعادة' : 'recovery option');
+        expect(msg).toContain(lang === 'ar' ? 'رمز جديد' : 'new code');
         expect(msg).not.toContain('private-detail');
         if (lang === 'ar') expect(msg).not.toMatch(/[A-Za-z]/);
       }
@@ -230,18 +219,5 @@ describe('otpErrorMessage', () => {
       'resend',
     );
     expect(msg.toLowerCase()).toContain('resend limit');
-  });
-});
-
-describe('resetPasswordErrorMessage', () => {
-  it('400 / AUTH_INVALID_CREDENTIALS — explains the link is invalid or expired', () => {
-    const msg = resetPasswordErrorMessage(
-      axiosErr(400, { error: { code: 'AUTH_INVALID_CREDENTIALS' } }),
-    );
-    expect(msg.toLowerCase()).toMatch(/invalid|expired/);
-  });
-
-  it('other failures — generic retry copy', () => {
-    expect(resetPasswordErrorMessage(axiosErr(503))).toMatch(/something went wrong/i);
   });
 });

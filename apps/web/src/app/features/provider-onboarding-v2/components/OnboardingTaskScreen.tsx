@@ -33,12 +33,14 @@ import type { PublicProfilePart } from './PublicProfileTaskScreen';
 import type { ReviewPart, TaskPrimaryCommand } from './ReviewTaskScreen';
 import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
 
-// The photo pipeline and phone-country editor are needed only on the basic
-// details route. Load that task on demand while keeping the shell and autosave
-// coordinator mounted for navigation and recovery.
+// Defer the weekly schedule editor until the provider opens working hours.
 const AvailabilityTask = lazy(() =>
   import('./AvailabilityTaskScreen').then((module) => ({ default: module.AvailabilityTask })),
 );
+
+// The photo pipeline and phone-country editor are needed only on the basic
+// details route. Load that task on demand while keeping the shell and autosave
+// coordinator mounted for navigation and recovery.
 const BasicsTask = lazy(() =>
   import('./BasicsTaskScreen').then((module) => ({ default: module.BasicsTask })),
 );
@@ -74,7 +76,7 @@ const TASK_COPY_BY_LANG = {
     back: 'Back to tasks',
     missing: 'We could not find that task',
     missingBody: 'It may have been renamed or it is not part of your application.',
-    loadingAvailability: 'Loading your working hours…',
+    loadingAvailability: 'Loading working hours…',
     loadingBasics: 'Loading your details…',
     loadingReview: 'Loading your application…',
     loadingProfile: 'Loading your profile and work photos…',

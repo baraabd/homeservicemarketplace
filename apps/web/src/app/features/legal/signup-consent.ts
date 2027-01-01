@@ -32,61 +32,12 @@ export const SIGNUP_CONSENT_COPY = {
   },
 } as const;
 
-// ─── Non-secret draft ────────────────────────────────────────────────────
-//
-// Name and email draft only, in sessionStorage (this tab, cleared when it closes).
-// Phone numbers never enter storage: a verified WhatsApp identity is private
-// contact information, even when arriving via the login form.
-// The password is NEVER persisted: it stays in component memory, which the
-// in-place policy dialog preserves. Consent is never restored either — the
-// person ticks it for the version they see now.
-
-const DRAFT_KEY = 'hsm.signup.draft.v1';
-
-export interface SignupDraft {
-  step: 1 | 2;
-  name: string;
-  email: string;
-}
-
-export function readSignupDraft(): SignupDraft | null {
-  try {
-    const raw = window.sessionStorage.getItem(DRAFT_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as Partial<SignupDraft>;
-    if (typeof value.name !== 'string' || typeof value.email !== 'string') return null;
-    return {
-      step: value.step === 2 ? 2 : 1,
-      name: value.name.slice(0, 160),
-      email: value.email.slice(0, 254),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function writeSignupDraft(draft: { step: number; name: string; email: string }): void {
-  try {
-    if (!draft.name && !draft.email) {
-      window.sessionStorage.removeItem(DRAFT_KEY);
-      return;
-    }
-    const value: SignupDraft = {
-      step: draft.step === 2 ? 2 : 1,
-      name: draft.name,
-      email: draft.email,
-    };
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(value));
-  } catch {
-    // Storage unavailable (private mode, quota): the draft is a convenience.
-  }
-}
-
+// Read the policy without leaving the form. Never persist contacts or consent.
 export function clearSignupDraft(): void {
   try {
-    window.sessionStorage.removeItem(DRAFT_KEY);
+    window.sessionStorage.removeItem('hsm.signup.draft.v1');
   } catch {
-    // ignore
+    // Storage may be disabled.
   }
 }
 

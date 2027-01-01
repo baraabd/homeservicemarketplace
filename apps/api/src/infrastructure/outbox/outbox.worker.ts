@@ -173,19 +173,19 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       ]);
       if (graceTimer) clearTimeout(graceTimer);
       if (!finished) {
-        this.log.warn({ msg: 'outbox.shutdown.grace_exceeded', workerId: this.workerId, graceMs });
+        this.log.warn({ msg: 'outbox.shutdown.grace_exceeded', graceMs });
       }
     }
     if (!this.hasClaimed) return;
     try {
       const released = await this.repo.releaseClaims(this.workerId);
       if (released > 0) {
-        this.log.log({ msg: 'outbox.shutdown.released', workerId: this.workerId, released });
+        this.log.log({ msg: 'outbox.shutdown.released', released });
       }
-    } catch (err) {
+    } catch {
       // The database may already be gone. The claims then expire through the
       // visibility timeout, which is the durable fallback.
-      this.log.warn({ msg: 'outbox.shutdown.release_failed', err: String(err) });
+      this.log.warn({ msg: 'outbox.shutdown.release_failed' });
     }
   }
 
@@ -213,10 +213,10 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
             this.config.get('OTEL_TRACES_SAMPLER_RATIO'),
           )
         : this.runOnce());
-    } catch (err) {
+    } catch {
       // A failure HERE is the loop itself failing (database unreachable), not
       // a handler failing. It must never kill the loop.
-      this.log.error({ msg: 'outbox.tick.failed', err: String(err) });
+      this.log.error({ msg: 'outbox.tick.failed' });
     } finally {
       this.running = false;
       // Even a single dispatch may just have created due slices. Drain
@@ -301,11 +301,9 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     // lost (a DB blip) before a live claim becomes reclaimable.
     const everyMs = Math.min(30_000, Math.max(250, Math.floor(timeoutMs / 4)));
     const timer = setInterval(() => {
-      this.repo.heartbeat(this.workerId).catch((err: unknown) => {
+      this.repo.heartbeat(this.workerId).catch(() => {
         this.log.warn({
           msg: 'outbox.heartbeat_failed',
-          workerId: this.workerId,
-          err: String(err),
         });
       });
     }, everyMs);
@@ -334,12 +332,12 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     // rather than quietly succeeding, which would erase the evidence that the
     // event was produced with no consumer.
     if (handlers.length === 0) {
-      this.log.error({ msg: 'outbox.no_handler', eventId: event.id, eventType: event.eventType });
+      this.log.error({ msg: 'outbox.no_handler', eventType: event.eventType });
       const recorded = await this.repo.failLeased(
         event.id,
         this.workerId,
         event.attempts + 1,
-        `No handler registered for event type "${event.eventType}"`,
+        `No handler registered`,
         null,
       );
       this.count(event, recorded ? 'dead' : 'lease-lost');
@@ -398,7 +396,6 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       this.count(event, skipped === handlers.length ? 'skipped-duplicate' : 'processed');
       this.log.log({
         msg: 'outbox.processed',
-        eventId: event.id,
         eventType: event.eventType,
         attempts: event.attempts,
         ...(skipped > 0 ? { skippedHandlers: skipped } : {}),
@@ -417,12 +414,10 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
   ): Promise<void> {
     if (effects.length === 0) return;
     let closed = false;
-    const warn = (err: unknown) => {
+    const warn = (_err: unknown) => {
       this.log.warn({
         msg: 'outbox.after_commit_failed',
-        eventId: event.id,
         eventType: event.eventType,
-        err: String(err),
       });
     };
     const publication = (async () => {
@@ -475,16 +470,21 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
 
   private async handleFailure(event: OutboxEvent, err: unknown): Promise<void> {
     const kind = classifyOutboxFailure(err);
-    const message = err instanceof Error ? (err.stack ?? err.message) : String(err);
+    // Only bounded failure categories may cross the handler boundary.
+    // Thrown messages often contain SQL, tokens, contact data or a stack.
+    const message =
+      err instanceof OutboxDeadlineExceededError
+        ? 'Delivery deadline exceeded'
+        : kind === 'permanent'
+          ? 'Permanent delivery failure'
+          : 'Transient delivery failure';
 
     if (kind === 'lease-lost') {
       // Not this worker's event any more. Recording anything would overwrite
       // the new owner's state, so the only correct action is to step aside.
       this.log.warn({
         msg: 'outbox.lease_lost',
-        eventId: event.id,
         eventType: event.eventType,
-        workerId: this.workerId,
       });
       this.count(event, 'lease-lost');
       return;
@@ -512,9 +512,7 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
     if (!recorded) {
       this.log.warn({
         msg: 'outbox.lease_lost',
-        eventId: event.id,
         eventType: event.eventType,
-        workerId: this.workerId,
         during: 'failure',
       });
       this.count(event, 'lease-lost');
@@ -526,10 +524,8 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       // promised to deliver and never will, and it needs a human.
       this.log.error({
         msg: 'outbox.dead_letter',
-        eventId: event.id,
         eventType: event.eventType,
         aggregateType: event.aggregateType,
-        aggregateId: event.aggregateId,
         attempts,
         reason: kind === 'permanent' ? 'permanent-error' : 'retry-budget-exhausted',
         err: message,
@@ -540,7 +536,6 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
 
     this.log.warn({
       msg: 'outbox.retry_scheduled',
-      eventId: event.id,
       eventType: event.eventType,
       attempts,
       maxAttempts: event.maxAttempts,
@@ -590,9 +585,9 @@ export class OutboxWorker implements OnModuleInit, OnModuleDestroy {
       }
       this.metrics.outboxOldestPendingAgeSeconds.set(oldestDueAgeSeconds);
       this.metrics.outboxDueEvents.set(due);
-    } catch (err) {
+    } catch {
       // Metrics must never take the worker down.
-      this.log.warn({ msg: 'outbox.gauges_failed', err: String(err) });
+      this.log.warn({ msg: 'outbox.gauges_failed' });
     }
   }
 }

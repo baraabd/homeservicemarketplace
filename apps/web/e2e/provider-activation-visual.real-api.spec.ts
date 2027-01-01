@@ -35,7 +35,6 @@ const EVIDENCE_DIR = join(HERE, '..', 'test-results', 'visual-evidence');
 // the journey completes for real afterwards.
 
 const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
-const PASSWORD = 'a-reasonable-passphrase-1';
 
 /** Matches the reference capture exactly. */
 const SURFACE = { width: 388, height: 764 };
@@ -54,7 +53,6 @@ test.describe('activation screens 0 and 1 — visual parity with the approved pr
       method: 'POST',
       body: {
         email,
-        password: PASSWORD,
         firstName: 'Sam',
         lastName: 'Seeker',
         legalAcceptance: LEGAL_ACCEPTANCE,
@@ -72,7 +70,6 @@ test.describe('activation screens 0 and 1 — visual parity with the approved pr
   async function signIn(page: Page, email: string): Promise<void> {
     await page.goto('/login');
     await page.locator('input[type="email"]').fill(email);
-    await page.locator('input[type="password"]').fill(PASSWORD);
     await page.getByRole('button', { name: 'Log In', exact: true }).click();
     const otp = page.getByTestId('otp-input');
     await otp.waitFor({ state: 'visible', timeout: 45_000 });

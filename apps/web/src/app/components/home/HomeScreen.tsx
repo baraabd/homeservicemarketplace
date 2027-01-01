@@ -112,6 +112,7 @@ interface BookingItem {
 function toLead(row: ServiceRequestSummary, lang: 'ar' | 'en'): LeadCardProps {
   return {
     id: row.id,
+    publicCode: row.publicCode,
     categorySlug: row.category?.slug,
     service:
       (lang === 'ar' ? row.category?.labelAr : row.category?.labelEn) ??

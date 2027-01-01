@@ -23,7 +23,7 @@ describe('S05 complete upload-reservation contract', () => {
   it.each([
     { uploadUrl: 'javascript:alert(1)' },
     { fileUrl: '//other.example/image.png' },
-    { uploadUrl: 'https://user:password@example.test/put' },
+    { uploadUrl: 'https://user:secret@example.test/put' },
     { fileUrl: 'https://example.test/file#fragment' },
     { expiresAt: 'not-a-date' },
     { expiresAt: new Date(now).toISOString() },

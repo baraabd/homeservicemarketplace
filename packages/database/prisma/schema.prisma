@@ -44,7 +44,6 @@ model User {
   email                             String?                        @unique
   phoneNumber                       String?                        @unique
   phoneVerifiedAt                   DateTime?
-  passwordHash                      String?
   firstName                         String
   lastName                          String
   isActive                          Boolean                        @default(true)
@@ -57,7 +56,6 @@ model User {
   mfaEnabled                        Boolean                        @default(false)
   mfaEnrolledAt                     DateTime?
   mfaSecret                         Bytes?
-  passwordUpdatedAt                 DateTime?
   /// Block self-enrolment after administrative removal until an explicit regrant.
   providerRoleRevokedAt             DateTime?
   /// Preserve shared posting for legacy accounts unless an admin explicitly withdrew it.
@@ -280,6 +278,8 @@ model VerificationToken {
   resendCount     Int          @default(0)
   challengeId     String?      @unique
   deliveryChannel String?
+  sessionId       String?
+  signupData      Json?
   deliveryTarget  String?
   user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1329,9 +1329,6 @@ enum ClientKind {
 }
 
 enum TokenPurpose {
-  EMAIL_VERIFICATION
-  PASSWORD_RESET
-  PASSWORD_RESET_OTP
   PHONE_VERIFICATION_OTP
   EMAIL_CONTACT_OTP
   LOGIN_OTP
@@ -1360,14 +1357,14 @@ enum AuditEventType {
   PHONE_VERIFICATION_REQUESTED
   OTP_RESENT
   EMAIL_VERIFICATION_RESENT
+  CREDENTIAL_CHANGED
+  CREDENTIAL_REISSUE_REQUESTED
+  CREDENTIAL_REISSUED
   LOGIN_SUCCESS
   LOGIN_FAILED
   LOGIN_LOCKED
   LOGOUT
   LOGOUT_ALL
-  PASSWORD_CHANGED
-  PASSWORD_RESET_REQUESTED
-  PASSWORD_RESET_COMPLETED
   REFRESH_ROTATED
   REFRESH_REPLAY
   SESSION_REVOKED
@@ -3956,7 +3953,7 @@ enum EmailDeliveryStatus {
 
 enum EmailCategory {
   // Requested by the recipient and needed to reach their account (OTP,
-  // verification link, password reset). Never suppressed by feedback.
+  // including verification of a new contact). Never suppressed by feedback.
   AUTH
   // Account/status notices the recipient did not just ask for.
   NOTIFICATION
@@ -3980,7 +3977,7 @@ model EmailDelivery {
   // local part, so retries of one intent are one logical message.
   messageKey     String              @unique
   category       EmailCategory
-  // Template id, e.g. "auth.password_reset". A database value: add, never rename.
+  // Template id, e.g. "auth.login_otp". A database value: add, never rename.
   template       String
   userId         String?
   // SHA-256 of the normalised address. Suppression and feedback join on this.

@@ -8,7 +8,6 @@ import { capabilityInclude } from '../provider/provider-capability.query';
 export interface CreateUserInput {
   email?: string | null;
   phoneNumber?: string | null;
-  passwordHash?: string | null;
   firstName: string;
   lastName: string;
   isActive?: boolean;
@@ -16,7 +15,6 @@ export interface CreateUserInput {
 
 export interface UpdateUserInput {
   email?: string;
-  passwordHash?: string | null;
   firstName?: string;
   lastName?: string;
   isActive?: boolean;

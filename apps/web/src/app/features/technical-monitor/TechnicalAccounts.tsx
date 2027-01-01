@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { extractAuthError } from '../../../lib/auth-errors';
 import { useAuth } from '../../../lib/auth-provider';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
-import { KeyRound, UserPlus } from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import type { TechnicalAccountSummary } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import {
@@ -13,9 +13,7 @@ import {
 } from '../../../lib/technical/technical-api';
 import {
   accountCreationIssue,
-  passwordRequirement,
   validateTechnicalAccount,
-  validTechnicalPassword,
   type CreationIssue,
 } from './technical-account-form';
 import { TechnicalCopyButton } from './TechnicalCopyButton';
@@ -30,8 +28,8 @@ function TeamSignInLink() {
     <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900">
       <p className="tm-muted">
         {ar
-          ? 'شارك هذا الرابط مع التقنيين للدخول بالبريد وكلمة المرور دون رمز تحقق.'
-          : 'Share this link with technicians. They sign in with email and password without a verification code.'}
+          ? 'شارك هذا الرابط مع التقنيين للدخول برمز تحقق يصل إلى بريدهم الإلكتروني.'
+          : 'Share this link with technicians. They sign in with a verification code sent by email.'}
       </p>
       <div className="tm-row tm-between">
         <Link to={url.pathname} className="tm-directory-link min-w-0 max-w-full">
@@ -97,7 +95,6 @@ function TechnicalTeamSettings() {
       email: String(values.get('email') ?? '')
         .trim()
         .toLowerCase(),
-      password: String(values.get('password') ?? ''),
       firstName: String(values.get('firstName') ?? '').trim(),
       lastName: String(values.get('lastName') ?? '').trim(),
     };
@@ -109,8 +106,6 @@ function TechnicalTeamSettings() {
     const invalid = validateTechnicalAccount(input, ar);
     if (invalid) return report(invalid);
     setIssue(null);
-    const password = form.elements.namedItem('password');
-    if (password instanceof HTMLInputElement) password.value = '';
     try {
       await create.mutateAsync(input);
       form.reset();
@@ -123,7 +118,6 @@ function TechnicalTeamSettings() {
     } catch (error) {
       report(accountCreationIssue(error, ar));
     } finally {
-      // Mutation variables can include the password. Release them after either outcome.
       create.reset();
     }
   }
@@ -144,8 +138,8 @@ function TechnicalTeamSettings() {
           </h2>
           <p className="tm-muted">
             {ar
-              ? 'أنشئ حسابًا مستقلًا لمراقبة الأعطال ببريد مخصص وكلمة مرور.'
-              : 'Create a dedicated incident account with its own email and password.'}
+              ? 'أنشئ حسابًا مستقلًا لمراقبة الأعطال ببريد مخصص.'
+              : 'Create a dedicated incident account with a dedicated email address.'}
           </p>
           <Link className="tm-directory-link" to="/admin/users?role=admin">
             {ar
@@ -218,27 +212,7 @@ function TechnicalTeamSettings() {
                 required
               />
             </label>
-            <label className="tm-field">
-              {ar
-                ? 'كلمة مرور جديدة (12 حرفًا على الأقل)'
-                : 'New password (at least 12 characters)'}
-              <input
-                className="tm-input"
-                {...fieldProps('password')}
-                type="password"
-                autoComplete="new-password"
-                dir="ltr"
-                minLength={12}
-                maxLength={128}
-                required
-              />
-            </label>
           </fieldset>
-          <p className="tm-muted">
-            {ar
-              ? 'شارك بيانات الدخول مباشرة مع صاحب الحساب عبر وسيلة آمنة. لا تضف كلمة المرور إلى التذاكر.'
-              : 'Share credentials directly with the account holder through a secure channel. Keep passwords out of tickets.'}
-          </p>
           <div className="tm-row">
             <button className="tm-button tm-button-primary" disabled={create.isPending}>
               {create.isPending
@@ -281,18 +255,16 @@ function AccountRow({ account }: { account: TechnicalAccountSummary }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
   const mutation = useUpdateTechnicalAccount();
-  const [resetOpen, setResetOpen] = useState(false);
   const [message, setMessage] = useState('');
 
-  async function update(body: { active?: boolean; password?: string }) {
+  async function update(body: { active: boolean }) {
     setMessage('');
     try {
       await mutation.mutateAsync({ id: account.id, body });
-      setResetOpen(false);
       setMessage(
         ar
-          ? 'حُدّث الحساب. تُلغى الجلسات القديمة عند تغيير كلمة المرور أو إيقاف الحساب.'
-          : 'Account updated. Password changes and deactivation revoke existing sessions.',
+          ? 'حُدّث الحساب. تُلغى الجلسات القديمة عند إيقاف الحساب.'
+          : 'Account updated. Deactivation revokes existing sessions.',
       );
     } catch {
       setMessage(ar ? 'تعذر تحديث الحساب. أعد المحاولة.' : 'Account update failed. Please retry.');
@@ -330,53 +302,12 @@ function AccountRow({ account }: { account: TechnicalAccountSummary }) {
                 ? 'تفعيل الحساب'
                 : 'Activate'}
           </button>
-          <button
-            className="tm-button"
-            type="button"
-            aria-expanded={resetOpen}
-            onClick={() => setResetOpen(!resetOpen)}
-          >
-            <KeyRound size={16} aria-hidden="true" />
-            {ar ? 'تغيير كلمة المرور' : 'Change password'}
-          </button>
         </div>
       </div>
       {message && (
         <p role="status" className="tm-muted">
           {message}
         </p>
-      )}
-      {resetOpen && (
-        <form
-          className="tm-row"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = event.currentTarget;
-            const password = String(new FormData(form).get('password') ?? '');
-            if (!validTechnicalPassword(password)) {
-              setMessage(passwordRequirement(ar));
-              return;
-            }
-            form.reset();
-            void update({ password });
-          }}
-        >
-          <label className="tm-field grow">
-            {ar ? 'كلمة المرور الجديدة' : 'New password'}
-            <input
-              className="tm-input"
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={128}
-              required
-            />
-          </label>
-          <button className="tm-button tm-button-primary" disabled={mutation.isPending}>
-            {ar ? 'حفظ كلمة المرور' : 'Save password'}
-          </button>
-        </form>
       )}
     </div>
   );

@@ -186,7 +186,6 @@ d('Sprint 9B.21 weekly availability (real Postgres)', () => {
       data: {
         id: USER_ID,
         email: `${P}provider@example.test`,
-        passwordHash: 'x',
         firstName: 'Ada',
         lastName: 'Lovelace',
         emailVerifiedAt: new Date(),

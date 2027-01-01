@@ -308,7 +308,7 @@ export class AdminUsersService {
       throw new AppError('FORBIDDEN', 'The primary administrator is protected.', 403);
     }
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
-    // Password-only responders have their own enable/disable and credential
+    // Dedicated technical accounts have their own enable/disable and credential
     // lifecycle. Neither the canonical nor legacy status route may bypass it.
     const memberships = await this.users.listRoles(userId, tx);
     if (isDedicatedTechnicalAccount(memberships.map(({ role }) => role.name))) {

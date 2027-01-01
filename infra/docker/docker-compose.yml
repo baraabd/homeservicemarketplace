@@ -154,8 +154,8 @@ services:
 
       # -- frontend / CORS -------------------------------------------------
       # The Vite dev server origin. FRONTEND_URL is always in the CORS
-      # allowlist and is also the base for the links in verification and
-      # password-reset mail. CORS_ORIGINS adds the Vite preview server.
+      # allowlist and serves the branded mail assets.
+      # CORS_ORIGINS adds the Vite preview server.
       FRONTEND_URL: http://localhost:5173
       CORS_ORIGINS: http://localhost:5173,http://localhost:4173
       # The origin the browser will use for presigned upload URLs. This is the

@@ -346,7 +346,7 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
     expect(screen.queryByText(/22,510/)).toBeNull();
   });
 
-  it('does not leak passwordHash / payment secrets in the DOM', async () => {
+  it('does not leak codeHash / payment secrets in the DOM', async () => {
     mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
     mock.onGet('/v1/admin/analytics/overview').reply(200, {
       range: { from: '2026-04-01', to: '2026-04-30' },
@@ -382,7 +382,7 @@ describe('AdminDashboard — Financials (Sprint 6.4)', () => {
     openFinancialsTab();
     await waitFor(() => expect(screen.getByText(exact('SAR 21,000.00'))).toBeInTheDocument());
     const dom = document.body.textContent ?? '';
-    expect(dom).not.toContain('passwordHash');
+    expect(dom).not.toContain('codeHash');
     expect(dom).not.toContain('STRIPE_SECRET');
     expect(dom).not.toContain('JWT_SECRET');
   });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { deleteDraft, readDraft, writeDraft, type GuestDraft, type GuestWizard } from './draft';
 
-/** Snapshot only the request form. Login state, verification codes and passwords
+/** Snapshot only the request form. Login state and verification codes
  * never reach this hook. Keep the mounted form usable when storage is denied. */
 export function useGuestDraft(enabled: boolean) {
   const [seed, setSeed] = useState<GuestDraft | null>();

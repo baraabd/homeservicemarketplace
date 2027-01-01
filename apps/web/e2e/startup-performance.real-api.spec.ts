@@ -394,7 +394,7 @@ test('real Seeker, Provider and Admin startup: five cold/warm pairs on desktop a
       {
         name: 'login',
         path: '/login',
-        readySelectors: ['input[type="email"]', 'input[type="password"]'],
+        readySelectors: ['input[type="email"]'],
         expectedHttpErrors,
         interactions: [
           {

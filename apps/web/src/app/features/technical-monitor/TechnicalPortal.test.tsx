@@ -13,8 +13,8 @@ import { TechnicalLoginPage } from './TechnicalPortal';
 
 vi.mock('./TechnicalMonitor', () => ({ TechnicalMonitor: () => null }));
 
-const endpoint = '/v1/technical/auth/login';
-const credentials = { email: 'responder@example.test', password: 'Team-test-password!' };
+const endpoint = '/v1/auth/login';
+const credentials = { email: 'responder@example.test' };
 let mock: MockAdapter;
 let signedIn: boolean;
 
@@ -77,11 +77,9 @@ function show(path: string, lang: 'en' | 'ar' = 'en') {
 
 async function submitTeamLogin() {
   const email = await screen.findByLabelText('Email');
-  const password = screen.getByLabelText('Password');
   fireEvent.input(email, { target: { value: credentials.email } });
-  fireEvent.input(password, { target: { value: credentials.password } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in to technical portal' }));
-  return { email, password };
+  return { email };
 }
 
 describe('technical team sign-in', () => {
@@ -94,21 +92,29 @@ describe('technical team sign-in', () => {
       fireEvent.click(link);
       expect(await screen.findByRole('heading', { name: 'بوابة مراقبة الأخطاء' })).toBeVisible();
       expect(screen.getByLabelText('البريد الإلكتروني')).toHaveValue('');
-      expect(screen.getByLabelText('كلمة المرور')).toHaveValue('');
       expect(mock.history.post).toHaveLength(0);
     },
   );
 
-  it('takes a technician from the admin login to incidents without an admin or OTP request', async () => {
-    mock.onPost(endpoint).reply(() => {
+  it('takes a technician to incidents only after successful OTP verification', async () => {
+    mock.onPost(endpoint).reply(202, {
+      otpRequired: true,
+      challengeId: 'team',
+      codeLength: 6,
+      expiresInSeconds: 300,
+      channel: 'email',
+    });
+    mock.onPost('/v1/auth/verify-otp').reply(() => {
       signedIn = true;
       return [200, {}];
     });
     show('/admin');
     fireEvent.click(await screen.findByRole('link', { name: 'Technical team sign-in' }));
     await submitTeamLogin();
+    fireEvent.change(await screen.findByTestId('otp-input'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     expect(await screen.findByText('Team incidents')).toBeVisible();
-    expect(mock.history.post.map(({ url }) => url)).toEqual([endpoint]);
+    expect(mock.history.post.map(({ url }) => url)).toEqual([endpoint, '/v1/auth/verify-otp']);
     expect(JSON.parse(mock.history.post[0].data)).toEqual(credentials);
     expect(screen.queryByText('Admin area')).toBeNull();
   });
@@ -123,46 +129,17 @@ describe('technical team sign-in', () => {
     expect(screen.queryByText('Admin area')).toBeNull();
   });
 
-  it('replaces email verification with a portal link after team password proof in admin login', async () => {
-    mock.onPost('/v1/auth/login').reply(403, {
-      error: { code: 'AUTH_TECHNICAL_LOGIN_REQUIRED', message: 'internal failure detail' },
-    });
-    show('/admin');
-    const login = await screen.findByRole('button', { name: 'Log In' });
-    const email = screen.getByLabelText('Email Address');
-    const password = screen.getByLabelText('Password');
-    fireEvent.change(email, { target: { value: credentials.email } });
-    fireEvent.change(password, { target: { value: credentials.password } });
-    fireEvent.click(login);
-    expect(await screen.findByRole('alert')).toHaveTextContent('technical team portal');
-    expect(password).toHaveValue('');
-    expect(screen.queryByText(/internal failure detail|Request email verification/)).toBeNull();
-    expect(screen.queryByTestId('otp-input')).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Technical team sign-in' }));
-    expect(await screen.findByLabelText('Email')).toHaveValue('');
-    expect(screen.getByLabelText('Password')).toHaveValue('');
-    expect(mock.history.post.map(({ url }) => url)).toEqual(['/v1/auth/login']);
-  });
-
-  it.each([
-    [400, 'Sign-in failed.', 'تعذر الدخول بهذه البيانات.'],
-    [401, 'Sign-in failed.', 'تعذر الدخول بهذه البيانات.'],
-    [403, 'Sign-in failed.', 'تعذر الدخول بهذه البيانات.'],
-    [429, 'Too many attempts.', 'محاولات كثيرة.'],
-    [503, 'Sign-in could not be confirmed.', 'تعذر تأكيد الدخول الآن.'],
-  ] as const)('handles %i privately and clears only the password', async (status, en, ar) => {
+  it.each([400, 401, 403, 429, 503])('handles %i privately', async (status) => {
     mock.onPost(endpoint).reply(status, { message: 'internal failure detail' });
     show('/technical/login');
-    const { email, password } = await submitTeamLogin();
-    expect(await screen.findByRole('alert')).toHaveTextContent(en);
+    const { email } = await submitTeamLogin();
+    expect(await screen.findByRole('alert')).toBeVisible();
     expect(screen.queryByText(/internal failure detail/)).toBeNull();
     expect(email).toHaveValue(credentials.email);
-    expect(password).toHaveValue('');
-    expect(password).toHaveFocus();
     expect(mock.history.post.map(({ url }) => url)).toEqual([endpoint]);
     fireEvent.click(screen.getByRole('button', { name: /Switch language/ }));
-    expect(screen.getByRole('alert')).toHaveTextContent(ar);
-    fireEvent.input(password, { target: { value: 'retry' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/[ء-ي]/u);
+    fireEvent.change(email, { target: { value: 'retry@example.test' } });
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

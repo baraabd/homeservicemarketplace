@@ -30,7 +30,6 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FLAG_KEY = 'hsm.ff.providerOnboardingV2';
-const PASSWORD = 'a-reasonable-passphrase-1';
 const SURFACE = { width: 388, height: 764 };
 
 const PROTOTYPE = pathToFileURL(
@@ -255,7 +254,6 @@ test.describe('DIAGNOSTIC — visual residue', () => {
       method: 'POST',
       body: {
         email,
-        password: PASSWORD,
         firstName: 'Sam',
         lastName: 'Seeker',
         legalAcceptance: LEGAL_ACCEPTANCE,
@@ -273,7 +271,6 @@ test.describe('DIAGNOSTIC — visual residue', () => {
 
     await impl.goto('/login');
     await impl.locator('input[type="email"]').fill(email);
-    await impl.locator('input[type="password"]').fill(PASSWORD);
     await impl.getByRole('button', { name: 'Log In', exact: true }).click();
     const otp = impl.getByTestId('otp-input');
     await otp.waitFor({ state: 'visible', timeout: 45_000 });

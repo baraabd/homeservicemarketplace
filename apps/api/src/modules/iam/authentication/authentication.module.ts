@@ -13,11 +13,9 @@ import { LegalController } from '../legal/legal.controller';
 import { AuthenticationService } from './services/authentication.service';
 import { LoginAttemptService } from './services/login-attempt.service';
 import { OtpService } from './services/otp.service';
-import { PasswordService } from './services/password.service';
 import { SessionService } from './services/session.service';
 import { SessionValidationService } from './services/session-validation.service';
 import { TokenService } from './services/token.service';
-import { VerificationService } from './services/verification.service';
 import { CsrfGuard } from './guards/csrf.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { OptionalSessionAuthGuard } from './guards/optional-session-auth.guard';
@@ -52,10 +50,8 @@ import { QueuedWriteSessionInterceptor } from './queued-write-session.intercepto
   providers: [
     AuthenticationService,
     LegalAcceptanceService,
-    PasswordService,
     TokenService,
     SessionService,
-    VerificationService,
     OtpService,
     LoginAttemptService,
     SessionValidationService,
@@ -67,7 +63,6 @@ import { QueuedWriteSessionInterceptor } from './queued-write-session.intercepto
   ],
   exports: [
     AuthenticationService,
-    PasswordService,
     LoginAttemptService,
     TokenService,
     SessionService,

@@ -42,7 +42,7 @@ test('local Bot requires a loopback development database and local SMTP capture'
     assert.throws(() => assertLocal({ ...environment, ...changed }), /local/iu);
 });
 
-test('one application per Bot, never resets a previously provisioned password', async () => {
+test('one application per Bot, never replaces an existing identity', async () => {
   const fixture = {
     id: USER_ID,
     email: EMAIL,
@@ -84,7 +84,6 @@ test('rejects a non-local environment before prompting, loading Prisma or reveal
       ...process.env,
       ...environment,
       NODE_ENV: 'production',
-      BOT_TEST_PASSWORD: canary,
       DATABASE_URL: `postgresql://sample:${canary}@localhost:5432/test`,
     },
   });

@@ -8,7 +8,6 @@ import {
 import type { MailTemplateId } from './mail-template.types';
 
 const ctx = { frontendUrl: 'https://app.example.test' };
-const TOKEN = 'AbC_-123'.padEnd(43, 'z');
 
 describe('mail templates', () => {
   it('OTP mail with no locale keeps the acceptance-suite contract, "code is NNNNNN", first 6-digit number is the code', () => {
@@ -21,26 +20,10 @@ describe('mail templates', () => {
     }
   });
 
-  it('verification and reset links point at the fixed app route and carry token=<value>', () => {
-    const v = renderMail('auth.email_verification', { token: TOKEN }, ctx);
-    const r = renderMail('auth.password_reset', { token: TOKEN }, ctx);
-    expect(v.text).toContain(`https://app.example.test/verify-email?token=${TOKEN}`);
-    expect(r.text).toContain(`https://app.example.test/reset-password?token=${TOKEN}`);
-    expect(/token=([A-Za-z0-9_-]+)/.exec(r.text)?.[1]).toBe(TOKEN);
-    expect(r.html).toContain(`href="https://app.example.test/reset-password?token=${TOKEN}"`);
-  });
-
-  it('falls back to a bare token=… line when no web origin is configured', () => {
-    const r = renderMail('auth.password_reset', { token: TOKEN }, { frontendUrl: null });
-    expect(r.text).toContain(`token=${TOKEN}`);
-    expect(r.html).not.toContain('href=');
-  });
-
   it('never puts a secret in the subject (subjects are logged and indexed)', () => {
     expect(renderMail('auth.login_otp', { code: '482913', minutes: 5 }, ctx).subject).not.toContain(
       '482913',
     );
-    expect(renderMail('auth.password_reset', { token: TOKEN }, ctx).subject).not.toContain(TOKEN);
   });
 
   it.each(['en', 'ar'] as const)(
@@ -49,11 +32,8 @@ describe('mail templates', () => {
       const samples: { [K in MailTemplateId]: unknown } = {
         'auth.registration_otp': { code: '123456', minutes: 5 },
         'auth.login_otp': { code: '123456', minutes: 5 },
-        'auth.password_reset_otp': { code: '123456', minutes: 5 },
         'auth.phone_verification_otp': { code: '123456', minutes: 5 },
         'auth.email_contact_otp': { code: '123456', minutes: 5 },
-        'auth.email_verification': { token: TOKEN },
-        'auth.password_reset': { token: TOKEN },
         'provider.verification_action_required': {},
         'provider.verification_outcome': { outcome: 'rejected' },
         'marketplace.activity': { event: 'published', audience: 'customer', requestId: 'req123' },
@@ -65,7 +45,7 @@ describe('mail templates', () => {
           `<html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}">`,
         );
         expect(m.html).toContain('name="viewport"');
-        expect(m.html).not.toMatch(/<(?:img|svg|style|script|form|iframe)\b/i);
+        expect(m.html).not.toMatch(/<(?:svg|script|form|iframe)\b/i);
         expect(Buffer.byteLength(m.html)).toBeLessThan(8_192);
         expect(m.text).toContain(m.subject);
         if (locale === 'ar') {
@@ -75,6 +55,11 @@ describe('mail templates', () => {
           expect(m.subject + m.text + m.html).not.toMatch(/\p{Script=Arabic}/u);
         }
         if (id.endsWith('_otp')) {
+          expect(m.html).toContain(
+            'src="https://bamrak.com/bamrak/mail-mark.png" width="56" height="56"',
+          );
+          expect(m.html).toContain('prefers-color-scheme: dark');
+          expect(m.html).not.toContain('http://');
           expect(m.html).toContain('dir="ltr"');
           expect(m.html.match(/123456/g)).toHaveLength(1);
           expect(m.text.match(/123456/g)).toHaveLength(1);
@@ -86,17 +71,6 @@ describe('mail templates', () => {
           expect(m.text.match(/https:/g)).toHaveLength(1);
         }
       }
-    },
-  );
-
-  it.each(['auth.email_verification', 'auth.password_reset'] as const)(
-    'shows a single %s link in each alternative without repeating its token',
-    (id) => {
-      const m = renderMail(id, { token: TOKEN }, { ...ctx, locale: 'ar' });
-      expect(m.text.split(TOKEN)).toHaveLength(2);
-      expect(m.html.split(TOKEN)).toHaveLength(2);
-      expect(m.html.replace(/href="[^"]+"/, '')).not.toContain(TOKEN);
-      expect(m.subject).not.toContain(TOKEN);
     },
   );
 
@@ -118,7 +92,7 @@ describe('mail templates', () => {
     expect(m.text).toContain('https://app.example.test/provider/verification');
     expect(m.text).not.toMatch(/caseId|resourceId|\?/);
     expect(templateCategory('provider.verification_action_required')).toBe('NOTIFICATION');
-    expect(templateCategory('auth.password_reset')).toBe('AUTH');
+    expect(templateCategory('auth.login_otp')).toBe('AUTH');
   });
 
   it('rejects variables outside the strict schema instead of escaping hostile input into storage', () => {
@@ -126,10 +100,10 @@ describe('mail templates', () => {
       validateTemplateVars('auth.login_otp', { code: '<b>1</b>', minutes: 5 }),
     ).toThrow();
     expect(() =>
-      validateTemplateVars('auth.password_reset', { token: '"><script>alert(1)</script>' }),
+      validateTemplateVars('auth.login_otp', { code: '"><script>alert(1)</script>' }),
     ).toThrow();
     expect(() =>
-      validateTemplateVars('auth.password_reset', { token: TOKEN, extra: 'x' }),
+      validateTemplateVars('auth.login_otp', { code: '012345', minutes: 5, extra: 'x' }),
     ).toThrow();
     expect(() =>
       validateTemplateVars('provider.verification_outcome', { outcome: 'banned' }),

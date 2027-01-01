@@ -67,12 +67,10 @@ export async function registerSeeker(
 ): Promise<Seeker> {
   const jar = newJar();
   const email = `${tag}-seeker-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  const password = `${tag.toUpperCase()}-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'Rami',
       lastName: 'Seeker',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -98,7 +96,7 @@ export async function registerSeeker(
   const me = await api<{ id: string }>(jar, '/v1/auth/me');
   expect(me.status, 'the verified seeker session should identify its owner').toBe(200);
   expect(me.body.id).toBeTruthy();
-  return { email, password, jar, profileId: '', userId: me.body.id, addressId: address.body.id };
+  return { email, jar, profileId: '', userId: me.body.id, addressId: address.body.id };
 }
 
 export async function leafCategoryId(): Promise<string> {

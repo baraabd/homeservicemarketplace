@@ -4,20 +4,16 @@ import type {
   OtpChallengeResponse,
 } from '@homeservicemarketplace/contracts';
 import type { QueryClient } from '@tanstack/react-query';
+import { checkedChallenge } from './otp-challenge';
 import { api } from './api';
 
 const CONTACT_PATHS = { email: '/v1/auth/email', whatsapp: '/v1/auth/phone' } as const;
 
-export async function requestContactVerification(
-  channel: AuthOtpChannel,
-  contact: string,
-  password: string,
-) {
+export async function requestContactVerification(channel: AuthOtpChannel, contact: string) {
   const { data } = await api.post<OtpChallengeResponse>(`${CONTACT_PATHS[channel]}/challenge`, {
     ...(channel === 'email' ? { email: contact } : { phoneNumber: contact }),
-    password,
   });
-  return data;
+  return checkedChallenge(data, channel);
 }
 
 export async function verifyContact(
@@ -33,6 +29,7 @@ export async function refreshVerifiedContact(
   client: QueryClient,
   accountId: string,
   channel: AuthOtpChannel,
+  pendingContact?: string,
 ): Promise<void> {
   await client.invalidateQueries({ queryKey: ['auth', 'me'], exact: true }, { throwOnError: true });
   const account = client.getQueryData<MeResponse | null>(['auth', 'me']);
@@ -40,7 +37,13 @@ export async function refreshVerifiedContact(
     channel === 'whatsapp'
       ? account?.phoneNumber && account.phoneVerifiedAt
       : account?.email && account.emailVerifiedAt;
-  if (!account || account.id !== accountId || !verified) {
+  const current = channel === 'email' ? account?.email : account?.phoneNumber;
+  if (
+    !account ||
+    account.id !== accountId ||
+    !verified ||
+    (pendingContact && current?.toLowerCase() !== pendingContact.toLowerCase())
+  ) {
     throw new Error('Verified account contact could not be confirmed');
   }
 }

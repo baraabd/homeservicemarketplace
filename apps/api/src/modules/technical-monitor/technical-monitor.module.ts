@@ -9,7 +9,6 @@ import { TechnicalAuthService } from './technical-auth.service';
 import { TechnicalIncidentsModule } from './technical-incidents.module';
 import {
   TechnicalAccountsController,
-  TechnicalAuthController,
   TechnicalIncidentsController,
 } from './technical-monitor.controller';
 import { TechnicalStartupController } from './technical-startup.controller';
@@ -18,7 +17,6 @@ import { TechnicalStaffGuard } from './technical-staff.guard';
 @Module({
   imports: [AuthenticationModule, AuthorizationModule, AuditModule, TechnicalIncidentsModule],
   controllers: [
-    TechnicalAuthController,
     TechnicalIncidentsController,
     TechnicalAccountsController,
     TechnicalStartupController,

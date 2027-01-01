@@ -10,29 +10,30 @@ const OTP_ERROR_COPY = {
   en: {
     rateLimited: 'Too many requests. Please wait a moment and try again.',
     unavailable: 'The server could not confirm this request. Please try again.',
-    locked: 'Too many attempts. Use the recovery option below to start again.',
-    expired: 'This verification request has expired. Use the recovery option below to start again.',
+    locked: 'Too many attempts. Start again to request a new code.',
+    expired: 'This verification request has expired. Start again to request a new code.',
     invalidCode: 'Incorrect code. Please try again.',
     invalidChallenge:
-      'This verification request is no longer available. Use the recovery option below to continue.',
+      'This verification request is no longer available. Start again to request a new code.',
     resendLimit:
-      'Resend limit reached. Enter the most recent code or use the recovery option below.',
+      'Resend limit reached. Enter the most recent code or request a new code after it expires.',
     resendFailed: 'Could not resend the code. Please try again.',
   },
   ar: {
     rateLimited: 'طلبات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
     unavailable: 'تعذّر تأكيد الطلب من الخادم. حاول مجددًا.',
-    locked: 'بلغت الحد الأقصى للمحاولات. استخدم خيار الاستعادة أدناه للبدء مجددًا.',
-    expired: 'انتهت صلاحية طلب التحقق. استخدم خيار الاستعادة أدناه للبدء مجددًا.',
+    locked: 'بلغت الحد الأقصى للمحاولات. ابدأ مجددًا لطلب رمز جديد.',
+    expired: 'انتهت صلاحية طلب التحقق. ابدأ مجددًا لطلب رمز جديد.',
     invalidCode: 'الرمز غير صحيح. تحقق منه وحاول مجددًا.',
-    invalidChallenge: 'لم يعد طلب التحقق هذا متاحًا. استخدم خيار الاستعادة أدناه للمتابعة.',
-    resendLimit: 'تم بلوغ حد إعادة طلب الرمز. أدخل أحدث رمز وصلك، أو استخدم خيار الاستعادة أدناه.',
+    invalidChallenge: 'لم يعد طلب التحقق هذا متاحًا. ابدأ مجددًا لطلب رمز جديد.',
+    resendLimit:
+      'تم بلوغ حد إعادة طلب الرمز. أدخل أحدث رمز وصلك، أو انتظر انتهاء صلاحيته لطلب رمز جديد.',
     resendFailed: 'تعذّرت إعادة طلب الرمز. حاول مجددًا.',
   },
 } as const;
 
 // Only stable error codes determine copy. A refusal does not reveal whether
-// an address exists; the existing recovery routes retain that same boundary.
+// an address exists.
 export function otpErrorMessage(
   err: unknown,
   kind: 'verify' | 'resend',

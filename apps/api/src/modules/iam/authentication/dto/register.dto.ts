@@ -2,7 +2,8 @@ import { Type } from 'class-transformer';
 import {
   IsDefined,
   IsEmail,
-  IsOptional,
+  ValidateIf,
+  IsObject,
   Matches,
   IsIn,
   IsString,
@@ -33,32 +34,32 @@ export class LegalAcceptanceDto implements LegalAcceptanceInput {
   locale!: LegalLocale;
 }
 
-export class RegisterDto implements RegisterRequest {
-  @IsOptional()
-  @IsEmail()
-  @MaxLength(254)
-  email?: string;
-
-  @IsOptional()
-  @IsString()
-  @Matches(/^\+[1-9][0-9]{6,14}$/)
-  phoneNumber?: string;
-
-  // Upper bound prevents argon2 DoS; lower bound is a baseline entropy floor.
-  @IsString()
-  @Length(12, 128)
-  password!: string;
-
+export class SignupDto {
   @IsString()
   @Length(1, 80)
+  @Matches(/\S/u)
   firstName!: string;
 
   @IsString()
   @Length(1, 80)
+  @Matches(/\S/u)
   lastName!: string;
 
   @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => LegalAcceptanceDto)
   legalAcceptance!: LegalAcceptanceDto;
+}
+
+export class RegisterDto extends SignupDto implements RegisterRequest {
+  @ValidateIf((input: RegisterDto) => input.email !== undefined || input.phoneNumber === undefined)
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
+
+  @ValidateIf((input: RegisterDto) => input.phoneNumber !== undefined)
+  @IsString()
+  @Matches(/^\+[1-9][0-9]{6,14}$/)
+  phoneNumber?: string;
 }

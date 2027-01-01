@@ -60,6 +60,12 @@ const SENSITIVE_KEYS = new Set([
   'gscprivatekey',
   'gscclientemail',
   'otp',
+  'rawcode',
+  'challengeid',
+  'tokenhash',
+  'deliverytarget',
+  'signupdata',
+  'stack',
   'otpcode',
   'mfacode',
   'pin',
@@ -89,6 +95,17 @@ const SENSITIVE_KEYS = new Set([
 // rather than masked, because a mask still confirms that a value existed.
 const PERSONAL_KEYS = new Set([
   'email',
+  'destination',
+  'userid',
+  'actoruserid',
+  'eventid',
+  'aggregateid',
+  'workerid',
+  'deliveryid',
+  'providerprofileid',
+  'servicerequestid',
+  'providerid',
+  'bookingid',
   'newemail',
   'firstname',
   'lastname',
@@ -162,17 +179,24 @@ const TEXT_RULES: ReadonlyArray<[RegExp, string | ((...m: string[]) => string)]>
   // key=value / key: value pairs whose key is sensitive. Covers query strings,
   // form bodies, connection-string options and "token: abc" in messages.
   [
-    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|(?:bamrak_)?resend_webhook_secret|mail_feedback_signing_secret|b2_application_key|b2_key_id|clamav_tls_dir|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
+    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|(?:bamrak_)?resend_webhook_secret|mail_feedback_signing_secret|b2_application_key|b2_key_id|clamav_tls_dir|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|challenge[_-]?id|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
     (_m, lead, key, sep) => `${lead}${key}${sep}${REDACTED}`,
   ],
+  // Raw challenge handles, UUIDs, Prisma CUIDs and international phone numbers.
+  [/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/giu, REDACTED],
+  [/\bc[a-z0-9]{24}\b/giu, REDACTED],
+  [/\+[1-9]\d{6,14}\b/gu, REDACTED],
   // Email addresses.
   [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/gu, '[REDACTED:email]'],
+  // The alphabet includes hyphens, including at the edges of a handle.
+  [/(?<![A-Za-z0-9_-])(?:wa_login_)?[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])/gu, REDACTED],
   // Precise coordinate pairs ("33.51384, 36.27654"): kept to two decimals
   // (~1 km), enough to tell which city an incident concerns, not which house.
   [
     /(-?\d{1,3}\.\d{2})\d{2,}(\s*,\s*)(-?\d{1,3}\.\d{2})\d{2,}/gu,
     (_m, lat, sep, lng) => `${lat}${sep}${lng}`,
   ],
+  [/\b\d{6}\b/gu, REDACTED],
 ];
 
 export function scrubText(input: string): string {
@@ -218,12 +242,11 @@ function scrubError(err: Error, depth: number, seen: WeakSet<object>, opts: Scru
   const type = ERROR_CLASS_NAME.test(err.name) ? err.name : 'Error';
   const out: Record<string, unknown> = {
     type,
-    message: scrubText(String(err.message ?? '')),
+    message: 'Operation failed',
   };
   nameAsErrorClass(out, type);
   const code = (err as { code?: unknown }).code;
-  if (typeof code === 'string' || typeof code === 'number') out.code = code;
-  if (opts.includeStack && typeof err.stack === 'string') out.stack = scrubText(err.stack);
+  if (typeof code === 'string' && /^(?:P\d{4}|E[A-Z_]{2,30})$/u.test(code)) out.code = code;
   const cause = (err as { cause?: unknown }).cause;
   if (cause !== undefined) out.cause = scrubDeep(cause, depth + 1, seen, opts);
   return out;
@@ -284,7 +307,11 @@ function scrubDeep(
         out[key] = coarsenCoordinate(v);
         break;
       default:
-        out[key] = scrubDeep(v, depth + 1, seen, opts);
+        // Keep only the W3C hex format under the dedicated trace field.
+        out[key] =
+          key === 'traceId' && typeof v === 'string' && /^[a-f0-9]{32}$/u.test(v)
+            ? v
+            : scrubDeep(v, depth + 1, seen, opts);
     }
   }
   if (keys.length > MAX_KEYS) out['…'] = `[+${keys.length - MAX_KEYS} keys]`;

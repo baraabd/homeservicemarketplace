@@ -75,7 +75,6 @@ async function customer(
     method: 'POST',
     body: {
       email,
-      password: `Intake-${randomUUID()}-Aa1!`,
       firstName: 'Intake',
       lastName: 'Customer',
       legalAcceptance: { ...LEGAL_ACCEPTANCE, locale: lang },

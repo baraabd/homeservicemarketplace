@@ -79,14 +79,53 @@ async function requestPhone() {
   fireEvent.change(await screen.findByLabelText('WhatsApp phone number'), {
     target: { value: PHONE },
   });
-  fireEvent.change(screen.getByLabelText('Current password'), {
-    target: { value: 'Current-password-27' },
-  });
   fireEvent.click(screen.getByRole('button', { name: 'Send code to WhatsApp' }));
   await screen.findByLabelText('Verification code sent to WhatsApp');
 }
 
 describe('ordinary account sign-in settings', () => {
+  it('changes a verified email only after the pending address is verified and the session refreshed', async () => {
+    const pending = 'pending@example.test';
+    const old = EMAIL_USER.email!;
+    account.publicCode = 'U274M9K2X';
+    mock.onPost('/v1/auth/email/verify').replyOnce(400, {
+      error: {
+        code: 'AUTH_OTP_INVALID',
+        message: 'invalid 132415 pending@example.test private-id',
+      },
+    });
+    mock.onPost('/v1/auth/email/verify').reply(() => {
+      account = { ...account, email: pending, emailVerifiedAt: '2027-01-01T11:00:00Z' };
+      return [200, { success: true }];
+    });
+    show();
+    const change = await screen.findByRole('button', { name: 'Change email' });
+    expect(screen.getByText('U274M9K2X')).toBeVisible();
+    await waitFor(() => expect(change).toBeEnabled());
+    fireEvent.click(change);
+    fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: pending } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send code to email' }));
+    const code = await screen.findByLabelText('Verification code sent to email');
+    expect(JSON.parse(mock.history.post[0]!.data)).toEqual({ email: pending });
+    expect(screen.getByTestId('account-verified-email')).toHaveTextContent(old);
+    fireEvent.change(code, { target: { value: '132415' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    const message = await screen.findByText(/Verification failed/);
+    expect(message).not.toHaveTextContent(/pending@|132415|private-id/);
+    expect(screen.getByTestId('account-verified-email')).toHaveTextContent(old);
+    fireEvent.change(code, { target: { value: '059842' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('account-verified-email')).toHaveTextContent(pending),
+    );
+    expect(screen.getByTestId('account-verified-email')).not.toHaveTextContent(old);
+    expect(screen.queryByLabelText('Verification code sent to email')).toBeNull();
+    expect(JSON.parse(mock.history.post[2]!.data)).toEqual({
+      challengeId: 'email-link-challenge',
+      code: '059842',
+    });
+  });
+
   it('waits for fresh readiness before showing enrollment from a warm available-channel cache', async () => {
     let release: (value: [number, unknown]) => void = () => {};
     let readinessRequested = false;
@@ -102,7 +141,6 @@ describe('ordinary account sign-in settings', () => {
     show(client);
     await screen.findByRole('heading', { name: 'Sign-in methods' });
     expect(screen.getByText('Checking available channels…')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
     expect(mock.history.post).toHaveLength(0);
     await waitFor(() => expect(readinessRequested).toBe(true));
     await act(async () => release([200, { otpChannel: 'email', whatsappAvailable: false }]));
@@ -121,9 +159,7 @@ describe('ordinary account sign-in settings', () => {
       await requestPhone();
       expect(JSON.parse(mock.history.post[0]!.data)).toEqual({
         phoneNumber: PHONE,
-        password: 'Current-password-27',
       });
-      expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText('Verification code sent to WhatsApp'), {
         target: { value: '٠١٢٣٤٥' },
       });
@@ -145,7 +181,6 @@ describe('ordinary account sign-in settings', () => {
       view.client.clear();
       show();
       expect(await screen.findByTestId('account-verified-whatsapp')).toHaveTextContent(PHONE);
-      expect(screen.queryByLabelText('Current password')).not.toBeInTheDocument();
     },
   );
 
@@ -172,9 +207,6 @@ describe('ordinary account sign-in settings', () => {
       show();
       fireEvent.change(await screen.findByLabelText('Email address'), {
         target: { value: 'layla@example.test' },
-      });
-      fireEvent.change(screen.getByLabelText('Current password'), {
-        target: { value: 'Current-password-27' },
       });
       fireEvent.click(screen.getByRole('button', { name: 'Send code to email' }));
       fireEvent.change(await screen.findByLabelText('Verification code sent to email'), {

@@ -93,8 +93,7 @@ interface AuthContextValue {
   // The session is only issued by verifyOtp() below.
   login: (data: authApi.LoginInput) => Promise<OtpChallengeResponse>;
   register: (data: authApi.RegisterInput) => Promise<OtpChallengeResponse>;
-  verifyOtp: (challengeId: string, code: string) => Promise<void>;
-  technicalLogin: (email: string, password: string) => Promise<void>;
+  verifyOtp: (challengeId: string, code: string, signup?: authApi.SignupDetails) => Promise<void>;
   resendOtp: (challengeId: string) => Promise<authApi.OtpResendResponse>;
   logout: () => Promise<void>;
   logoutState: 'idle' | 'pending' | 'confirmed' | 'unconfirmed';
@@ -274,13 +273,8 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
   );
 
   const verifyOtp = useCallback(
-    (challengeId: string, code: string) =>
-      completeSignIn(() => authApi.verifyOtp(challengeId, code)),
-    [completeSignIn],
-  );
-  const technicalLogin = useCallback(
-    (email: string, password: string) =>
-      completeSignIn(() => authApi.technicalLogin(email, password)),
+    (challengeId: string, code: string, signup?: authApi.SignupDetails) =>
+      completeSignIn(() => authApi.verifyOtp(challengeId, code, signup)),
     [completeSignIn],
   );
 
@@ -334,7 +328,6 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         login: authApi.login,
         register: authApi.register,
         verifyOtp,
-        technicalLogin,
         resendOtp: authApi.resendOtp,
         logout: doLogout,
         logoutState,

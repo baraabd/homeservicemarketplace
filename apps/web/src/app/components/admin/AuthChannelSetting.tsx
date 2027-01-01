@@ -40,8 +40,8 @@ export function AuthChannelSetting({
   const [hadWhatsAppReadiness, setHadWhatsAppReadiness] = useState(false);
   if (canRequestWhatsApp && !hadWhatsAppReadiness) setHadWhatsAppReadiness(true);
   const explain = ar
-    ? 'تحدد القناة المحفوظة طريقة الدخول الوحيدة في تطبيقات العميل والمهني والأدمن، وطريقة إنشاء حسابات العملاء والمهنيين. تأكد من أن المستخدمين لديهم وسيلة اتصال موثقة للقناة المختارة قبل التبديل. رموز التحقق المطلوبة قبل التبديل تظل صالحة حتى انتهاء مدتها.'
-    : 'The saved channel is the only sign-in method for Customer, Professional and Admin, and sets sign-up for customer and professional accounts. Before switching, make sure users have a verified contact for the selected channel. Codes requested before a switch remain valid until they expire.';
+    ? 'تحدد القناة المحفوظة طريقة الدخول الافتراضية في تطبيقات العميل والمهني والأدمن، وطريقة إنشاء حسابات العملاء والمهنيين. تأكد من أن المستخدمين لديهم وسيلة اتصال موثقة للقناة المختارة قبل التبديل. رموز التحقق المطلوبة قبل التبديل تظل صالحة حتى انتهاء مدتها.'
+    : 'The saved channel is the default sign-in method for Customer, Professional and Admin, and sets sign-up for customer and professional accounts. Before switching, make sure users have a verified contact for the selected channel. Codes requested before a switch remain valid until they expire.';
   return (
     <section
       className="rounded-3xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-6"
@@ -65,8 +65,8 @@ export function AuthChannelSetting({
                 ? 'تغيير قناة رموز التحقق متاح للمسؤول الرئيسي فقط.'
                 : 'Only the primary administrator can change the verification channel.'
               : ar
-                ? 'واتساب هو الخيار الأولي. يمكنك اختيار البريد الإلكتروني وحفظه؛ وسيُعرض للمستخدمين الخيار المحفوظ فقط حتى تغيّره.'
-                : 'WhatsApp is the initial choice. Save Email to use it instead; users see only the saved method until you change it.'}
+                ? 'واتساب هو الخيار الأولي. يمكنك اختيار البريد الإلكتروني وحفظه؛ وسيُعرض للمستخدمين الخيار المحفوظ أولًا.'
+                : 'WhatsApp is the initial choice. Save Email to use it instead; users can still choose any available method.'}
           </p>
         </div>
       </div>
@@ -137,8 +137,8 @@ export function AuthChannelSetting({
                       ? 'رقم الهاتف ← رمز واتساب ← تسجيل الدخول'
                       : 'Phone → WhatsApp code → Sign in'
                     : ar
-                      ? 'البريد ← كلمة المرور ← رمز البريد'
-                      : 'Email → Password → Email code'}
+                      ? 'البريد ← رمز البريد ← تسجيل الدخول'
+                      : 'Email → Email code → Sign in'}
                 </span>
               </label>
             );
@@ -176,7 +176,7 @@ export function AuthChannelSetting({
           lang={lang}
           disabled={disabled}
           canRequest={configKnown}
-          onVerified={() => refreshVerifiedContact(qc, user?.id ?? '', 'email')}
+          onVerified={(pending) => refreshVerifiedContact(qc, user?.id ?? '', 'email', pending)}
         />
       )}
       {(canRequestWhatsApp || hadWhatsAppReadiness) && !verifiedPhone && (

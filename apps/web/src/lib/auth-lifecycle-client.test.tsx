@@ -243,25 +243,6 @@ describe('R04 mounted account boundary with actual query observers and mock HTTP
     await screen.findByText('guest');
     client.clear();
   });
-
-  it('successful password recovery revocation clears local authentication without remounting the public form', async () => {
-    mock.onGet('/v1/auth/session').reply(200, first);
-    mock.onPost('/v1/auth/reset-password').reply(200);
-    const client = createAuthQueryClient();
-    render(
-      <AuthProvider client={client}>
-        <Probe />
-      </AuthProvider>,
-    );
-    await screen.findByText('synthetic-a');
-    await act(async () => {
-      await authApi.resetPassword('synthetic-token', 'synthetic-new-passphrase');
-    });
-    await screen.findByText('guest');
-    expect(screen.getByTestId('logout')).toHaveTextContent('confirmed');
-    expect(isLocallySignedOut()).toBe(true);
-    client.clear();
-  });
 });
 
 describe('R04 delayed response and degraded transport boundaries', () => {

@@ -49,7 +49,7 @@ import { ProviderStatusEmailHandler } from './provider-status-email.handler';
         //
         // The in-memory adapter is a correct default for dev and CI: it
         // captures messages so a test can read an OTP. In production it is a
-        // silent hole. Registration, email verification and password reset all
+        // silent hole. Registration and email verification all
         // return 202 and log "mail.sent", while nothing is delivered — so every
         // new account is unreachable and every locked-out user stays locked
         // out, with a green health check and no error anywhere.
@@ -61,8 +61,7 @@ import { ProviderStatusEmailHandler } from './provider-status-email.handler';
           throw new Error(
             'Refusing to boot: no SMTP_HOST is configured, so mail would be ' +
               'captured in memory and never delivered. Configure SMTP_HOST (and ' +
-              'its credentials), or run a mail relay — verification and password ' +
-              'reset are unusable without one.',
+              'its credentials), or run a mail relay — email OTP is unusable without one.',
           );
         }
         log.log('Using InMemoryMailAdapter (no SMTP_HOST)');
@@ -77,7 +76,7 @@ import { ProviderStatusEmailHandler } from './provider-status-email.handler';
       useFactory: (config: AppConfigService): MailEnvelopeCipher => {
         const key = config.get('MAIL_INTENT_ENCRYPTION_KEY');
         if (key) return MailEnvelopeCipher.fromBase64(key);
-        // R21 — queued OTP and reset links are always sealed at rest. A
+        // R21 — queued OTPs are always sealed at rest. A
         // deployment without a dedicated key derives one (HKDF, separate
         // label) from its required JWT secret, so it neither stores secrets in
         // clear text nor loses queued mail on restart. A dedicated key is

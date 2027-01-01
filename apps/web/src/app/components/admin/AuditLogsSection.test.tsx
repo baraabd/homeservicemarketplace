@@ -241,7 +241,7 @@ describe('AdminDashboard — Audit Logs (Sprint 6.6)', () => {
     openAuditTab();
     await waitFor(() => expect(screen.getByText(/visible/)).toBeInTheDocument());
     const dom = document.body.textContent ?? '';
-    expect(dom).not.toContain('passwordHash');
+    expect(dom).not.toContain('codeHash');
     expect(dom).not.toContain('plaintext-token-here');
   });
 });

@@ -16,7 +16,6 @@ interface DiagnosticAccount {
   active?: boolean;
   deleted?: boolean;
   emailVerified?: boolean;
-  passwordConfigured?: boolean;
   temporarilyLocked?: boolean;
   lockedUntil?: string | null;
   failedLoginCount?: number;
@@ -104,7 +103,6 @@ suite('read-only authentication diagnostic (isolated real PostgreSQL)', () => {
         lastName: 'Diagnostic',
         status: 'ACTIVE',
         emailVerifiedAt: databaseClock,
-        passwordHash: secretHash,
         ...overrides,
         userRoles: { create: roles.map((name) => ({ roleId: roleIds.get(name)! })) },
       },
@@ -136,8 +134,6 @@ suite('read-only authentication diagnostic (isolated real PostgreSQL)', () => {
     ],
     ['inactive', { isActive: false }, { status: 'ACTIVE', active: false }],
     ['suspended', { status: 'SUSPENDED' }, { status: 'SUSPENDED' }],
-    ['missing password', { passwordHash: null }, { passwordConfigured: false }],
-    ['empty password', { passwordHash: '' }, { passwordConfigured: false }],
   ] as const)('reports %s standing without repairing it', async (_label, changes, expected) => {
     const user = await account(changes);
     const before = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -214,7 +210,7 @@ suite('read-only authentication diagnostic (isolated real PostgreSQL)', () => {
           metadata: {
             reason: index === 0 ? 'otp_challenge_issued' : 'private-reason',
             email: user.email,
-            passwordHash: secretHash,
+            tokenHash: secretHash,
             accessToken: secretToken,
             databaseUrl,
           },
@@ -231,7 +227,7 @@ suite('read-only authentication diagnostic (isolated real PostgreSQL)', () => {
         {
           requestId,
           userId: user.id,
-          type: 'PASSWORD_RESET_COMPLETED',
+          type: 'OTP_RESENT',
           createdAt: now,
           metadata: {},
         },

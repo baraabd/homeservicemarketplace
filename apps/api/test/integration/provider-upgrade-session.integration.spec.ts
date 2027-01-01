@@ -66,7 +66,6 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
    *  the provider role to everyone cannot pass by being asserted only on
    *  somebody who legitimately has it. */
   const CONTROL_EMAIL = addr('control');
-  const PASSWORD = 'Upgrade!Passw0rd';
 
   let app: INestApplication;
   let http: any;
@@ -77,6 +76,8 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
 
   const ENV: Record<string, string> = {
     NODE_ENV: 'test',
+    // This disposable app shares one loopback address across its synthetic users.
+    AUTH_REGISTER_THROTTLE_LIMIT: '500',
     // Low-entropy and self-describing on purpose: a random-looking literal in
     // a spec file is indistinguishable from a leaked key to a secret scanner.
     JWT_ACCESS_SECRET: SECRET,
@@ -127,9 +128,9 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
       (m) => m.to === email,
     );
     const last = messages[messages.length - 1];
-    if (!last) throw new Error(`no mail was sent to ${email}`);
+    if (!last) throw new Error('No mail was sent to the fixture');
     const code = /\b(\d{6})\b/.exec(`${last.text ?? ''} ${last.html ?? ''}`);
-    if (!code) throw new Error(`no 6-digit code in the mail to ${email}`);
+    if (!code) throw new Error('No six-digit code in the delivery');
     return code[1];
   }
 
@@ -152,7 +153,6 @@ d('Provider upgrade → session rotation → provider access (real Postgres / Re
       .post('/v1/auth/register')
       .send({
         email,
-        password: PASSWORD,
         firstName: 'Sam',
         lastName: 'Seeker',
         legalAcceptance: currentLegalAcceptance(),

@@ -29,7 +29,6 @@ interface FakeUser {
   lastName: string;
   status: string;
   emailVerifiedAt: Date | null;
-  passwordHash: string | null;
   deletedAt: Date | null;
   phoneNumber?: string | null;
   phoneVerifiedAt?: Date | null;
@@ -85,7 +84,6 @@ function makeFakeTx(
           lastName: args.data.lastName ?? '',
           status: args.data.status ?? 'PENDING_VERIFICATION',
           emailVerifiedAt: args.data.emailVerifiedAt ?? null,
-          passwordHash: args.data.passwordHash ?? null,
           deletedAt: null,
         };
         users.push(u);
@@ -165,7 +163,6 @@ const ACTIVE_USER: FakeUser = {
   lastName: 'Lovelace',
   status: 'ACTIVE',
   emailVerifiedAt: new Date(),
-  passwordHash: null,
   deletedAt: null,
 };
 
@@ -474,21 +471,13 @@ describe('grantAdminWithTx — admin axis only', () => {
     expect(tx._state.userRoles).toHaveLength(0);
   });
 
-  it('creates a PASSWORDLESS placeholder when createIfMissing is true', async () => {
+  it('requires OTP enrollment before granting an unknown identity any role', async () => {
     const tx = makeFakeTx({ users: [], roles: SYSTEM_ROLES });
-    const summary = await grantAdminWithTx(tx as never, 'operator@example.com', true);
-
-    expect(summary.userCreated).toBe(true);
-    const created = tx._state.users[0]!;
-    // The routine must never write a password hash — the operator uses the
-    // normal forgot-password flow.
-    expect(created.passwordHash).toBeNull();
-    expect(created.email).toBe('operator@example.com');
-    expect(created.status).toBe('ACTIVE');
-    expect(created.emailVerifiedAt).not.toBeNull();
-    expect(summary.rolesAttached.sort()).toEqual(['admin', 'customer']);
-    // Still no provider profile.
-    expect(tx._state.providerProfiles).toHaveLength(0);
+    await expect(grantAdminWithTx(tx as never, 'operator@example.com', true)).rejects.toThrow(
+      /OTP registration/,
+    );
+    expect(tx._state.users).toHaveLength(0);
+    expect(tx._state.userRoles).toHaveLength(0);
   });
 
   it('throws a clear error if the admin role is not seeded', async () => {

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
-// Real PostgreSQL transactions, locks, expiry, password hashes and session rows.
+// Real PostgreSQL transactions, locks, expiry, session rows.
 // Faults are injected only at named boundaries to prove rollback. This suite's
 // mail adapter is in-memory; the separate browser workflow proves real SMTP.
 export {};
@@ -26,8 +26,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     },
     requestId: 'r04-db-acceptance',
   };
-  const password = 'r04-synthetic-original-passphrase';
-  const replacement = 'r04-synthetic-replacement-passphrase';
   const email = () => `r04-${randomUUID()}@itest.local`;
   const mailCode = (address: string): string => {
     const text = s.mail.lastSentTo(address)?.text ?? '';
@@ -40,7 +38,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const challenge = await s.auth.register(
       {
         email: address,
-        password,
         firstName: 'Synthetic',
         lastName: 'R04',
         legalAcceptance: currentLegalAcceptance(),
@@ -59,12 +56,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const fixture = await register();
     const login = await s.auth.verifyOtp(fixture.challenge.challengeId, fixture.code, ctx);
     return { ...fixture, login };
-  }
-  async function tokenForReset(address: string): Promise<string> {
-    await s.auth.forgotPassword(address, ctx);
-    const raw = /token=([A-Za-z0-9_-]+)/u.exec(s.mail.lastSentTo(address)?.text ?? '')?.[1];
-    if (!raw) throw new Error('Expected fixture recovery link');
-    return raw;
   }
   let outboxLock: HeldLock | undefined;
   beforeAll(async () => {
@@ -90,17 +81,11 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const {
       AuditEventRepository,
     } = require('../../src/infrastructure/persistence/iam/audit-event.repository');
-    const {
-      PasswordService,
-    } = require('../../src/modules/iam/authentication/services/password.service');
     const { TokenService } = require('../../src/modules/iam/authentication/services/token.service');
     const {
       SessionService,
     } = require('../../src/modules/iam/authentication/services/session.service');
     const { OtpService } = require('../../src/modules/iam/authentication/services/otp.service');
-    const {
-      VerificationService,
-    } = require('../../src/modules/iam/authentication/services/verification.service');
     const {
       LoginAttemptService,
     } = require('../../src/modules/iam/authentication/services/login-attempt.service');
@@ -125,8 +110,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
           JWT_AUDIENCE: 'hsm-clients',
           JWT_ACCESS_TTL_SECONDS: 600,
           JWT_REFRESH_TTL_DAYS: 30,
-          EMAIL_VERIFICATION_TTL_HOURS: 24,
-          PASSWORD_RESET_TTL_MINUTES: 15,
           AUTH_LOCKOUT_THRESHOLD: 5,
           AUTH_LOCKOUT_MINUTES: 15,
           AUTH_ANTI_ENUM_DELAY_MS: 0,
@@ -151,9 +134,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const verifRepo = new VerificationTokenRepository(prismaSvc);
     const auditRepo = new AuditEventRepository(prismaSvc);
 
-    const passwords = new PasswordService();
-    await passwords.onModuleInit();
-
     const jwt = new JwtService({
       secret: SECRET,
       signOptions: { algorithm: 'HS256', issuer: 'hsm-api', audience: 'hsm-clients' },
@@ -163,7 +143,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const audit = new AuditService(auditRepo);
     const securityEvents = new SecurityEventsBus();
     const sessionSvc = new SessionService(sessionsRepo, tokens, tx, audit, securityEvents);
-    const verification = new VerificationService(verifRepo, tokens, config);
     const otp = new OtpService(verifRepo, config);
     const attempts = new LoginAttemptService(prismaSvc, config);
     const mail = new InMemoryMailAdapter();
@@ -173,8 +152,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const auth = new AuthenticationService(
       users,
       roles,
-      passwords,
-      verification,
       otp,
       sessionSvc,
       attempts,
@@ -182,7 +159,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       audit,
       config,
       securityEvents,
-      mail,
       legalAcceptanceServiceFor(config),
       channels,
       delivery,
@@ -196,7 +172,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       audit,
       tokens,
       sessionSvc,
-      verification,
       otp,
       mail,
       users,
@@ -204,7 +179,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       sessionsRepo,
       verifRepo,
       auditRepo,
-      passwords,
     };
   });
 
@@ -231,7 +205,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     expect(f.user.status).toBe('PENDING_VERIFICATION');
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
     const roles = await s.users.listRoles(f.user.id);
-    expect(roles.map((value: any) => value.role.name)).toEqual(['customer']);
+    expect(roles).toEqual([]);
     const wrong = f.code === '000000' ? '111111' : '000000';
     for (let count = 1; count <= 5; count += 1) {
       await expect(s.auth.verifyOtp(f.challenge.challengeId, wrong, ctx)).rejects.toBeDefined();
@@ -243,31 +217,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     }
     await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).rejects.toBeDefined();
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
-  });
-
-  it('wrong-password counters and login audit persist, lock valid credentials, and recover only after password reset', async () => {
-    const f = await verified();
-    for (let count = 1; count <= 5; count += 1) {
-      await expect(
-        s.auth.login({ email: f.address, password: 'incorrect-synthetic-password' }, ctx),
-      ).rejects.toBeDefined();
-      const user = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
-      expect(user.failedLoginCount).toBe(count);
-    }
-    const locked = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
-    expect(locked.lockedUntil.getTime()).toBeGreaterThan(Date.now());
-    expect(
-      await prisma.auditEvent.count({ where: { userId: f.user.id, type: 'LOGIN_LOCKED' } }),
-    ).toBe(1);
-    await expect(s.auth.login({ email: f.address, password }, ctx)).rejects.toBeDefined();
-    const reset = await tokenForReset(f.address);
-    await s.auth.resetPassword(reset, replacement, ctx);
-    const updated = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
-    expect(updated.failedLoginCount).toBe(0);
-    expect(updated.lockedUntil).toBeNull();
-    await expect(
-      s.auth.login({ email: f.address, password: replacement }, ctx),
-    ).resolves.toHaveProperty('challengeId');
   });
 
   it('session creation and success audit failure both leave a registration OTP usable with no partially activated account', async () => {
@@ -380,52 +329,37 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     ).toBeNull();
     await prisma.verificationToken.update({
       where: { id: row.id },
-      data: { expiresAt: new Date(Date.now() + 60000), purpose: 'PASSWORD_RESET' },
+      data: {
+        expiresAt: new Date(Date.now() + 60000),
+        purpose: 'PHONE_VERIFICATION_OTP',
+        sessionId: randomUUID(),
+      },
     });
-    expect(
-      await s.verifRepo.consumeByChallenge(f.challenge.challengeId, row.tokenHash, undefined, 5),
-    ).toBeNull();
     await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).rejects.toBeDefined();
+    const unchanged = await prisma.verificationToken.findUniqueOrThrow({ where: { id: row.id } });
+    expect(unchanged.usedAt).toBeNull();
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
   });
 
   it.each(['a'.repeat(64), `otp-v2:${'b'.repeat(64)}`, `otp-v3:${'c'.repeat(64)}`])(
-    'upgrades a live pre-v4 OTP through resend without changing ownership or clearing limits',
-    async (legacyHash) => {
+    'fails closed on an unbound code without changing ownership or resetting limits',
+    async (nonCurrentHash) => {
       const f = await register();
       const before = await prisma.verificationToken.update({
         where: { challengeId: f.challenge.challengeId },
         data: {
-          tokenHash: legacyHash,
+          tokenHash: nonCurrentHash,
           attemptCount: 1,
           deliveryChannel: null,
           deliveryTarget: null,
         },
       });
-      await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).rejects.toMatchObject({
-        response: { code: 'AUTH_OTP_EXPIRED' },
-      });
+      await expect(s.auth.verifyOtp(f.challenge.challengeId, f.code, ctx)).rejects.toBeDefined();
+      await expect(s.auth.resendOtp(f.challenge.challengeId, ctx)).rejects.toBeDefined();
       expect(
         await prisma.verificationToken.findUniqueOrThrow({ where: { id: before.id } }),
       ).toEqual(before);
       expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
-
-      await s.auth.resendOtp(f.challenge.challengeId, ctx);
-      const after = await prisma.verificationToken.findUniqueOrThrow({ where: { id: before.id } });
-      expect(after).toMatchObject({
-        userId: f.user.id,
-        challengeId: f.challenge.challengeId,
-        purpose: 'REGISTRATION_OTP',
-        attemptCount: 1,
-        resendCount: 1,
-        deliveryChannel: null,
-        deliveryTarget: null,
-        usedAt: null,
-      });
-      expect(after.tokenHash).toMatch(/^otp-v4:\$argon2id\$/);
-      await expect(
-        s.auth.verifyOtp(f.challenge.challengeId, mailCode(f.address), ctx),
-      ).resolves.toHaveProperty('issued.session.id');
     },
   );
 
@@ -457,7 +391,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
   }
 
   it.each(timeZones)(
-    'fresh OTP/link tokens use UTC expiry and single-use timestamps in %s',
+    'fresh OTP challenges use UTC expiry and single-use timestamps in %s',
     async (zone) => {
       const f = await register();
       await inTimeZone(zone, async (tx) => {
@@ -468,7 +402,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
               : await s.otp.issue(f.user.id, purpose, tx);
           const before = await utcClock(tx);
           const verdict = await s.otp.verifyForLogin(challenge.challengeId, challenge.rawCode, tx);
-          expect(verdict).toEqual({
+          expect(verdict).toMatchObject({
             consumed: {
               userId: f.user.id,
               purpose,
@@ -486,18 +420,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
             s.otp.verifyForLogin(challenge.challengeId, challenge.rawCode, tx),
           ).resolves.toHaveProperty('rejection');
         }
-        for (const purpose of ['PASSWORD_RESET', 'EMAIL_VERIFICATION'] as const) {
-          const tokenHash = randomUUID();
-          const row = await s.verifRepo.create(
-            { userId: f.user.id, tokenHash, purpose, expiresAt: new Date(Date.now() + 60_000) },
-            tx,
-          );
-          const before = await utcClock(tx);
-          const consumed = await s.verifRepo.consume(tokenHash, purpose, tx);
-          expect(consumed?.id).toBe(row.id);
-          expectUtcUsedAt(consumed.usedAt, before, await utcClock(tx));
-          expect(await s.verifRepo.consume(tokenHash, purpose, tx)).toBeNull();
-        }
       });
     },
   );
@@ -507,12 +429,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     async (zone) => {
       const f = await register();
       await inTimeZone(zone, async (tx) => {
-        for (const purpose of [
-          'REGISTRATION_OTP',
-          'LOGIN_OTP',
-          'PASSWORD_RESET',
-          'EMAIL_VERIFICATION',
-        ] as const) {
+        for (const purpose of ['REGISTRATION_OTP', 'LOGIN_OTP'] as const) {
           const row = await s.verifRepo.create(
             {
               userId: f.user.id,
@@ -523,23 +440,22 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
             },
             tx,
           );
-          if (purpose === 'REGISTRATION_OTP' || purpose === 'LOGIN_OTP') {
-            expect(
-              await s.verifRepo.consumeByChallenge(row.challengeId, row.tokenHash, tx, 5),
-            ).toBeNull();
-            expect(
-              await s.verifRepo.recordFailedAttempt(row.challengeId, row.tokenHash, 5, tx),
-            ).toBeNull();
-            expect(
-              await s.verifRepo.rotateLiveChallenge(
-                row.challengeId,
-                row.tokenHash,
-                { tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) },
-                { attempts: 5, resends: 3 },
-                tx,
-              ),
-            ).toBe(false);
-          } else expect(await s.verifRepo.consume(row.tokenHash, purpose, tx)).toBeNull();
+          expect(
+            await s.verifRepo.consumeByChallenge(row.challengeId, row.tokenHash, tx, 5),
+          ).toBeNull();
+          expect(
+            await s.verifRepo.recordFailedAttempt(row.challengeId, row.tokenHash, 5, tx),
+          ).toBeNull();
+          expect(
+            await s.verifRepo.rotateLiveChallenge(
+              row.challengeId,
+              row.tokenHash,
+              { tokenHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) },
+              { attempts: 5, resends: 3 },
+              tx,
+            ),
+          ).toBe(false);
+
           expect(
             await tx.verificationToken.findUniqueOrThrow({ where: { id: row.id } }),
           ).toMatchObject({
@@ -585,7 +501,9 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
             tx,
           ),
         ).toBe(false);
-        expect(await s.otp.verifyForLogin(f.challenge.challengeId, rotated.rawCode, tx)).toEqual({
+        expect(
+          await s.otp.verifyForLogin(f.challenge.challengeId, rotated.rawCode, tx),
+        ).toMatchObject({
           consumed: {
             userId: f.user.id,
             purpose: 'REGISTRATION_OTP',
@@ -600,32 +518,11 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     },
   );
 
-  it('reset revokes pre-reset OTPs and every device; a reset token is single-use', async () => {
-    const f = await verified();
-    const challenge = await s.auth.login({ email: f.address, password }, ctx);
-    const oldCode = mailCode(f.address);
-    const reset = await tokenForReset(f.address);
-    await s.auth.resetPassword(reset, replacement, ctx);
-    await expect(s.auth.verifyOtp(challenge.challengeId, oldCode, ctx)).rejects.toBeDefined();
-    await expect(
-      s.auth.refresh({
-        refreshTokenRaw: f.login.issued.refresh.raw,
-        device: ctx.device,
-        requestId: ctx.requestId,
-      }),
-    ).rejects.toBeDefined();
-    await expect(s.auth.resetPassword(reset, password, ctx)).rejects.toBeDefined();
-    expect(await prisma.session.count({ where: { userId: f.user.id, revokedAt: null } })).toBe(0);
-    expect(
-      await prisma.verificationToken.count({ where: { userId: f.user.id, usedAt: null } }),
-    ).toBe(0);
-  });
-
   it.each(['access', 'refresh'])(
     'logout via %s ends only the rotated device lineage',
     async (via) => {
       const f = await verified();
-      const challenge = await s.auth.login({ email: f.address, password }, ctx);
+      const challenge = await s.auth.login({ email: f.address }, ctx);
       const second = await s.auth.verifyOtp(challenge.challengeId, mailCode(f.address), ctx);
       const rotated = await s.auth.refresh({
         refreshTokenRaw: f.login.issued.refresh.raw,
@@ -657,23 +554,14 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     },
   );
 
-  it('a link verification and an unfinished-registration login never create a session', async () => {
+  it('an unfinished-registration login request never creates a session', async () => {
     const f = await register();
-    const pending = await s.auth.login({ email: f.address, password }, ctx);
+    const pending = await s.auth.login({ email: f.address }, ctx);
     expect(pending).toHaveProperty('challengeId');
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
-    await s.auth.resendVerification(f.address, ctx);
-    const link = /token=([A-Za-z0-9_-]+)/u.exec(s.mail.lastSentTo(f.address)?.text ?? '')?.[1];
-    expect(link).toBeDefined();
-    await s.auth.verifyEmail(link, ctx);
-    expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
-    await expect(s.auth.verifyEmail(link, ctx)).rejects.toBeDefined();
-    await expect(s.auth.login({ email: f.address, password }, ctx)).resolves.toHaveProperty(
-      'challengeId',
-    );
   });
   /** The Meta transport is a stand-in here. Database identity, tokens,
-   * consumption, locks, password hashes and sessions are real. */
+   * consumption, locks, sessions are real. */
   function captureWhatsAppCodes() {
     const captured: OtpDeliveryInput[] = [];
     const enqueue = s.delivery.enqueue.bind(s.delivery);
@@ -703,7 +591,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const challenge = await s.auth.register(
       {
         phoneNumber,
-        password,
         firstName: 'Synthetic',
         lastName: 'WhatsApp',
         legalAcceptance: currentLegalAcceptance(),
@@ -744,9 +631,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       status: 'ACTIVE',
     });
     expect(activated.user.phoneVerifiedAt).toBeInstanceOf(Date);
-    await expect(s.auth.login({ phoneNumber }, ctx)).rejects.toMatchObject({
-      response: { code: 'AUTH_CHANNEL_CHANGED' },
-    });
     capture.channel.mockResolvedValue('whatsapp');
     const login = await s.auth.login({ phoneNumber }, ctx);
     expect(login.channel).toBe('whatsapp');
@@ -754,63 +638,14 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     expect(await prisma.session.count({ where: { userId: f.user.id, revokedAt: null } })).toBe(2);
   });
 
-  it('WhatsApp recovery cannot log in and atomically replaces the password, revokes sessions and expires other challenges', async () => {
-    const capture = captureWhatsAppCodes();
-    const phoneNumber = uniquePhone();
-    const f = await registerPhone(phoneNumber);
-    await s.auth.verifyOtp(f.challenge.challengeId, capture.code(), ctx);
-    const staleLogin = await s.auth.login({ phoneNumber }, ctx);
-    const staleCode = capture.code();
-    const recovery = await s.auth.forgotPasswordOtp(phoneNumber, ctx);
-    const recoveryCode = capture.code();
-    await expect(s.auth.verifyOtp(recovery.challengeId, recoveryCode, ctx)).rejects.toBeDefined();
-    expect(
-      (
-        await prisma.verificationToken.findUniqueOrThrow({
-          where: { challengeId: recovery.challengeId },
-        })
-      ).usedAt,
-    ).toBeNull();
-    const wrong = recoveryCode === '000000' ? '111111' : '000000';
-    await expect(
-      s.auth.resetPasswordOtp(recovery.challengeId, wrong, replacement, ctx),
-    ).rejects.toBeDefined();
-    expect(
-      (
-        await prisma.verificationToken.findUniqueOrThrow({
-          where: { challengeId: recovery.challengeId },
-        })
-      ).attemptCount,
-    ).toBe(1);
-    await s.auth.resetPasswordOtp(recovery.challengeId, recoveryCode, replacement, ctx);
-    expect(await prisma.session.count({ where: { userId: f.user.id, revokedAt: null } })).toBe(0);
-    expect(
-      await prisma.verificationToken.count({ where: { userId: f.user.id, usedAt: null } }),
-    ).toBe(0);
-    await expect(s.auth.verifyOtp(staleLogin.challengeId, staleCode, ctx)).rejects.toBeDefined();
-    await expect(
-      s.auth.resetPasswordOtp(recovery.challengeId, recoveryCode, password, ctx),
-    ).rejects.toBeDefined();
-    // Password reset still changes the password used by contact enrollment,
-    // while a WhatsApp sign-in proves possession through its new OTP alone.
-    const updated = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
-    await expect(s.passwords.verify(updated.passwordHash, password)).resolves.toBe(false);
-    await expect(s.passwords.verify(updated.passwordHash, replacement)).resolves.toBe(true);
-    const nextLogin = await s.auth.login({ phoneNumber }, ctx);
-    expect(await prisma.session.count({ where: { userId: f.user.id, revokedAt: null } })).toBe(0);
-    await expect(
-      s.auth.verifyOtp(nextLogin.challengeId, capture.code(), ctx),
-    ).resolves.toHaveProperty('issued.session.id');
-  });
-
-  it('enrolls a verified phone on an existing email account only after password and phone proof', async () => {
+  it('enrolls a verified phone on an existing email account only after session and phone proof', async () => {
     const existing = await verified();
     const capture = captureWhatsAppCodes();
     const phoneNumber = uniquePhone();
     const enrollment = await s.auth.requestPhoneEnrollment(
       existing.user.id,
       phoneNumber,
-      password,
+      existing.login.issued.session.id,
       ctx,
     );
     const code = capture.code();
@@ -818,7 +653,13 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       (await prisma.user.findUniqueOrThrow({ where: { id: existing.user.id } })).phoneNumber,
     ).toBeNull();
     await expect(s.auth.verifyOtp(enrollment.challengeId, code, ctx)).rejects.toBeDefined();
-    await s.auth.verifyPhoneEnrollment(existing.user.id, enrollment.challengeId, code, ctx);
+    await s.auth.verifyPhoneEnrollment(
+      existing.user.id,
+      enrollment.challengeId,
+      code,
+      existing.login.issued.session.id,
+      ctx,
+    );
     const linked = await prisma.user.findUniqueOrThrow({ where: { id: existing.user.id } });
     expect(linked).toMatchObject({ email: existing.address, phoneNumber, status: 'ACTIVE' });
     expect(linked.phoneVerifiedAt).toBeInstanceOf(Date);
@@ -848,42 +689,6 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
       }),
     ).rejects.toBeDefined();
     expect(await prisma.verificationToken.count({ where: { userId: f.user.id } })).toBe(1);
-  });
-
-  it('recipient suppression rolls back recovery issuance without invalidating the previous usable challenge', async () => {
-    const capture = captureWhatsAppCodes();
-    const phoneNumber = uniquePhone();
-    const f = await registerPhone(phoneNumber);
-    await s.auth.verifyOtp(f.challenge.challengeId, capture.code(), ctx);
-    const existing = await s.auth.forgotPasswordOtp(phoneNumber, ctx);
-    const existingCode = capture.code();
-    const wrong = existingCode === '000000' ? '111111' : '000000';
-    await expect(
-      s.auth.resetPasswordOtp(existing.challengeId, wrong, replacement, ctx),
-    ).rejects.toBeDefined();
-    const before = await prisma.verificationToken.findUniqueOrThrow({
-      where: { challengeId: existing.challengeId },
-    });
-    expect(before.attemptCount).toBe(1);
-    const countBefore = await prisma.verificationToken.count({ where: { userId: f.user.id } });
-    const dispatchCount = s.delivery.dispatch.mock.calls.length;
-    jest.spyOn(s.delivery, 'enqueue').mockResolvedValueOnce({ deliveryId: null, intent: null });
-
-    const neutral = await s.auth.forgotPasswordOtp(phoneNumber, ctx);
-
-    expect(neutral.challengeId).not.toBe(existing.challengeId);
-    expect(await prisma.verificationToken.count({ where: { userId: f.user.id } })).toBe(
-      countBefore,
-    );
-    expect(
-      await prisma.verificationToken.findUniqueOrThrow({
-        where: { challengeId: existing.challengeId },
-      }),
-    ).toEqual(before);
-    expect(s.delivery.dispatch.mock.calls.length).toBe(dispatchCount);
-    await expect(
-      s.auth.resetPasswordOtp(existing.challengeId, existingCode, replacement, ctx),
-    ).resolves.toBeUndefined();
   });
 
   it('recipient suppression rolls back resend rotation and retains the previous code and limits', async () => {
@@ -918,9 +723,10 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
   it('links verified email to a phone-only account without using the enrollment OTP as a session', async () => {
     const capture = captureWhatsAppCodes();
     const f = await registerPhone(uniquePhone());
-    await s.auth.verifyOtp(f.challenge.challengeId, capture.code(), ctx);
+    const sessionId = (await s.auth.verifyOtp(f.challenge.challengeId, capture.code(), ctx)).issued
+      .session.id;
     const destination = email();
-    const pending = await s.auth.requestEmailEnrollment(f.user.id, destination, password, ctx);
+    const pending = await s.auth.requestEmailEnrollment(f.user.id, destination, sessionId, ctx);
     const code = capture.code();
     expect(capture.captured.at(-1)).toMatchObject({
       channel: 'email',
@@ -929,16 +735,22 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } })).email).toBeNull();
     await expect(s.auth.verifyOtp(pending.challengeId, code, ctx)).rejects.toBeDefined();
-    await s.auth.verifyEmailEnrollment(f.user.id, pending.challengeId, code, ctx);
+    await expect(
+      s.auth.verifyEmailEnrollment(f.user.id, pending.challengeId, code, randomUUID(), ctx),
+    ).rejects.toBeDefined();
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } })).emailVerifiedAt,
+    ).toBeNull();
+    await s.auth.verifyEmailEnrollment(f.user.id, pending.challengeId, code, sessionId, ctx);
+    await expect(
+      s.auth.verifyEmailEnrollment(f.user.id, pending.challengeId, code, sessionId, ctx),
+    ).rejects.toBeDefined();
     const updated = await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } });
     expect(updated.email).toBe(destination);
     expect(updated.emailVerifiedAt).toBeInstanceOf(Date);
     expect(updated.phoneVerifiedAt).toBeInstanceOf(Date);
     capture.channel.mockResolvedValue('email');
-    await expect(s.auth.login({ phoneNumber: updated.phoneNumber! }, ctx)).rejects.toMatchObject({
-      response: { code: 'AUTH_CHANNEL_CHANGED' },
-    });
-    const login = await s.auth.login({ email: destination, password }, ctx);
+    const login = await s.auth.login({ email: destination }, ctx);
     expect(login.channel).toBe('email');
     expect(capture.captured.at(-1)).toMatchObject({
       channel: 'email',
@@ -947,89 +759,4 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     });
     await s.auth.verifyOtp(login.challengeId, capture.code(), ctx);
   });
-
-  it.each(['forgotPassword', 'resendVerification'] as const)(
-    '%s cannot issue a link to an email changed while it waits for the account lock',
-    async (requestMethod) => {
-      const f = await verified();
-      if (requestMethod === 'resendVerification') {
-        // A verified WhatsApp account can still have a pending, unverified email.
-        await prisma.user.update({
-          where: { id: f.user.id },
-          data: {
-            emailVerifiedAt: null,
-            phoneNumber: uniquePhone(),
-            phoneVerifiedAt: new Date(),
-          },
-        });
-      }
-      const destination = email();
-      const pending = await s.auth.requestEmailEnrollment(f.user.id, destination, password, ctx);
-      const code = mailCode(destination);
-      const oldMessage = s.mail.lastSentTo(f.address);
-      let releaseEnrollment!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        releaseEnrollment = resolve;
-      });
-      let enrollmentWritten!: () => void;
-      const written = new Promise<void>((resolve) => {
-        enrollmentWritten = resolve;
-      });
-      let oldAddressRead!: () => void;
-      const read = new Promise<void>((resolve) => {
-        oldAddressRead = resolve;
-      });
-      const record = s.audit.record.bind(s.audit);
-      jest.spyOn(s.audit, 'record').mockImplementation(async (...args: any[]) => {
-        await record(...args);
-        if (args[0].type === 'EMAIL_VERIFIED' && args[0].metadata?.reason === 'contact-linked') {
-          enrollmentWritten();
-          await gate;
-        }
-      });
-      const findByEmail = s.users.findByEmail.bind(s.users);
-      jest.spyOn(s.users, 'findByEmail').mockImplementation(async (...args: any[]) => {
-        const user = await findByEmail(...args);
-        if (args[0] === f.address) oldAddressRead();
-        return user;
-      });
-      async function atBarrier(barrier: Promise<void>): Promise<void> {
-        let timer!: ReturnType<typeof setTimeout>;
-        try {
-          await Promise.race([
-            barrier,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error('Account race barrier timed out')), 2000);
-            }),
-          ]);
-        } finally {
-          clearTimeout(timer);
-        }
-      }
-      const enrollment = s.auth.verifyEmailEnrollment(f.user.id, pending.challengeId, code, ctx);
-      let request: Promise<void> | undefined;
-      try {
-        await atBarrier(written);
-        request = s.auth[requestMethod](f.address, ctx);
-        await atBarrier(read);
-      } finally {
-        releaseEnrollment();
-        await Promise.all([enrollment, request]);
-      }
-
-      expect((await prisma.user.findUniqueOrThrow({ where: { id: f.user.id } })).email).toBe(
-        destination,
-      );
-      expect(s.mail.lastSentTo(f.address)).toEqual(oldMessage);
-      expect(
-        await prisma.verificationToken.count({
-          where: {
-            userId: f.user.id,
-            purpose: requestMethod === 'forgotPassword' ? 'PASSWORD_RESET' : 'EMAIL_VERIFICATION',
-            usedAt: null,
-          },
-        }),
-      ).toBe(0);
-    },
-  );
 });

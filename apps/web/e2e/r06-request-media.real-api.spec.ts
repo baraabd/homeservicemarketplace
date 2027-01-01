@@ -43,10 +43,9 @@ async function registerSeeker(label: string): Promise<Account> {
   const jar = newJar();
   const email = `r06-${label}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
   // Generated per account so the fixture carries no reusable credential.
-  const password = `R06-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
-    body: { email, password, firstName: 'R06', lastName: label, legalAcceptance: LEGAL_ACCEPTANCE },
+    body: { email, firstName: 'R06', lastName: label, legalAcceptance: LEGAL_ACCEPTANCE },
   });
   expect(registered.status, 'R06 seeker registration should succeed').toBeLessThan(400);
   const verified = await api(jar, '/v1/auth/verify-otp', {
@@ -54,7 +53,7 @@ async function registerSeeker(label: string): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'R06 seeker OTP should verify').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 async function applySession(context: BrowserContext, jar: Jar): Promise<void> {

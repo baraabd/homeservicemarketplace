@@ -116,8 +116,8 @@
       "owner": "baraabd",
       "status": "BLOCKED",
       "dependencies": ["R02", "R03"],
-      "finding": "Authentication and stale-session/returnTo repairs exist. Full hosted UI signup, real inbox verification/recovery and account-switch privacy certification remain missing.",
-      "action": "Retain current session-race protections; execute and close missing signup/recovery/logout/refresh/CSRF/account-switch cases against the accepted environment.",
+      "finding": "Authentication and stale-session/returnTo repairs exist. Full hosted UI signup, real inbox verification and contact replacement and account-switch privacy certification remain missing.",
+      "action": "Retain current session-race protections; execute and close missing signup/OTP retry/logout/refresh/CSRF/account-switch cases against the accepted environment.",
       "requiredEvidence": "Real UI and test inbox; expired and replayed tokens, late responses, multi-tab changes, offline logout distinction and no prior-account cache leakage.",
       "source": [
         "apps/web/src/lib/auth-provider.tsx",
@@ -126,7 +126,7 @@
       ],
       "tests": [
         "apps/api/test/integration/auth-flow.integration.spec.ts",
-        "apps/api/test/integration/password-reset.integration.spec.ts",
+        "apps/api/test/integration/otp-profile-binding.integration.spec.ts",
         "apps/web/e2e/auth-cookies.spec.ts"
       ]
     },

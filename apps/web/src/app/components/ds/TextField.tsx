@@ -136,7 +136,6 @@ export function TextField({
   const padStart = leadingIcon ? 'ps-11' : 'ps-4';
   const hasTrailingAction = Boolean(trailingIcon) && !multiline;
   const padEnd = hasTrailingAction ? 'min-w-0 pe-1' : 'pe-4';
-  const isPassword = autoComplete === 'new-password' || autoComplete === 'current-password';
 
   // The leading icon centers vertically on a single-line field. On a
   // multiline field, vertically centering against a growing textarea
@@ -157,8 +156,7 @@ export function TextField({
           bgClass,
         ].join(' ')}
         onClick={(event) => {
-          // A trailing action owns its focus. Never reopen the native
-          // password picker by forwarding its click back to the input.
+          // A trailing action owns its focus.
           if (disabled || event.target !== event.currentTarget) return;
           if (multiline) textareaRef.current?.focus();
           else inputRef.current?.focus();
@@ -240,9 +238,9 @@ export function TextField({
             aria-invalid={!!error}
             aria-describedby={error || hint ? helperId : undefined}
             type={type}
-            autoCapitalize={isPassword ? 'none' : undefined}
-            autoCorrect={isPassword ? 'off' : undefined}
-            spellCheck={isPassword ? false : undefined}
+            autoCapitalize={type === 'email' ? 'none' : undefined}
+            autoCorrect={type === 'email' ? 'off' : undefined}
+            spellCheck={type === 'email' ? false : undefined}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.nativeEvent.isComposing && onEnter) {
                 event.preventDefault();
@@ -263,7 +261,6 @@ export function TextField({
             disabled={disabled}
             className={[
               'w-full bg-transparent outline-none text-slate-900 pt-6 pb-2.5',
-              isPassword && type === 'text' ? '[-webkit-text-security:none]' : '',
               padStart,
               padEnd,
               'disabled:cursor-not-allowed disabled:text-slate-400',

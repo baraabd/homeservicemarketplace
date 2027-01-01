@@ -40,7 +40,6 @@ describe('deferred verification panel', () => {
         return (
           <DeferredOtpPanel
             loadPanel={loadPanel}
-            email="+966 •••• 4567"
             channel="whatsapp"
             codeLength={6}
             onVerify={(code) => verify(challengeId, code)}
@@ -72,7 +71,7 @@ describe('deferred verification panel', () => {
       );
       fireEvent.click(screen.getByRole('button', { name: retry, exact: true }));
       const input = await screen.findByTestId('otp-input');
-      expect(screen.getByText('+966 •••• 4567')).toBeVisible();
+      expect(screen.getByText(lang === 'ar' ? 'تحقق من واتساب' : 'Check WhatsApp')).toBeVisible();
       fireEvent.change(input, { target: { value: '١٢٣٤٥٦' } });
       fireEvent.click(screen.getByRole('button', { name: confirm, exact: true }));
       expect(verify).toHaveBeenCalledExactlyOnceWith('original-challenge', '123456');
@@ -96,7 +95,6 @@ describe('deferred verification panel', () => {
         <LanguageControl />
         <DeferredOtpPanel
           loadPanel={loadPanel}
-          email="v•••@example.test"
           codeLength={6}
           onVerify={vi.fn().mockResolvedValue(undefined)}
           onResend={vi.fn().mockResolvedValue(undefined)}

@@ -23,9 +23,6 @@ async function requestCode() {
   fireEvent.change(screen.getByLabelText('Email address'), {
     target: { value: 'customer@example.test' },
   });
-  fireEvent.change(screen.getByLabelText('Current password'), {
-    target: { value: 'Current-password-27' },
-  });
   fireEvent.click(screen.getByRole('button', { name: 'Send code to email' }));
   return screen.findByLabelText('Verification code sent to email');
 }
@@ -62,7 +59,7 @@ describe('shared account contact enrollment', () => {
       'account-contact-proof',
       '012345',
     );
-    expect(code).toHaveValue('012345');
+    expect(code).toHaveValue('');
     expect(code).toBeDisabled();
     expect(screen.queryByText('Email address verified.')).not.toBeInTheDocument();
     await act(async () => finishRefresh());
@@ -100,7 +97,7 @@ describe('shared account contact enrollment', () => {
         onVerified={onVerified}
       />,
     );
-    expect(code).toHaveValue('012345');
+    expect(code).toHaveValue('');
     expect(code).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh verification' }));
     await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(2));
@@ -150,7 +147,7 @@ describe('shared account contact enrollment', () => {
   });
 
   it.each(['email', 'whatsapp'] as const)(
-    'preserves the %s and password draft when new requests become unavailable',
+    'preserves the %s draft when new requests become unavailable',
     async (channel) => {
       const onVerified = vi.fn();
       const ui = (canRequest: boolean) => (
@@ -166,14 +163,9 @@ describe('shared account contact enrollment', () => {
       const label = channel === 'email' ? 'Email address' : 'WhatsApp phone number';
       const contact = channel === 'email' ? 'customer@example.test' : '+966500000002';
       fireEvent.change(screen.getByLabelText(label), { target: { value: contact } });
-      fireEvent.change(screen.getByLabelText('Current password'), {
-        target: { value: 'Current-password-27' },
-      });
       view.rerender(ui(false));
       expect(screen.getByLabelText(label)).toHaveValue(contact);
       expect(screen.getByLabelText(label)).toBeDisabled();
-      expect(screen.getByLabelText('Current password')).toHaveValue('Current-password-27');
-      expect(screen.getByLabelText('Current password')).toBeDisabled();
       const send = screen.getByRole('button', { name: /^Send code to/ });
       expect(send).toBeDisabled();
       fireEvent.submit(send.closest('form')!);
@@ -183,11 +175,7 @@ describe('shared account contact enrollment', () => {
       expect(send).toBeEnabled();
       fireEvent.click(send);
       await waitFor(() =>
-        expect(requestContactVerification).toHaveBeenCalledExactlyOnceWith(
-          channel,
-          contact,
-          'Current-password-27',
-        ),
+        expect(requestContactVerification).toHaveBeenCalledExactlyOnceWith(channel, contact),
       );
     },
   );

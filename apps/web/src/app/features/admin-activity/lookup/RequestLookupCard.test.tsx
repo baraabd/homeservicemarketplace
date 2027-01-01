@@ -35,17 +35,19 @@ it('guards the idle state, duplicate submissions and action while busy', async (
   fireEvent.click(button);
   fireEvent.submit(form);
   expect(form.getAttribute('aria-busy')).toBe('true');
+  expect(button.getAttribute('aria-busy')).toBe('true');
   expect(screen.getByRole('progressbar')).toBeTruthy();
   expect(button.disabled && field.disabled).toBe(true);
   expect(lookup).toHaveBeenCalledTimes(1);
-  complete({ status: 'success', publicCode: code, title: 'Cooling' });
+  complete({ status: 'success', publicCode: code });
   const action = await screen.findByRole('button', { name: 'Open request' });
   expect(form.getAttribute('aria-busy')).toBe('false');
+  expect(button.getAttribute('aria-busy')).toBe('false');
   expect(screen.queryByRole('progressbar')).toBeNull();
   fireEvent.click(action);
   expect(onOpen).toHaveBeenCalledWith(code);
   fireEvent.change(field, { target: { value: 'R27' } });
-  expect(screen.queryByText('Cooling')).toBeNull();
+  expect(screen.queryByText('Request found')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Open request' })).toBeNull();
 });
 
@@ -83,8 +85,7 @@ it.each(['resolved', 'rejected'])(
       () =>
         new Promise((resolve, reject) => {
           settle = () => {
-            if (outcome === 'resolved')
-              resolve({ status: 'success', publicCode: code, title: 'old result' });
+            if (outcome === 'resolved') resolve({ status: 'success', publicCode: code });
             else reject(new Error('late error'));
           };
         }),
@@ -99,7 +100,7 @@ it.each(['resolved', 'rejected'])(
     setup();
     settle();
     await Promise.resolve();
-    expect(screen.queryByText('old result')).toBeNull();
+    expect(screen.queryByText('Request found')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(onOpen).not.toHaveBeenCalled();
   },

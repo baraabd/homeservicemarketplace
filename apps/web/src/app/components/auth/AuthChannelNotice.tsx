@@ -5,7 +5,12 @@ import { useLang } from '../../i18n/LanguageContext';
 import { Button } from '../ds/Button';
 
 export type AuthConfigurationState =
-  | { status: 'ready'; connectionError?: { retry: () => void; retrying: boolean } }
+  | {
+      status: 'ready';
+      choice?: OtpChannel;
+      choose?: (channel: OtpChannel) => void;
+      connectionError?: { retry: () => void; retrying: boolean };
+    }
   | { status: 'pending' | 'error'; retry: () => void };
 
 /** A background policy failure must not erase an issued challenge or its draft. */
@@ -127,5 +132,48 @@ export function AuthChannelNotice({
         )}
       </div>
     </div>
+  );
+}
+
+export function SwitchChannel({
+  channel,
+  available,
+  configuration,
+  disabled,
+  onChange,
+}: {
+  channel: OtpChannel;
+  available: boolean;
+  configuration: AuthConfigurationState;
+  disabled: boolean;
+  onChange: () => void;
+}) {
+  const { lang } = useLang();
+  if (
+    configuration.status !== 'ready' ||
+    !configuration.choose ||
+    (channel === 'email' && !available)
+  )
+    return null;
+  const alternate = channel === 'email' ? 'whatsapp' : 'email';
+  return (
+    <button
+      type="button"
+      className="min-h-11 w-full rounded-2xl border border-slate-300 px-4 font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+      data-testid="change-otp-channel"
+      disabled={disabled}
+      onClick={() => {
+        onChange();
+        configuration.choose?.(alternate);
+      }}
+    >
+      {alternate === 'email'
+        ? lang === 'ar'
+          ? 'استخدام البريد الإلكتروني'
+          : 'Use email'
+        : lang === 'ar'
+          ? 'استخدام واتساب'
+          : 'Use WhatsApp'}
+    </button>
   );
 }

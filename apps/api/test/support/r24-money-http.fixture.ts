@@ -9,6 +9,7 @@ import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { awaitDeliveredOtp, withAuthBackoff } from './otp-delivery';
 import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
 import { buildRequestBodyParser } from '../../src/infrastructure/http/request-body';
 import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
@@ -183,7 +184,7 @@ export async function r24MoneyHttpFixture(
     const prisma = database.prisma;
     // These financial journeys use email credentials and their test mailbox.
     // Select that method in this newly owned database; keep the real policy
-    // service, password/OTP proof and guards, with no production-default change.
+    // service, OTP proof and guards, with no production-default change.
     await prisma.platformSetting.upsert({
       where: { key: 'auth.otpChannel' },
       create: { key: 'auth.otpChannel', value: 'email' },
@@ -198,6 +199,8 @@ export async function r24MoneyHttpFixture(
     const redisUrl = process.env.REDIS_URL ? new URL(process.env.REDIS_URL) : undefined;
     Object.assign(process.env, {
       NODE_ENV: 'test',
+      // This disposable app shares one loopback address across its synthetic users.
+      AUTH_REGISTER_THROTTLE_LIMIT: '500',
       APP_ENV: 'test',
       JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
       REDIS_HOST: redisUrl?.hostname ?? process.env.REDIS_HOST ?? '127.0.0.1',
@@ -233,8 +236,6 @@ export async function r24MoneyHttpFixture(
     const { PrismaService } = await import('../../src/infrastructure/prisma/prisma.service');
     const { RedisService } = await import('../../src/infrastructure/redis/redis.service');
     const { RateLimitStore } = await import('../../src/infrastructure/throttle/rate-limit.store');
-    const { PasswordService } =
-      await import('../../src/modules/iam/authentication/services/password.service');
 
     class IsolatedPrismaService extends PrismaService {
       override readonly client = prisma;
@@ -300,8 +301,6 @@ export async function r24MoneyHttpFixture(
     const initialMoneyGrants = await prisma.rolePermission.count({
       where: { permission: { key: { startsWith: 'money:' } } },
     });
-    const password = `R24!${randomBytes(24).toString('base64url')}a7`;
-    const passwordHash = await app.get(PasswordService).hash(password);
 
     for (const name of ['owner', 'otherProvider', 'noPermission', 'reviewer', 'seeker'] as const) {
       const userId = prefix + name;
@@ -323,7 +322,6 @@ export async function r24MoneyHttpFixture(
           email,
           firstName: 'R24',
           lastName: 'Synthetic',
-          passwordHash,
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
@@ -455,31 +453,25 @@ export async function r24MoneyHttpFixture(
         },
         async login(actor: R24ActorName): Promise<R24HttpSession> {
           const email = actors[actor].email;
-          let challenge = await client.request<{ challengeId: string }>('/v1/auth/login', {
-            method: 'POST',
-            body: { email, password },
-          });
-          // Keep the real login ceiling. A focused rerun can share the previous
-          // run's short-lived IP bucket in this dedicated Redis DB.
-          for (let attempt = 1; challenge.status === 429 && attempt < 3; attempt++) {
-            const seconds = Math.min(Number(challenge.headers.get('retry-after')) || 60, 65);
-            await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-            challenge = await client.request<{ challengeId: string }>('/v1/auth/login', {
+          const firstMessage = mailbox.outbox.length;
+          const challenge = await withAuthBackoff(() =>
+            client.request<{ challengeId: string }>('/v1/auth/login', {
               method: 'POST',
-              body: { email, password },
-            });
-          }
+              body: { email },
+            }),
+          );
           if (challenge.status !== 200)
             throw new Error(`R24 login failed: HTTP ${challenge.status}`);
           if (typeof challenge.body.challengeId !== 'string') {
             throw new Error('R24 login did not return the challenge contract.');
           }
-          const code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/u)?.[0];
-          if (!code) throw new Error('R24 login did not deliver an OTP to its test mailbox.');
-          const verified = await client.request('/v1/auth/verify-otp', {
-            method: 'POST',
-            body: { challengeId: challenge.body.challengeId, code },
-          });
+          const code = await awaitDeliveredOtp(mailbox, email, firstMessage);
+          const verified = await withAuthBackoff(() =>
+            client.request('/v1/auth/verify-otp', {
+              method: 'POST',
+              body: { challengeId: challenge.body.challengeId, code },
+            }),
+          );
           if (verified.status !== 200) {
             const envelope = verified.body as { error?: { code?: string } };
             const code = envelope.error?.code;

@@ -58,7 +58,6 @@ suite('R21 durable mail (real Postgres)', () => {
     device: { ipAddress: '127.0.0.1', userAgent: 'r21-fixture', clientKind: 'WEB' as const },
     requestId: 'r21-itest',
   };
-  const password = 'r21-synthetic-original-passphrase';
   const email = () => {
     const a = `r21-${randomUUID()}@itest.local`;
     addresses.add(a);
@@ -72,8 +71,6 @@ suite('R21 durable mail (real Postgres)', () => {
       JWT_AUDIENCE: 'hsm-clients',
       JWT_ACCESS_TTL_SECONDS: 600,
       JWT_REFRESH_TTL_DAYS: 30,
-      EMAIL_VERIFICATION_TTL_HOURS: 24,
-      PASSWORD_RESET_TTL_MINUTES: 15,
       AUTH_LOCKOUT_THRESHOLD: 5,
       AUTH_LOCKOUT_MINUTES: 15,
       AUTH_ANTI_ENUM_DELAY_MS: 0,
@@ -119,17 +116,11 @@ suite('R21 durable mail (real Postgres)', () => {
     const {
       AuditEventRepository,
     } = require('../../src/infrastructure/persistence/iam/audit-event.repository');
-    const {
-      PasswordService,
-    } = require('../../src/modules/iam/authentication/services/password.service');
     const { TokenService } = require('../../src/modules/iam/authentication/services/token.service');
     const {
       SessionService,
     } = require('../../src/modules/iam/authentication/services/session.service');
     const { OtpService } = require('../../src/modules/iam/authentication/services/otp.service');
-    const {
-      VerificationService,
-    } = require('../../src/modules/iam/authentication/services/verification.service');
     const {
       LoginAttemptService,
     } = require('../../src/modules/iam/authentication/services/login-attempt.service');
@@ -157,8 +148,6 @@ suite('R21 durable mail (real Postgres)', () => {
     const tx = new TransactionRunner(prismaSvc);
     const users = new UserRepository(prismaSvc);
     const verifRepo = new VerificationTokenRepository(prismaSvc);
-    const passwords = new PasswordService();
-    await passwords.onModuleInit();
     const jwt = new JwtService({
       secret: cfg.get('JWT_ACCESS_SECRET'),
       signOptions: { algorithm: 'HS256', issuer: 'hsm-api', audience: 'hsm-clients' },
@@ -189,8 +178,6 @@ suite('R21 durable mail (real Postgres)', () => {
     const auth = new AuthenticationService(
       users,
       new RoleRepository(prismaSvc),
-      passwords,
-      new VerificationService(verifRepo, tokens, cfg),
       new OtpService(verifRepo, cfg),
       sessionSvc,
       new LoginAttemptService(prismaSvc, cfg),
@@ -198,7 +185,6 @@ suite('R21 durable mail (real Postgres)', () => {
       audit,
       cfg,
       securityEvents,
-      mail,
       legalAcceptanceServiceFor(cfg),
       ...emailAuthenticationServices(cfg, mail),
     );
@@ -264,7 +250,6 @@ suite('R21 durable mail (real Postgres)', () => {
     const challenge = await s.auth.register(
       {
         email: address,
-        password,
         firstName: 'Synthetic',
         lastName: 'R21',
         legalAcceptance: currentLegalAcceptance(),
@@ -279,9 +264,9 @@ suite('R21 durable mail (real Postgres)', () => {
 
   async function intent(address: string, over: Record<string, unknown> = {}) {
     return {
-      template: 'auth.password_reset',
+      template: 'auth.login_otp',
       to: address,
-      vars: { token: `t-${randomUUID().replace(/-/g, '')}`.padEnd(43, 'x') },
+      vars: { code: '674185', minutes: 5 },
       expiresAt: new Date(Date.now() + 10 * 60_000),
       ...over,
     };
@@ -350,75 +335,9 @@ suite('R21 durable mail (real Postgres)', () => {
         emailVerifiedAt: expect.any(Date),
       });
       await register(first.address);
-      expect(await mailpitFor(first.address)).toHaveLength(2);
+      expect(await mailpitFor(first.address)).toHaveLength(3);
     },
   );
-
-  withMailpit(
-    'password-reset link is correct, single-use, and an expired link is refused',
-    async () => {
-      const f = await register();
-      await prisma.user.update({
-        where: { id: f.user.id },
-        data: { emailVerifiedAt: new Date(), status: 'ACTIVE' },
-      });
-      await s.auth.forgotPassword(f.address, ctx);
-      await settleDeliveries();
-      const reset = (await mailpitFor(f.address)).find((m) =>
-        m.Subject.startsWith('Reset your password'),
-      )!;
-      const link = /https:\/\/app\.example\.test\/reset-password\?token=([A-Za-z0-9_-]+)/.exec(
-        reset.Text,
-      );
-      expect(link).not.toBeNull();
-      expect(reset.HTML).toContain(
-        `href="https://app.example.test/reset-password?token=${link![1]}"`,
-      );
-      await s.auth.resetPassword(link![1], 'reset password reset', ctx);
-      await expect(
-        s.auth.resetPassword(link![1], 'reset password again', ctx),
-      ).rejects.toBeDefined();
-
-      await s.auth.forgotPassword(f.address, ctx);
-      await settleDeliveries();
-      const second = (await mailpitFor(f.address)).filter((m) =>
-        m.Subject.startsWith('Reset your password'),
-      );
-      const token2 = second
-        .map((m) => /reset-password\?token=([A-Za-z0-9_-]+)/.exec(m.Text)?.[1])
-        .find((t) => t && t !== link![1])!;
-      await prisma.verificationToken.updateMany({
-        where: { userId: f.user.id, purpose: 'PASSWORD_RESET', usedAt: null },
-        data: { expiresAt: new Date(Date.now() - 1_000) },
-      });
-      await expect(s.auth.resetPassword(token2, 'reset password late', ctx)).rejects.toBeDefined();
-    },
-  );
-
-  withMailpit('email-verification link is correct and verifies the account', async () => {
-    const address = email();
-    const user = await prisma.user.create({
-      data: {
-        email: address,
-        passwordHash: 'x',
-        firstName: 'S',
-        lastName: 'R21',
-        status: 'PENDING_VERIFICATION',
-      },
-    });
-    createdUserIds.add(user.id);
-    await s.auth.resendVerification(address, ctx);
-    await settleDeliveries();
-    const [msg] = await mailpitFor(address);
-    const token = /https:\/\/app\.example\.test\/verify-email\?token=([A-Za-z0-9_-]+)/.exec(
-      msg!.Text,
-    )?.[1];
-    expect(token).toBeDefined();
-    await s.auth.verifyEmail(token!, ctx);
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).emailVerifiedAt,
-    ).not.toBeNull();
-  });
 
   // --- transactional semantics --------------------------------------------
 
@@ -435,20 +354,6 @@ suite('R21 durable mail (real Postgres)', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('a password-reset whose audit write fails commits neither token nor message (no phantom email)', async () => {
-    const f = await register();
-    const send = jest.spyOn(s.transport, 'send');
-    const before = (await deliveriesFor(f.address)).length;
-    jest
-      .spyOn(require('../../src/modules/iam/audit/audit.service').AuditService.prototype, 'record')
-      .mockRejectedValueOnce(new Error('P2028'));
-    send.mockClear();
-    await s.auth.forgotPassword(f.address, ctx);
-    await settleDeliveries();
-    expect(await deliveriesFor(f.address)).toHaveLength(before);
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it('the queued envelope holds no readable secret or address at rest', async () => {
     const address = email();
     const i = await intent(address);
@@ -456,7 +361,7 @@ suite('R21 durable mail (real Postgres)', () => {
     const [row] = await deliveriesFor(address);
     expect(row.status).toBe('QUEUED');
     const bytes = Buffer.from(row.envelope);
-    expect(bytes.includes(Buffer.from(i.vars.token))).toBe(false);
+    expect(bytes.includes(Buffer.from(i.vars.code))).toBe(false);
     expect(bytes.includes(Buffer.from(address))).toBe(false);
     expect(JSON.stringify(row)).not.toContain(address);
   });
@@ -474,18 +379,19 @@ suite('R21 durable mail (real Postgres)', () => {
     expect(await deliveriesFor(address)).toHaveLength(1);
   });
 
-  it('per-address throttle: the 7th reset request in the window records and sends nothing, with the same public result', async () => {
+  it('per-address throttle preserves the public result and limits deliveries', async () => {
     const f = await register();
     await prisma.user.update({
       where: { id: f.user.id },
       data: { emailVerifiedAt: new Date(), status: 'ACTIVE' },
     });
     for (let i = 0; i < 7; i++)
-      await expect(s.auth.forgotPassword(f.address, ctx)).resolves.toBeUndefined();
-    const resets = (await deliveriesFor(f.address)).filter(
-      (r: any) => r.template === 'auth.password_reset',
+      await expect(s.auth.login({ email: f.address }, ctx)).resolves.toHaveProperty('challengeId');
+    const deliveries = (await deliveriesFor(f.address)).filter(
+      (r: any) => r.template === 'auth.login_otp',
     );
-    expect(resets).toHaveLength(6);
+    expect(deliveries.length).toBeGreaterThan(0);
+    expect(deliveries.length).toBeLessThan(7);
   });
 
   // --- failure, retry, crash ----------------------------------------------

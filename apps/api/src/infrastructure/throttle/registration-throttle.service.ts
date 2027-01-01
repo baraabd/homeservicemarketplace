@@ -4,45 +4,12 @@ import { AppConfigService } from '../../config/app-config.service';
 import { AppError } from '../../shared/errors/app-error';
 import { RateLimitStore } from './rate-limit.store';
 
-// D-1 — production-safe registration abuse budget.
-//
-// Before: `@Throttle({ default: { limit: 500, ttl: 3_600_000 } })` on
-// POST /v1/auth/register. 500 registrations per hour per IP is not a rate
-// limit, and because the throttler store was in-memory the real budget was
-// 500 × replicas.
-//
-// Now: the production default is exactly 5 submissions per rolling hour, the
-// counters are shared across replicas (Redis), and production refuses to boot
-// with a wider limit (see config/env.validation.ts).
-//
-// ── Throttle identity ────────────────────────────────────────────────────────
-// TWO independent buckets are charged on every attempt, and either one can
-// reject the request:
-//
-//   auth:register:ip     keyed by the client IP resolved through the
-//                        configured trusted-proxy depth. Stops one abusive
-//                        source from cycling through fresh email addresses to
-//                        get a fresh budget each time.
-//
-//   auth:register:email  keyed by the NORMALISED email (trimmed + lowercased),
-//                        so `Foo@Example.com `, `foo@example.com`, and
-//                        `  FOO@EXAMPLE.COM` all share one budget. Stops a
-//                        distributed source from re-sending registration mail
-//                        to one victim address.
-//
-// Both are charged before the outcome is known, so a duplicate-email
-// submission and a fresh-email submission consume exactly the same budget and
-// receive exactly the same 429 — the limiter cannot be used as an account
-// enumeration oracle.
-//
-// ── Placement ────────────────────────────────────────────────────────────────
-// This runs at the top of the controller handler rather than in a guard.
-// Nest's pipeline is guards → interceptors → pipes → handler, so a guard would
-// charge the budget BEFORE ValidationPipe, letting a stream of malformed
-// bodies burn a legitimate user's five attempts. Charging here means the
-// budget is spent only by validly shaped submissions, which is exactly the
-// acceptance rule: the first five validly shaped attempts reach the
-// controller, the sixth is rejected with 429.
+import { otpBudgetIdentity } from './otp-budget-identity';
+
+// Login, registration and contact enrollment share the same two independent
+// Redis limits. Either the normalized E.164/email address or the client IP
+// can block the request. The bucket names remain stable across replicas.
+// Validated identifiers are charged before any account or provider lookup.
 @Injectable()
 export class RegistrationThrottleService {
   private readonly logger = new Logger(RegistrationThrottleService.name);
@@ -63,10 +30,15 @@ export class RegistrationThrottleService {
     // so an attacker cannot learn which dimension tripped by timing the
     // response or by observing that only one counter advanced.
     const [byIp, byEmail] = await Promise.all([
-      this.store.consume({ bucket: 'auth:register:ip', identity: ipIdentity, limit, windowMs }),
+      this.store.consume({
+        bucket: 'auth:register:ip',
+        identity: otpBudgetIdentity(ipIdentity),
+        limit,
+        windowMs,
+      }),
       this.store.consume({
         bucket: 'auth:register:email',
-        identity: emailIdentity,
+        identity: otpBudgetIdentity(emailIdentity),
         limit,
         windowMs,
       }),
@@ -95,7 +67,7 @@ export class RegistrationThrottleService {
 // it without string-matching a code.
 export class RegistrationThrottledError extends AppError {
   constructor(public readonly retryAfterSeconds: number) {
-    super('RATE_LIMITED', 'Too many registration attempts. Please try again later.', 429);
+    super('RATE_LIMITED', 'Too many verification requests. Please try again later.', 429);
   }
 }
 

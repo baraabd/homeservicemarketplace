@@ -353,8 +353,8 @@ test('isolates the selector and recovers the affected admin route when an old co
       await route.fulfill({ status: 202, json: { incidentId: 'startup-diagnostic' } });
     });
     await page.goto(server.baseURL);
-    // ReviewDossier and AdminDisputeInbox import runtime values from this CJS
-    // barrel. Either can fail linking first; public entry must remain isolated.
+    // ReviewDossier, AdminDisputeInbox and request lookup import this CJS
+    // barrel. Any of them can fail linking first; public entry must remain isolated.
     await expect(page.getByTestId('app-card-seeker')).toBeVisible();
     expect(contractRequests).toEqual([]);
     // Session restoration starts diagnostics independently of the visible
@@ -682,7 +682,7 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
           await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
           const phone = page.locator('input[type="tel"]');
           await expect(phone).toBeVisible();
-          await expect(page.locator('input[type="email"], input[type="password"]')).toHaveCount(0);
+          await expect(page.locator('input[type="email"]')).toHaveCount(0);
           const sendCode = page.getByRole('button', {
             name: lang === 'ar' ? 'إرسال رمز التحقق' : 'Send verification code',
             exact: true,
@@ -766,31 +766,15 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
               ),
             ).toBe(true);
           }
-          const password = page.getByLabel(lang === 'ar' ? 'كلمة المرور' : 'Password', {
-            exact: true,
-          });
-          const forgotPassword = page.getByRole('button', {
-            name: lang === 'ar' ? 'نسيت كلمة المرور؟' : 'Forgot Password?',
-            exact: true,
-          });
-          if (whatsapp) {
-            await expect(password).toHaveCount(0);
-            await expect(forgotPassword).toHaveCount(0);
-          } else {
-            await expect(password).toBeVisible();
-            await expect(forgotPassword).toBeVisible();
+          if (!whatsapp) {
+            await expect(page.locator('input[type="email"]')).toHaveAttribute(
+              'autocomplete',
+              'username webauthn',
+            );
           }
-          await expect(
-            page.getByRole('button', {
-              name: whatsapp
-                ? lang === 'ar'
-                  ? /البريد الإلكتروني/u
-                  : /email/i
-                : lang === 'ar'
-                  ? /واتساب/u
-                  : /whatsapp/i,
-            }),
-          ).toHaveCount(0);
+          await expect(page.getByTestId('change-otp-channel')).toHaveCount(
+            whatsapp || scenario.whatsappAvailable ? 1 : 0,
+          );
           const loginLabel = whatsapp
             ? lang === 'ar'
               ? 'إرسال رمز التحقق'
@@ -931,7 +915,7 @@ for (const mode of ['dev', 'production-preview'] as const) {
       await expect(
         page.getByRole('button', { name: 'Send verification code', exact: true }),
       ).toBeDisabled();
-      await expect(page.locator('input[type="email"], input[type="password"]')).toHaveCount(0);
+      await expect(page.locator('input[type="email"]')).toHaveCount(0);
       const policyRequestsBeforeRetry = failedPolicyRequests;
       await page.getByRole('button', { name: 'Try again', exact: true }).click();
       await expect.poll(() => failedPolicyRequests).toBe(policyRequestsBeforeRetry + 1);

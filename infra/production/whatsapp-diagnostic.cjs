@@ -40,7 +40,6 @@ const DELIVERY_STATES = new Set([
 const AUTH_TEMPLATES = new Set([
   'auth.registration_otp',
   'auth.login_otp',
-  'auth.password_reset_otp',
 ]);
 const ERROR_CLASSES = new Set([
   'transient',

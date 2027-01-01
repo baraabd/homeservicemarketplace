@@ -35,13 +35,22 @@ describe('K02 legal copy', () => {
       ar: '91b6710ed21ffbb4f199bfdf910d3efac3575b8527ed0698021943f441d09a08',
       en: 'c09ba2a45f642546720dd0c607f46168dfd2d56d4fabfd0037ed00acee5f788b',
     },
+    'ksa-terms-2027-01-01.v1': {
+      ar: '65b3c44c1fed3a7c5c60c46388811a2f858cc7da2801f357a75a24c45fece7ce',
+      en: '1298e3e38cfb9d53603828626d4321de00c351a58811cf14cc2ab1d14ff1203f',
+    },
+    'ksa-privacy-2027-01-01.v1': {
+      ar: '235b40bce5e04ea32a19323c25eccaa3075c7698422e1a493e0f34d10d78f760',
+      en: '770907b09fefaa93ad0c5dc6e143e1ca9a61eb11030a62818890804e44b33201',
+    },
   };
-  // The owner explicitly approved these exact existing texts as presented.
-  // This is limited to the recorded release and its immutable hashes above;
-  // it does not permit pending copy in any future release without a decision.
+  // Each owner decision covers only the corresponding text and version.
+  // Keep the earlier fingerprints and approval references for the record.
   const asPresentedApprovals: Partial<Record<string, string>> = {
     'ksa-terms-2026-11-29.v1': 'HSM-LEGAL-OWNER-2026-11-29-01',
     'ksa-privacy-2026-11-29.v1': 'HSM-LEGAL-OWNER-2026-11-29-01',
+    'ksa-terms-2027-01-01.v1': 'HSM-LEGAL-OWNER-2027-01-01-01',
+    'ksa-privacy-2027-01-01.v1': 'HSM-LEGAL-OWNER-2027-01-01-01',
   };
   it.each(['terms', 'privacy'] as const)(
     'binds both translations to the published %s version',

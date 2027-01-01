@@ -90,13 +90,12 @@ describe('Authentication channel settings', () => {
     await screen.findByText(/Your verified number/);
     expect(screen.getByText('Platform default')).toBeVisible();
     expect(screen.getByText(/WhatsApp is the initial choice/)).toHaveTextContent(
-      'users see only the saved method',
+      'users can still choose any available method',
     );
-    expect(screen.getByText(/The saved channel is the only sign-in method/)).toHaveTextContent(
+    expect(screen.getByText(/The saved channel is the default sign-in method/)).toHaveTextContent(
       'verified contact for the selected channel',
     );
     expect(screen.getByText(/Phone → WhatsApp code → Sign in/)).toBeVisible();
-    expect(screen.queryByText(/Phone → Password/)).toBeNull();
     expect(screen.getByRole('radio', { name: /^Email/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: /WhatsApp/ })).not.toBeChecked();
     expect(change).not.toHaveBeenCalled();
@@ -123,7 +122,6 @@ describe('Authentication channel settings', () => {
     show();
     await screen.findByText('Verify your WhatsApp number first');
     expect(screen.getByRole('radio', { name: /WhatsApp/ })).toBeDisabled();
-    expect(screen.getByLabelText('Current password')).toBeInTheDocument();
   });
   it('labels Arabic controls and explains a draft change', async () => {
     show('ar', 'whatsapp');
@@ -141,16 +139,9 @@ describe('Authentication channel settings', () => {
     fireEvent.change(screen.getByLabelText('Email address'), {
       target: { value: 'admin@example.test' },
     });
-    fireEvent.change(screen.getByLabelText('Current password'), {
-      target: { value: 'Current-password-27' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Send code to email' }));
     await screen.findByLabelText('Verification code sent to email');
-    expect(state.request).toHaveBeenCalledExactlyOnceWith(
-      'email',
-      'admin@example.test',
-      'Current-password-27',
-    );
+    expect(state.request).toHaveBeenCalledExactlyOnceWith('email', 'admin@example.test');
     expect(change).not.toHaveBeenCalled();
     expect(screen.getByRole('radio', { name: /^Email/ })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Verification code sent to email'), {
@@ -190,16 +181,9 @@ describe('Authentication channel settings', () => {
     fireEvent.change(screen.getByLabelText('WhatsApp phone number'), {
       target: { value: '+966500000002' },
     });
-    fireEvent.change(screen.getByLabelText('Current password'), {
-      target: { value: 'Current-password-27' },
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Send code to WhatsApp' }));
     await screen.findByLabelText('Verification code sent to WhatsApp');
-    expect(state.request).toHaveBeenCalledExactlyOnceWith(
-      'whatsapp',
-      '+966500000002',
-      'Current-password-27',
-    );
+    expect(state.request).toHaveBeenCalledExactlyOnceWith('whatsapp', '+966500000002');
     fireEvent.change(screen.getByLabelText('Verification code sent to WhatsApp'), {
       target: { value: '000000' },
     });
@@ -221,15 +205,11 @@ describe('Authentication channel settings', () => {
     const { qc } = show();
     const phone = await screen.findByLabelText('WhatsApp phone number');
     fireEvent.change(phone, { target: { value: '+966500000002' } });
-    fireEvent.change(screen.getByLabelText('Current password'), {
-      target: { value: 'Current-password-27' },
-    });
     state.available = false;
     await act(() => qc.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY }));
     expect(await screen.findByText(/first configure WhatsApp Business/)).toBeInTheDocument();
     expect(phone).toHaveValue('+966500000002');
     expect(phone).toBeDisabled();
-    expect(screen.getByLabelText('Current password')).toHaveValue('Current-password-27');
     expect(screen.getByRole('button', { name: 'Send code to WhatsApp' })).toBeDisabled();
     expect(state.request).not.toHaveBeenCalled();
 
@@ -275,9 +255,6 @@ describe('Authentication channel settings', () => {
       await waitFor(() => expect(identity).toBeEnabled());
       fireEvent.change(identity, {
         target: { value: channel === 'email' ? 'admin@example.test' : '+966500000002' },
-      });
-      fireEvent.change(screen.getByLabelText('Current password'), {
-        target: { value: 'Current-password-27' },
       });
       fireEvent.click(
         screen.getByRole('button', {

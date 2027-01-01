@@ -9,7 +9,7 @@ import { MARKETPLACE_EVENT } from '../../src/modules/notifications/marketplace/e
 import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dispute-http-app';
 
 // Real AppModule, authentication/permissions/CSRF guards, PostgreSQL, Redis,
-// password hashing and encrypted durable OTP delivery. Only the external
+// encrypted durable OTP delivery. Only the external
 // WhatsApp sender is captured. Admin access never substitutes for OTP proof.
 const enabled = process.env.RUN_DB_INTEGRATION === '1';
 (enabled ? describe : describe.skip)(
@@ -120,7 +120,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         const applicant = httpSession(h!);
         const input = {
           phoneNumber: phone,
-          password: h!.fixture.password,
           firstName: 'Synthetic',
           lastName: 'Admin restoration',
           legalAcceptance: {
@@ -203,7 +202,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           isActive: true,
           phoneVerifiedAt: null,
           emailVerifiedAt: null,
-          passwordHash: original.passwordHash,
           firstName: original.firstName,
           lastName: original.lastName,
         });

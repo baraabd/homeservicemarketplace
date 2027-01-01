@@ -5,7 +5,7 @@
 // fields). Sending the field with an empty string is normalised to
 // null server-side.
 //
-// Email / userId / role / status / password are intentionally NOT on
+// Email / userId / role / status are intentionally NOT on
 // this contract. The server's forbidNonWhitelisted ValidationPipe
 // rejects payloads that try to inject them.
 export interface UpdateProfileRequest {

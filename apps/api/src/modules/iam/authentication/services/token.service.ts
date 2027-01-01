@@ -76,13 +76,4 @@ export class TokenService {
   hashRefreshToken(raw: string): string {
     return createHash('sha256').update(raw).digest('hex');
   }
-
-  hashOpaqueToken(raw: string): string {
-    return createHash('sha256').update(raw).digest('hex');
-  }
-
-  mintOpaqueToken(bytes = 32): { raw: string; hash: string } {
-    const raw = randomBytes(bytes).toString('base64url');
-    return { raw, hash: this.hashOpaqueToken(raw) };
-  }
 }

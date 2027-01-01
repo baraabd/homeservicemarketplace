@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { expect, test, type BrowserContext } from '@playwright/test';
 
@@ -17,15 +16,10 @@ test.use({ trace: 'off', video: 'off' });
 async function registerSeeker(): Promise<Account> {
   const jar = newJar();
   const email = `r05-${Date.now()}-${Math.floor(Math.random() * 1e6)}@itest.local`;
-  // Generated per account so the acceptance fixture carries no reusable
-  // credential literal in source or git history. It still exercises the same
-  // password policy and fresh-login path as a user-created credential.
-  const password = `R05-${randomUUID()}-Aa1!`;
   const registered = await api<{ challengeId: string }>(jar, '/v1/auth/register', {
     method: 'POST',
     body: {
       email,
-      password,
       firstName: 'R05',
       lastName: 'Seeker',
       legalAcceptance: LEGAL_ACCEPTANCE,
@@ -37,7 +31,7 @@ async function registerSeeker(): Promise<Account> {
     body: { challengeId: registered.body.challengeId, code: await otpFor(email) },
   });
   expect(verified.status, 'R05 seeker OTP should verify').toBe(200);
-  return { email, password, jar, profileId: '' };
+  return { email, jar, profileId: '' };
 }
 
 async function applySession(context: BrowserContext, jar: Jar): Promise<void> {

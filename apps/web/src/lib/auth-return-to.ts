@@ -5,10 +5,6 @@ const AUTH_ENTRY_PATHS = new Set([
   '/technical/login',
   '/login',
   '/signup',
-  '/forgot-password',
-  '/check-email',
-  '/verify-email',
-  '/reset-password',
   '/provider/session-expired',
 ]);
 function hasUnsafeCharacters(value: string): boolean {

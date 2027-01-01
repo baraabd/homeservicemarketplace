@@ -22,7 +22,8 @@ import type {
 import { REALTIME_POLICY_KEY } from '../../src/infrastructure/persistence/settings/platform-setting.repository';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
-import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
+import { awaitDeliveredOtp } from '../support/otp-delivery';
+import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
 import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
 import { RequestIntakeService } from '../../src/modules/request-intake/request-intake.service';
 import { STORAGE_PORT, StoragePort } from '../../src/infrastructure/storage/storage.port';
@@ -50,7 +51,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   let providerToken: string;
   let customerToken: string;
   let technical: TechnicalAccountSummary;
-  const password = randomBytes(24).toString('base64url');
   const cookies = new Map<string, string>();
   let incidentId: string;
 
@@ -107,10 +107,12 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     );
     Object.assign(process.env, {
       NODE_ENV: 'test',
+      JWT_ACCESS_SECRET: randomBytes(48).toString('base64url'),
       PRIMARY_ADMIN_USER_ID: adminId,
       REDIS_HOST: redis.hostname,
       REDIS_PORT: redis.port || '6379',
-      REDIS_DB: '12',
+      // Keep the real login budget separate from the R24 loopback fixture.
+      REDIS_DB: '14',
       COOKIE_SECURE: 'false',
       COOKIE_SAMESITE: 'lax',
       REALTIME_SOCKET_IO: 'false',
@@ -151,13 +153,11 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     );
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
-    const hash = await app.get(PasswordService).hash(password);
     const roleIds = await db.role.findMany();
     await db.user.create({
       data: {
         id: adminId,
         email: 'technical-http-admin@example.test',
-        passwordHash: hash,
         firstName: 'HTTP',
         lastName: 'Admin',
         status: 'ACTIVE',
@@ -168,7 +168,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     const provider = await db.user.create({
       data: {
         email: 'technical-http-provider@example.test',
-        passwordHash: hash,
         firstName: 'HTTP',
         lastName: 'Provider',
         status: 'ACTIVE',
@@ -179,7 +178,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     const dual = await db.user.create({
       data: {
         email: 'technical-http-dual@example.test',
-        passwordHash: hash,
         firstName: 'HTTP',
         lastName: 'Dual responder',
         status: 'ACTIVE',
@@ -194,7 +192,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     const customer = await db.user.create({
       data: {
         email: 'technical-http-customer@example.test',
-        passwordHash: hash,
         firstName: 'HTTP',
         lastName: 'Customer',
         status: 'ACTIVE',
@@ -279,7 +276,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     await db.role.delete({ where: { name: 'technical' } });
     const input = {
       email: 'technical-http-staff@example.test',
-      password,
       firstName: 'HTTP',
       lastName: 'Responder',
     };
@@ -312,7 +308,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect(created.status).toBe(201);
     technical = created.body;
     expect(technical).toMatchObject({ email: input.email, active: true });
-    expect(JSON.stringify(created.body)).not.toContain(password);
     const role = await db.role.findUniqueOrThrow({
       where: { name: 'technical' },
       include: { rolePermissions: true, userRoles: true },
@@ -334,7 +329,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     const path = '/v1/technical/accounts';
     expect((await send(path, { token: dualToken })).status).toBe(403);
     const before = await db.user.findUniqueOrThrow({ where: { id: technical.id } });
-    for (const body of [{ active: false }, { password: randomBytes(24).toString('base64url') }]) {
+    for (const body of [{ active: false }, { active: true }]) {
       expect(
         (await send(`${path}/${technical.id}`, { method: 'PATCH', token: dualToken, body })).status,
       ).toBe(403);
@@ -356,41 +351,30 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect((await send('/v1/technical/accounts', { token: adminToken })).status).toBe(200);
   });
 
-  it('guides a verified technical password to its own portal without issuing a general session or OTP', async () => {
+  it('issues a protected technical session only after proving the email OTP', async () => {
     await db.platformSetting.upsert({
       where: { key: 'auth.otpChannel' },
       create: { key: 'auth.otpChannel', value: 'email' },
       update: { value: 'email' },
     });
-    const signIn = (candidate: string) =>
-      send('/v1/auth/login', {
-        method: 'POST',
-        body: { email: technical.email, password: candidate },
-      });
-    const wrong = await signIn(randomBytes(24).toString('base64url'));
-    expect(wrong.status).toBe(401);
-    expect(wrong.body).toMatchObject({ error: { code: 'AUTH_INVALID_CREDENTIALS' } });
-    const correct = await signIn(password);
-    expect(correct.status).toBe(403);
-    expect(correct.body).toMatchObject({ error: { code: 'AUTH_TECHNICAL_LOGIN_REQUIRED' } });
-    expect(correct.headers.getSetCookie()).toEqual([]);
-  });
-
-  it('uses password proof only for technical staff and returns protected session cookies', async () => {
-    for (const email of [
-      'technical-http-admin@example.test',
-      'technical-http-dual@example.test',
-      'technical-http-provider@example.test',
-      'absent@example.test',
-    ]) {
-      expect(
-        (await send('/v1/technical/auth/login', { method: 'POST', body: { email, password } }))
-          .status,
-      ).toBe(401);
-    }
-    const login = await send('/v1/technical/auth/login', {
+    const challenge = await send<{ challengeId: string }>('/v1/auth/login', {
       method: 'POST',
-      body: { email: technical.email, password },
+      body: { email: technical.email },
+    });
+    expect(challenge.status).toBe(200);
+    expect(challenge.headers.getSetCookie()).toEqual([]);
+    const mailbox = app.get(InMemoryMailAdapter);
+    const code = await awaitDeliveredOtp(mailbox, technical.email);
+    const challengeId = challenge.body.challengeId;
+    const rejected = await send('/v1/auth/verify-otp', {
+      method: 'POST',
+      body: { challengeId, code: code === '000000' ? '111111' : '000000' },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.headers.getSetCookie()).toEqual([]);
+    const login = await send('/v1/auth/verify-otp', {
+      method: 'POST',
+      body: { challengeId, code },
     });
     expect(login.status).toBe(200);
     expect(login.body).toMatchObject({ roles: ['technical'], tokens: null });
@@ -840,7 +824,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   });
 
   it('revokes sessions immediately after an administrator disables the technical account', async () => {
-    for (const body of [{ active: null }, { password: null }]) {
+    for (const body of [{ active: null }, { role: 'admin' }]) {
       expect(
         (
           await send(`/v1/technical/accounts/${technical.id}`, {
@@ -874,7 +858,6 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
           token: adminToken,
           body: {
             email: candidate,
-            password,
             firstName: 'Parallel',
             lastName: 'Responder',
           },
@@ -887,7 +870,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect(
       await db.auditEvent.count({ where: { userId: created[0].id, type: 'ROLE_ASSIGNED' } }),
     ).toBe(1);
-    for (const { body } of attempts) expect(JSON.stringify(body)).not.toContain(password);
+    for (const { body } of attempts) expect(JSON.stringify(body)).not.toContain('tokenHash');
   });
 
   it('enforces the actual Redis-backed report budget and excludes reporting errors from recursion', async () => {
@@ -918,16 +901,16 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
   it('enforces the shared HTTP login budget without exposing credential details', async () => {
     let limited = false;
     for (let index = 0; index < 11; index++) {
-      const response = await send('/v1/technical/auth/login', {
+      const response = await send('/v1/auth/login', {
         method: 'POST',
-        body: { email: `absent-${index}@example.test`, password },
+        body: { email: `absent-${index}@example.test` },
       });
       if (response.status === 429) {
         limited = true;
         break;
       }
-      expect(response.status).toBe(401);
-      expect(response.body).toMatchObject({ error: { code: 'AUTH_INVALID_CREDENTIALS' } });
+      expect(response.status).toBe(200);
+      expect(response.headers.getSetCookie()).toEqual([]);
     }
     expect(limited).toBe(true);
   });

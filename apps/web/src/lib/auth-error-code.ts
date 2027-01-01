@@ -6,7 +6,6 @@ interface AuthErrorResponseShape {
     data?: {
       error?: {
         code?: string;
-        message?: string;
       };
     };
   };
@@ -21,6 +20,7 @@ export function extractAuthError(err: unknown): ExtractedAuthError {
   const shaped = err as AxiosError | AuthErrorResponseShape | undefined;
   const response = (shaped as AuthErrorResponseShape | undefined)?.response;
   const status = typeof response?.status === 'number' ? response.status : null;
-  const code = typeof response?.data?.error?.code === 'string' ? response.data.error.code : null;
+  const value = response?.data?.error?.code;
+  const code = typeof value === 'string' && /^[A-Z][A-Z_]{1,63}$/u.test(value) ? value : null;
   return { code, status };
 }

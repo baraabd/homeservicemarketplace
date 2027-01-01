@@ -33,19 +33,9 @@
 //     wallet, bookings, notifications, chat surfaces.
 //
 // How to obtain the three bearer tokens:
-//   The Postman collection at postman/FixNow Provider Runtime.postman_collection.json
-//   has a "00 — Bootstrap" folder that drives /v1/auth/register +
-//   /v1/auth/verify-email + /v1/auth/login + /v1/auth/verify-otp for each
-//   of the three roles (seeker / provider / admin) with X-Client-Kind: mobile,
-//   so each request returns its bearer token in the response body.
-//
-//   Quick-start with curl + Mailpit (dev):
-//     1. POST {API}/v1/auth/register  {email, password}
-//     2. Open http://localhost:8025 (Mailpit) → grab verification token
-//     3. POST {API}/v1/auth/verify-email  {token}
-//     4. POST {API}/v1/auth/login  {email, password}  →  challengeId
-//     5. Open http://localhost:8025 → grab OTP code
-//     6. POST {API}/v1/auth/verify-otp  {challengeId, code}  →  accessToken
+//   With X-Client-Kind: mobile, submit the email to /v1/auth/login and use
+//   the returned challengeId and Mailpit code at /v1/auth/verify-otp.
+//   Complete the signup details and consent if this is a new account.
 //     7. For provider: POST {API}/v1/me/provider/upgrade  (needs the bearer)
 //     8. For admin: a seeded admin user must already exist in the DB.
 //     9. Use an independently approved provider with a current paid subscription.

@@ -22,10 +22,7 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
       attempts,
       baseMs,
       capMs,
-      onAttempt: (n, err) =>
-        this.logger.warn(
-          `Postgres connect attempt ${n}/${attempts} failed: ${(err as Error).message}`,
-        ),
+      onAttempt: (n) => this.logger.warn(`Postgres connect attempt ${n}/${attempts} failed`),
     });
 
     this.ready = true;
@@ -36,8 +33,8 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
     this.ready = false;
     try {
       await this.client.$disconnect();
-    } catch (err) {
-      this.logger.error(`Error disconnecting Prisma: ${(err as Error).message}`);
+    } catch {
+      this.logger.error('Prisma disconnect failed');
     }
   }
 

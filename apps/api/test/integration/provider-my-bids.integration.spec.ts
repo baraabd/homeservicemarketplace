@@ -1,4 +1,3 @@
-import { hash as hashPassword } from 'argon2';
 import type { ListMyBidsResponse } from '@homeservicemarketplace/contracts';
 
 import { normaliseCityKey } from '../../src/shared/geo/service-area';
@@ -13,7 +12,7 @@ import { disputeHttpApp, httpSession, type DisputeHttpApp } from '../support/dis
 // bid names its own live booking on whichever page it falls, and that a
 // cursor is refused once it is not the caller's or the session is gone.
 //
-// Real AppModule, real password/OTP sessions, real guards, PostgreSQL and
+// Real AppModule, real OTP sessions, real guards, PostgreSQL and
 // Redis; both Sprint 9 work-access axes armed, as production requires. Every
 // row is prefixed and every assertion is scoped to this suite's ids.
 const enabled = process.env.RUN_DB_INTEGRATION === '1';
@@ -154,7 +153,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     });
     const { db } = h.fixture;
     await clean();
-    const passwordHash = await hashPassword(h.fixture.password!);
     const role = await db.role.findUniqueOrThrow({ where: { name: 'provider' } });
     await db.serviceCategory.create({
       data: {
@@ -176,7 +174,6 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           status: 'ACTIVE',
           isActive: true,
           emailVerifiedAt: new Date(),
-          passwordHash,
         },
       });
       await db.userRole.create({ data: { userId: f.user, roleId: role.id } });

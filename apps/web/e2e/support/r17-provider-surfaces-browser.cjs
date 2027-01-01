@@ -37,7 +37,12 @@ process.on('message', async (msg) => {
       await run(msg.data);
       process.exit(0);
     } catch (error) {
-      process.send({ kind: 'failure', error: String(error.stack || error) });
+      // Playwright errors can include request bodies or OTP input values.
+      const source = /[a-z0-9-]+-browser\.cjs:\d+:\d+/u.exec(error?.stack ?? '')?.[0];
+      process.send({
+        kind: 'failure',
+        error: source ? `Browser check failed at ${source}` : 'Browser check failed',
+      });
       process.exit(1);
     }
   }
@@ -62,9 +67,7 @@ async function run(data) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(30000);
-  page.on('requestfailed', (r) =>
-    console.error('request failed', r.method(), new URL(r.url()).pathname, r.failure()?.errorText),
-  );
+  page.on('requestfailed', (r) => console.error('request failed', r.method()));
   const api = (p) => `${data.api}${p}`;
   const responseTo = (p, method) =>
     page.waitForResponse(
@@ -103,7 +106,6 @@ async function run(data) {
     await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
     await page.locator('input[type=email]').waitFor({ timeout: 180000 });
     await page.locator('input[type=email]').fill(data.provider.email);
-    await page.locator('input[type=password]').fill(data.provider.password);
     let status = 0;
     for (let attempt = 0; attempt < 3 && status !== 200; attempt++) {
       const res = responseTo('/v1/auth/login', 'POST');
@@ -209,7 +211,7 @@ async function run(data) {
   }
 
   try {
-    // 1 ── Real password/OTP provider session.
+    // 1 ── Real OTP provider session.
     await login();
     await page.goto(`${data.web}/provider/profile`);
     const availabilitySaved = responseTo('/v1/me/provider/availability', 'PATCH');
@@ -272,7 +274,7 @@ async function run(data) {
       page.getByRole('button', { name: 'Available for work', exact: true }),
     ).toBeVisible();
     check(
-      'provider profile and availability persist; sign-out revokes access; fresh password/OTP login succeeds',
+      'provider profile and availability persist; sign-out revokes access; fresh OTP login succeeds',
     );
 
     // 2 ── Feed authority: the matching request is listed; the foreign

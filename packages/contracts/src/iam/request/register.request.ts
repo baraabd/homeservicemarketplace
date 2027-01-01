@@ -3,7 +3,6 @@ import type { LegalAcceptanceInput } from '../legal/legal-documents';
 export interface RegisterRequest {
   email?: string;
   phoneNumber?: string;
-  password: string;
   firstName: string;
   lastName: string;
   /**

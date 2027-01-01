@@ -25,15 +25,9 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import { contactIdentity } from '../helpers/contact-identity';
-import { isAnonymousWhatsAppChallenge } from '../helpers/otp-codec';
 import { OTP_TTL_MINUTES } from '../services/otp.service';
 import { AppError } from '../../../../shared/errors/app-error';
-import {
-  PhoneIdentityDto,
-  PhoneEnrollmentDto,
-  EmailEnrollmentDto,
-  ResetPasswordOtpDto,
-} from '../dto/phone-auth.dto';
+import { PhoneEnrollmentDto, EmailEnrollmentDto } from '../dto/phone-auth.dto';
 import { AppConfigService } from '../../../../config/app-config.service';
 import {
   RegistrationThrottleService,
@@ -43,14 +37,10 @@ import { UserRepository } from '../../../../infrastructure/persistence/iam/user.
 import { CurrentUser } from '../decorators/current-user.decorator';
 import { Public } from '../decorators/public.decorator';
 import { TechnicalAccess } from '../decorators/technical-access.decorator';
-import { ForgotPasswordDto } from '../dto/forgot-password.dto';
 import { LoginDto } from '../dto/login.dto';
 import { RegisterDto } from '../dto/register.dto';
 import { ResendOtpDto } from '../dto/resend-otp.dto';
-import { ResendVerificationDto } from '../dto/resend-verification.dto';
-import { ResetPasswordDto } from '../dto/reset-password.dto';
-import { VerifyEmailDto } from '../dto/verify-email.dto';
-import { VerifyOtpDto } from '../dto/verify-otp.dto';
+import { VerifyOtpDto, VerifyLoginOtpDto } from '../dto/verify-otp.dto';
 import { CsrfGuard } from '../guards/csrf.guard';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { OptionalSessionAuthGuard } from '../guards/optional-session-auth.guard';
@@ -65,6 +55,7 @@ import {
   AuthenticationService,
   type ClientContext,
   type LoginResult,
+  type OtpChallengeIssuance,
 } from '../services/authentication.service';
 import type { AuthenticatedUser } from '../types/authenticated-user';
 import type { ClientKind } from '@homeservicemarketplace/database';
@@ -74,13 +65,9 @@ import { validatedEnv } from '../../../../config/env.validation';
 const MOBILE_REFRESH_HEADER = 'x-refresh-token';
 const CLIENT_KIND_HEADER = 'x-client-kind';
 const INVALID_REFRESH = new Set(['AUTH_REFRESH_INVALID']);
-const NEUTRAL_PHONE_VERIFY_ERRORS = new Set([
-  'AUTH_OTP_INVALID',
-  'AUTH_OTP_EXPIRED',
-  'AUTH_OTP_LOCKED',
-]);
-const NEUTRAL_PHONE_RESEND_ERRORS = new Set([
-  ...NEUTRAL_PHONE_VERIFY_ERRORS,
+const NEUTRAL_VERIFY_ERRORS = new Set(['AUTH_OTP_INVALID', 'AUTH_OTP_EXPIRED', 'AUTH_OTP_LOCKED']);
+const NEUTRAL_RESEND_ERRORS = new Set([
+  ...NEUTRAL_VERIFY_ERRORS,
   'AUTH_OTP_RESEND_EXCEEDED',
   'RATE_LIMITED',
   'DEPENDENCY_UNAVAILABLE',
@@ -95,18 +82,22 @@ export class AuthenticationController {
     private readonly registrationThrottle: RegistrationThrottleService,
   ) {}
 
-  // --- Registration -------------------------------------------------------
-  // D-1: the abuse budget used to be `@Throttle({ limit: 500, ttl: 1h })` on
-  // a per-instance in-memory store — 500/hour/replica, which is not a rate
-  // limit. It is now RegistrationThrottleService: 5 per rolling hour by
-  // default, charged against BOTH the client IP and the normalised email, on
-  // a Redis store shared by every replica. Production refuses to boot with a
-  // wider limit.
-  //
-  // The check runs here, not in a guard, because guards execute BEFORE
-  // ValidationPipe: a guard would let malformed bodies burn a legitimate
-  // user's budget. Charging it at the top of the handler means only validly
-  // shaped submissions count.
+  // All challenge issuers share the same Redis budget, including /login for
+  // a new identity. Charge only validated inputs and never reveal which
+  // dimension (client IP or normalized contact) was exhausted.
+  private async charge(ctx: ClientContext, destination: string, res: Response): Promise<void> {
+    try {
+      await this.registrationThrottle.assertWithinBudget({
+        ipAddress: ctx.device.ipAddress,
+        email: destination,
+      });
+    } catch (error) {
+      if (error instanceof RegistrationThrottledError)
+        res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      throw error;
+    }
+  }
+
   @Public()
   @Post('register')
   @HttpCode(HttpStatus.ACCEPTED)
@@ -116,65 +107,22 @@ export class AuthenticationController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<OtpChallengeResponse> {
     const ctx = buildContext(req);
-    try {
-      await this.registrationThrottle.assertWithinBudget({
-        ipAddress: ctx.device.ipAddress,
-        email: contactIdentity(body).destination,
-      });
-    } catch (err) {
-      if (err instanceof RegistrationThrottledError) {
-        // RFC 9110 §10.2.3 — delta-seconds. Set before rethrowing so the
-        // global exception filter's JSON body and this header travel together.
-        res.setHeader('Retry-After', String(err.retryAfterSeconds));
-      }
-      throw err;
-    }
-    const challenge = await this.auth.register(body, ctx);
-    return {
-      otpRequired: true,
-      challengeId: challenge.challengeId,
-      expiresInSeconds: challenge.expiresInSeconds,
-      codeLength: challenge.codeLength,
-      channel: challenge.channel,
-      maskedDestination: challenge.maskedDestination,
-    };
+    await this.charge(ctx, contactIdentity(body).destination, res);
+    return publicChallenge(await this.auth.register(body, ctx));
   }
 
-  @Public()
-  @Throttle({ default: { limit: 5, ttl: 60 * 60 * 1000 } })
-  @Post('resend-verification')
-  @HttpCode(HttpStatus.ACCEPTED)
-  async resend(
-    @Body() body: ResendVerificationDto,
-    @Req() req: Request,
-  ): Promise<{ success: true }> {
-    await this.auth.resendVerification(body.email, buildContext(req));
-    return { success: true };
-  }
-
-  @Public()
-  @Post('verify-email')
-  @HttpCode(HttpStatus.OK)
-  async verifyEmail(@Body() body: VerifyEmailDto, @Req() req: Request): Promise<{ success: true }> {
-    await this.auth.verifyEmail(body.token, buildContext(req));
-    return { success: true };
-  }
-
-  // --- Login (OTP challenge — no cookies issued yet) --------------------
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60 * 1000 } })
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() body: LoginDto, @Req() req: Request): Promise<OtpChallengeResponse> {
-    const challenge = await this.auth.login(body, buildContext(req));
-    return {
-      otpRequired: true,
-      challengeId: challenge.challengeId,
-      expiresInSeconds: challenge.expiresInSeconds,
-      codeLength: challenge.codeLength,
-      channel: challenge.channel,
-      maskedDestination: challenge.maskedDestination,
-    };
+  async login(
+    @Body() body: LoginDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<OtpChallengeResponse> {
+    const ctx = buildContext(req);
+    await this.charge(ctx, contactIdentity(body).destination, res);
+    return publicChallenge(await this.auth.login(body, ctx));
   }
 
   // --- Verify OTP + issue session ---------------------------------------
@@ -194,26 +142,24 @@ export class AuthenticationController {
   @Post('verify-otp')
   @HttpCode(HttpStatus.OK)
   async verifyOtp(
-    @Body() body: VerifyOtpDto,
+    @Body() body: VerifyLoginOtpDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResponse> {
     const startedAt = Date.now();
-    const anonymousPhoneChallenge = isAnonymousWhatsAppChallenge(body.challengeId);
     try {
-      const result = await this.auth.verifyOtp(body.challengeId, body.code, buildContext(req));
+      const ctx = buildContext(req);
+      const result = body.signup
+        ? await this.auth.verifyOtp(body.challengeId, body.code, ctx, body.signup)
+        : await this.auth.verifyOtp(body.challengeId, body.code, ctx);
       return this.shapeAuthResponse(req, res, result);
     } catch (error) {
-      // The marker selects only public response shaping. Never strip it or
-      // reinterpret an old challenge: authorization uses the complete ID.
-      if (anonymousPhoneChallenge && hasAuthErrorCode(error, NEUTRAL_PHONE_VERIFY_ERRORS))
+      if (hasAuthErrorCode(error, NEUTRAL_VERIFY_ERRORS))
         throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
       throw error;
     } finally {
-      if (anonymousPhoneChallenge) {
-        const remaining = this.config.get('AUTH_ANTI_ENUM_DELAY_MS') - (Date.now() - startedAt);
-        if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
-      }
+      const remaining = this.config.get('AUTH_ANTI_ENUM_DELAY_MS') - (Date.now() - startedAt);
+      if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
     }
   }
 
@@ -230,10 +176,7 @@ export class AuthenticationController {
       const { expiresInSeconds } = await this.auth.resendOtp(body.challengeId, buildContext(req));
       return { success: true, expiresInSeconds };
     } catch (error) {
-      if (
-        isAnonymousWhatsAppChallenge(body.challengeId) &&
-        hasAuthErrorCode(error, NEUTRAL_PHONE_RESEND_ERRORS)
-      )
+      if (hasAuthErrorCode(error, NEUTRAL_RESEND_ERRORS))
         return { success: true, expiresInSeconds: OTP_TTL_MINUTES * 60 };
       throw error;
     }
@@ -371,76 +314,6 @@ export class AuthenticationController {
     clearAuthCookies(res, this.config);
   }
 
-  // --- Password reset -----------------------------------------------------
-  @Public()
-  @Throttle({ default: { limit: 5, ttl: 60 * 60 * 1000 } })
-  @Post('forgot-password')
-  @HttpCode(HttpStatus.ACCEPTED)
-  async forgot(@Body() body: ForgotPasswordDto, @Req() req: Request): Promise<{ success: true }> {
-    await this.auth.forgotPassword(body.email, buildContext(req));
-    return { success: true };
-  }
-
-  // Throttled like forgot-password: reset-password consumes an opaque token,
-  // so this is defence-in-depth against link brute-forcing / abuse (the token
-  // itself is 32 bytes of entropy, but an unthrottled endpoint is still an
-  // avoidable amplification surface). Legitimate users submit a handful of
-  // times at most (password-policy typos), well under the limit.
-  @Public()
-  @Throttle({ default: { limit: 10, ttl: 60 * 60 * 1000 } })
-  @Post('reset-password')
-  @HttpCode(HttpStatus.OK)
-  async reset(@Body() body: ResetPasswordDto, @Req() req: Request): Promise<{ success: true }> {
-    await this.auth.resetPassword(body.token, body.newPassword, buildContext(req));
-    return { success: true };
-  }
-
-  @Public()
-  @Throttle({ default: { limit: 5, ttl: 60 * 60 * 1000 } })
-  @Post('forgot-password-otp')
-  @HttpCode(HttpStatus.ACCEPTED)
-  async forgotOtp(
-    @Body() body: PhoneIdentityDto,
-    @Req() req: Request,
-  ): Promise<OtpChallengeResponse> {
-    return {
-      otpRequired: true,
-      ...(await this.auth.forgotPasswordOtp(body.phoneNumber, buildContext(req))),
-    };
-  }
-
-  @Public()
-  @Throttle({ default: { limit: 10, ttl: 60 * 60 * 1000 } })
-  @Post('reset-password-otp')
-  @HttpCode(HttpStatus.OK)
-  async resetOtp(
-    @Body() body: ResetPasswordOtpDto,
-    @Req() req: Request,
-  ): Promise<{ success: true }> {
-    const startedAt = Date.now();
-    const anonymousPhoneChallenge = isAnonymousWhatsAppChallenge(body.challengeId);
-    try {
-      await this.auth.resetPasswordOtp(
-        body.challengeId,
-        body.code,
-        body.newPassword,
-        buildContext(req),
-      );
-      return { success: true };
-    } catch (error) {
-      // Recovery IDs can be submitted to either public verifier. Neither may
-      // reveal whether a challenge exists, expired or exhausted its attempts.
-      if (anonymousPhoneChallenge && hasAuthErrorCode(error, NEUTRAL_PHONE_VERIFY_ERRORS))
-        throw new BadRequestException({ code: 'AUTH_OTP_INVALID' });
-      throw error;
-    } finally {
-      if (anonymousPhoneChallenge) {
-        const remaining = this.config.get('AUTH_ANTI_ENUM_DELAY_MS') - (Date.now() - startedAt);
-        if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
-      }
-    }
-  }
-
   @UseGuards(JwtAuthGuard, CsrfGuard)
   @Throttle({ default: { limit: 5, ttl: 60 * 60 * 1000 } })
   @Post('phone/challenge')
@@ -449,16 +322,13 @@ export class AuthenticationController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: PhoneEnrollmentDto,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<OtpChallengeResponse> {
-    return {
-      otpRequired: true,
-      ...(await this.auth.requestPhoneEnrollment(
-        user.id,
-        body.phoneNumber,
-        body.password,
-        buildContext(req),
-      )),
-    };
+    const ctx = buildContext(req);
+    await this.charge(ctx, contactIdentity(body).destination, res);
+    return publicChallenge(
+      await this.auth.requestPhoneEnrollment(user.id, body.phoneNumber, user.sessionId, ctx),
+    );
   }
 
   @UseGuards(JwtAuthGuard, CsrfGuard)
@@ -470,7 +340,13 @@ export class AuthenticationController {
     @Body() body: VerifyOtpDto,
     @Req() req: Request,
   ): Promise<{ success: true }> {
-    await this.auth.verifyPhoneEnrollment(user.id, body.challengeId, body.code, buildContext(req));
+    await this.auth.verifyPhoneEnrollment(
+      user.id,
+      body.challengeId,
+      body.code,
+      user.sessionId,
+      buildContext(req),
+    );
     return { success: true };
   }
 
@@ -482,16 +358,13 @@ export class AuthenticationController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() body: EmailEnrollmentDto,
     @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<OtpChallengeResponse> {
-    return {
-      otpRequired: true,
-      ...(await this.auth.requestEmailEnrollment(
-        user.id,
-        body.email,
-        body.password,
-        buildContext(req),
-      )),
-    };
+    const ctx = buildContext(req);
+    await this.charge(ctx, contactIdentity(body).destination, res);
+    return publicChallenge(
+      await this.auth.requestEmailEnrollment(user.id, body.email, user.sessionId, ctx),
+    );
   }
 
   @UseGuards(JwtAuthGuard, CsrfGuard)
@@ -503,7 +376,13 @@ export class AuthenticationController {
     @Body() body: VerifyOtpDto,
     @Req() req: Request,
   ): Promise<{ success: true }> {
-    await this.auth.verifyEmailEnrollment(user.id, body.challengeId, body.code, buildContext(req));
+    await this.auth.verifyEmailEnrollment(
+      user.id,
+      body.challengeId,
+      body.code,
+      user.sessionId,
+      buildContext(req),
+    );
     return { success: true };
   }
 
@@ -538,6 +417,7 @@ export class AuthenticationController {
     const roles = roleRows.map((r) => r.role.name as RoleName);
     return {
       id: row.id,
+      publicCode: row.publicCode,
       email: row.email,
       phoneNumber: row.phoneNumber,
       phoneVerifiedAt: row.phoneVerifiedAt?.toISOString() ?? null,
@@ -669,4 +549,17 @@ function readCookie(req: Request, name: string): string | null {
   const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
   const v = cookies?.[name];
   return typeof v === 'string' && v.length > 0 ? v : null;
+}
+
+// Explicit allowlist prevents accidental serialization of a delivery ticket,
+// OTP material, or a full account when a service result gains fields.
+function publicChallenge(challenge: OtpChallengeIssuance): OtpChallengeResponse {
+  return {
+    otpRequired: true,
+    challengeId: challenge.challengeId,
+    expiresInSeconds: challenge.expiresInSeconds,
+    codeLength: challenge.codeLength,
+    channel: challenge.channel,
+    maskedDestination: challenge.maskedDestination,
+  };
 }

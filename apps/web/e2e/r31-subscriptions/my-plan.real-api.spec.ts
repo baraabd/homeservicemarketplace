@@ -14,7 +14,7 @@ import { SUBSCRIPTION_COPY } from '../../src/app/features/subscriptions/subscrip
 import { assertFontsReady, serveVendoredAssets } from '../prototype-assets';
 
 // The dedicated launcher supplies isolated real PostgreSQL/Redis/API services
-// and synthetic providers. Passwords and delivered OTPs remain in mode-0600
+// and synthetic providers. Delivered OTPs remain in mode-0600
 // files outside the report. No API responses, auth cookies or money state are
 // manufactured in the browser. Only pinned static font assets are intercepted.
 type Actor =
@@ -27,7 +27,6 @@ type Actor =
   | 'ungranted';
 interface Account {
   email: string;
-  password: string;
   userId: string;
   providerProfileId: string;
   subscriptionId: string | null;
@@ -152,17 +151,16 @@ async function login(current: Session, account: Account, canReadSelf = true): Pr
   // Enter the protected route so the real returnTo and auth-boundary logic run.
   await page.goto(`${baseUrl}${planPath(account.subscriptionId)}`);
   // The isolated R31 fixture selects email for these verified test accounts.
-  // The browser must show only that configured method before password/OTP proof.
+  // The browser must show only that configured method before OTP proof.
   await expect(page.getByTestId('auth-channel-email')).toBeVisible();
   await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
   await expect(page.locator('input[type="email"]')).toBeVisible();
   await page.locator('input[type="email"]').fill(account.email);
-  await page.locator('input[type="password"]').fill(account.password);
-  const passwordResponse = page.waitForResponse((response) =>
+  const challengeResponse = page.waitForResponse((response) =>
     isApiResponse(response, '/v1/auth/login', 'POST'),
   );
   await page.getByRole('button', { name: 'Log In', exact: true }).click();
-  expect((await passwordResponse).status(), 'The real password login must succeed.').toBe(200);
+  expect((await challengeResponse).status(), 'The real OTP request must succeed.').toBe(200);
   await expect(page.getByTestId('otp-input')).toBeVisible();
   await page.getByTestId('otp-input').fill(await deliveredCode(account, previous));
   const verification = page.waitForResponse((response) =>
@@ -249,7 +247,7 @@ test.describe('R31 My Plan real API', () => {
       requiredEnvironment('R31_BROWSER_CREDENTIALS_FILE'),
     ).accounts;
     for (const actor of ACTORS) {
-      if (!accounts[actor]?.email || !accounts[actor].password || !accounts[actor].otpFile) {
+      if (!accounts[actor]?.email || !accounts[actor].otpFile) {
         throw new Error(`The isolated R31 fixture is missing the ${actor} actor.`);
       }
     }

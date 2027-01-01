@@ -50,7 +50,7 @@ export class OutboxCleanupJob implements OnModuleInit, OnModuleDestroy {
     if (this.stopped) return;
     this.timer = setTimeout(() => {
       void this.runOnce()
-        .catch((err) => this.log.warn({ msg: 'outbox.cleanup.failed', err: String(err) }))
+        .catch(() => this.log.warn({ msg: 'outbox.cleanup.failed' }))
         .finally(() => this.schedule());
     }, this.config.get('OUTBOX_CLEANUP_INTERVAL_MS'));
     this.timer.unref?.();

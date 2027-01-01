@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { setTimeout as wait } from 'node:timers/promises';
+import { withAuthBackoff } from '../support/otp-delivery';
 import type {
   AuthResponse,
   AuthTokens,
@@ -54,30 +54,17 @@ suite('Mobile session over real HTTP with OTP, PostgreSQL and Redis', () => {
   }
 
   async function signIn(userId: string): Promise<AuthTokens> {
-    const { password } = h.fixture;
     const email = userId + '@example.test';
-    const login = () => mobile('login', {}, { email, password });
-    let challenge = await login();
-    // Parallel HTTP suites share the loopback IP's real login budget.
-    for (let attempt = 1; challenge.status === 429 && attempt < 3; attempt++) {
-      await wait(Math.min(Number(challenge.headers.get('retry-after')) || 60, 65) * 1000);
-      challenge = await login();
-    }
+    const challenge = await withAuthBackoff(() => mobile('login', {}, { email }));
     expect(challenge.status).toBe(200);
     const start = (await challenge.json()) as OtpChallengeResponse;
     expect(start.otpRequired).toBe(true);
     expect(start).not.toHaveProperty('tokens');
-    return credentials(
-      await mobile(
-        'verify-otp',
-        {},
-        {
-          challengeId: start.challengeId,
-          code: h.otp(email),
-        },
-      ),
-      userId,
+    const code = await h.otp(email);
+    const verified = await withAuthBackoff(() =>
+      mobile('verify-otp', {}, { challengeId: start.challengeId, code }),
     );
+    return credentials(verified, userId);
   }
 
   it('rotates a cookie-free device session and signs out only its family using the refresh header', async () => {

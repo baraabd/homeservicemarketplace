@@ -244,7 +244,6 @@ export interface TechnicalIncidentUpdateRequest {
 }
 export interface TechnicalAccountCreateRequest {
   email: string;
-  password: string;
   firstName: string;
   lastName: string;
 }
@@ -255,5 +254,4 @@ export interface TechnicalAccountSummary extends TechnicalTeamMember {
 }
 export interface TechnicalAccountUpdateRequest {
   active?: boolean;
-  password?: string;
 }

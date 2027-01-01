@@ -5,14 +5,12 @@ import type { AuthExperience } from '../../../lib/auth-experience';
 
 export interface LoginOtpChallenge {
   channel?: OtpChannel;
-  maskedDestination?: string;
   challengeId: string;
   codeLength: number;
   expiresInSeconds: number;
 }
 
 export interface EmailOtpPanelProps {
-  email: string;
   channel?: OtpChannel;
   codeLength: number;
   /** Absolute deadline computed when the server response arrives, before lazy loading. */
@@ -25,7 +23,7 @@ export interface EmailOtpPanelProps {
   onRequestNewCode?: () => void | Promise<void>;
   isVerifying?: boolean;
   isResending?: boolean;
-  /** Local request budget for passwordless login; the server also enforces its limits. */
+  /** Local request budget for OTP login; the server also enforces its limits. */
   resendLimitReached?: boolean;
   verifyError?: string | OtpFailure;
   resendNotice?: string;

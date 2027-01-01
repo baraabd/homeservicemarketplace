@@ -75,7 +75,7 @@ export class SessionRepository {
   // current-membership guards can run without increasing the R27 read budget.
   //
   // The user selection is deliberately narrow — only the columns that decide
-  // standing — so this hot path never drags passwordHash / mfaSecret into
+  // standing — so this hot path never drags mfaSecret into
   // memory on every authenticated request.
   private readonly standing = new FreshReadBatch<string, SessionWithUserStanding | null>((ids) =>
     this.readStanding(ids),

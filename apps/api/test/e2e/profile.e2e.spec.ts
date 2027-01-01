@@ -181,12 +181,12 @@ describe('ProfileController (e2e)', () => {
       expect(profileService.update).not.toHaveBeenCalled();
     });
 
-    it('rejects userId / role / status / password injection', async () => {
+    it('rejects userId / role / status / emailVerifiedAt injection', async () => {
       for (const payload of [
         { userId: 'user-victim' },
         { role: 'admin' },
         { status: 'SUSPENDED' },
-        { password: 'pwn' },
+        { emailVerifiedAt: 'pwn' },
       ]) {
         const res = await request(app.getHttpServer())
           .patch('/v1/me/profile')

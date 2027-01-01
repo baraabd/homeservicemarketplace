@@ -58,7 +58,6 @@ d('Phase 5 C1 — onboarding defaults are race-safe (real Postgres)', () => {
       create: {
         id: userId,
         email: `${userId}@p5c1.invalid`,
-        passwordHash: 'x',
         firstName: 'Pat',
         lastName: 'Provider',
       },

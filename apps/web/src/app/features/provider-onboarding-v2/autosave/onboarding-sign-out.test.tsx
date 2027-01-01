@@ -157,7 +157,8 @@ describe('provider sign-out', () => {
     fireEvent.change(field, { target: { value: 'رامي' } });
     fireEvent.click(screen.getByTestId('onboarding-v2-sign-out'));
     const discard = await screen.findByRole('button', { name: EXIT_COPY.ar.signOutUnsaved });
-    expect(screen.getByTestId('onboarding-exit-blocked')).toHaveFocus();
+    // The alert takes focus in its post-render effect.
+    await waitFor(() => expect(screen.getByTestId('onboarding-exit-blocked')).toHaveFocus());
     expect(field).toHaveValue('رامي');
     await waitFor(() =>
       expect(mock.history.post.map((request) => request.url)).toEqual([reportUrl]),

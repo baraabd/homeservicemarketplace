@@ -38,7 +38,7 @@ function renderLogin(experience: 'seeker' | 'provider' | 'admin', channel: OtpCh
     channel,
   };
   const onLogin = vi
-    .fn<(identity: string, password: string | undefined) => Promise<LoginOtpChallenge>>()
+    .fn<(identity: string, channel?: OtpChannel) => Promise<LoginOtpChallenge>>()
     .mockResolvedValue(challenge);
   const onOtpVerify = vi
     .fn<(challengeId: string, code: string) => Promise<void>>()
@@ -64,7 +64,6 @@ function renderLogin(experience: 'seeker' | 'provider' | 'admin', channel: OtpCh
                 onOtpVerify={onOtpVerify}
                 onOtpResend={onOtpResend}
                 onSignUp={vi.fn()}
-                onForgotPassword={vi.fn()}
               />
             ),
           },
@@ -77,13 +76,7 @@ function renderLogin(experience: 'seeker' | 'provider' | 'admin', channel: OtpCh
   return { challenge, onLogin, onOtpVerify, onOtpResend };
 }
 
-async function enterCredentials(identity: string, password: string, channel: OtpChannel) {
-  // Wait for the email-only chunk without advancing the simulated OTP clock.
-  if (channel === 'email') {
-    await act(async () => {
-      await vi.dynamicImportSettled();
-    });
-  }
+function enterCredentials(identity: string, channel: OtpChannel) {
   fireEvent.change(
     screen.getByLabelText(channel === 'whatsapp' ? 'WhatsApp phone number' : 'Email Address', {
       exact: true,
@@ -92,11 +85,6 @@ async function enterCredentials(identity: string, password: string, channel: Otp
       target: { value: identity },
     },
   );
-  if (channel === 'email') {
-    fireEvent.change(screen.getByLabelText('Password', { exact: true }), {
-      target: { value: password },
-    });
-  }
 }
 
 async function toggleLanguage() {
@@ -116,9 +104,8 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
       'keeps %s credentials and submits them once from the Arabic form',
       async (channel) => {
         const identity = channel === 'whatsapp' ? '+966501234567' : 'root-language@example.test';
-        const password = crypto.randomUUID();
         const { onLogin, onOtpVerify } = renderLogin(experience, channel);
-        await enterCredentials(identity, password, channel);
+        enterCredentials(identity, channel);
 
         await toggleLanguage();
 
@@ -130,9 +117,6 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
             { exact: true },
           ),
         ).toHaveValue(identity);
-        if (channel === 'email')
-          expect(screen.getByLabelText('كلمة المرور', { exact: true })).toHaveValue(password);
-        else expect(screen.queryByLabelText('كلمة المرور', { exact: true })).toBeNull();
         expect(onLogin).not.toHaveBeenCalled();
 
         // The language animation is settled; lazy loading and findBy need the real clock.
@@ -145,11 +129,7 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
             }),
           );
         });
-        expect(onLogin).toHaveBeenCalledExactlyOnceWith(
-          identity,
-          channel === 'email' ? password : undefined,
-          channel,
-        );
+        expect(onLogin).toHaveBeenCalledExactlyOnceWith(identity, channel);
         expect(await screen.findByTestId('otp-input')).toBeInTheDocument();
         expect(onOtpVerify).not.toHaveBeenCalled();
       },
@@ -159,9 +139,8 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
       'keeps the %s OTP challenge and partial code through Arabic and English changes',
       async (channel) => {
         const { challenge, onLogin, onOtpVerify, onOtpResend } = renderLogin(experience, channel);
-        await enterCredentials(
+        enterCredentials(
           channel === 'whatsapp' ? '+966501234567' : 'root-otp@example.test',
-          crypto.randomUUID(),
           channel,
         );
         await act(async () => {
@@ -183,7 +162,6 @@ describe.each(['seeker', 'provider', 'admin'] as const)(
         ).toBeVisible();
         expect(screen.getByTestId('otp-input')).toHaveValue('123');
         expect(screen.getByTestId('otp-countdown')).toHaveTextContent('05:00');
-        expect(screen.queryByLabelText('كلمة المرور', { exact: true })).toBeNull();
         expect(screen.getByRole('button', { name: 'تأكيد', exact: true })).toBeDisabled();
 
         await toggleLanguage();

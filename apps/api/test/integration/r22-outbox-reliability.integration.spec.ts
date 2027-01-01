@@ -433,7 +433,7 @@ d('R22 outbox reliability (real Postgres)', () => {
       const after = await row(e.id);
       expect(after.status).toBe('DEAD');
       expect(after.attempts).toBe(1);
-      expect(after.lastError).toContain('deleted booking');
+      expect(after.lastError).toBe('Permanent delivery failure');
       expect(metrics.outcomes).toEqual(['dead']);
     });
 

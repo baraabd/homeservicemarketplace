@@ -68,7 +68,7 @@ test('built document enforces scripts and connections while real API boundaries 
   // Actual compiled bootstrap parser, not the component HTTP harness.
   const malformed = await request.post(`${REAL_API}/v1/auth/login`, {
     headers: { 'Content-Type': 'application/json', 'X-Request-ID': 'private-'.repeat(100) },
-    data: '{"password":"r26-request-secret",',
+    data: '{"secret":"r26-request-secret",',
   });
   expect(malformed.status()).toBe(400);
   expect(await malformed.text()).not.toMatch(/r26-request-secret|private-private|SyntaxError/);

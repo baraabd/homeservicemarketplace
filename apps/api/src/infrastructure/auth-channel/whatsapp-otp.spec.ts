@@ -4,7 +4,6 @@ describe('BAmrak linked-device OTP copy', () => {
   it.each([
     ['auth.registration_otp', 'إكمال التسجيل', 'sign-up'],
     ['auth.login_otp', 'تسجيل الدخول', 'sign-in'],
-    ['auth.password_reset_otp', 'استعادة كلمة المرور', 'password reset'],
     ['auth.phone_verification_otp', 'تأكيد رقم الهاتف', 'phone verification'],
   ] as const)('identifies %s and isolates one copyable code', (template, ar, en) => {
     const message = renderWhatsAppOtp('001234', { template, minutes: 7 });
@@ -23,7 +22,7 @@ describe('BAmrak linked-device OTP copy', () => {
     expect(message).not.toMatch(/دقائق|min/);
   });
 
-  it.each(['auth.email_contact_otp', 'auth.password_reset', 'toString', '__proto__'])(
+  it.each(['auth.email_contact_otp', 'toString', '__proto__'])(
     'does not allow %s as a WhatsApp code',
     (template) => expect(isWhatsAppOtpTemplate(template)).toBe(false),
   );

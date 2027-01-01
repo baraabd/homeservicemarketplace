@@ -12,8 +12,7 @@ import {
 import { LegalDocument } from './LegalDocument';
 
 // K02 — read a policy without leaving the signup form. The form stays
-// mounted underneath, so every typed value (including the password, which is
-// never written to storage) and the validated returnTo survive, and opening
+// mounted underneath, so typed values and the validated returnTo survive. Opening
 // or closing the dialog never changes the consent checkbox. Radix provides
 // the focus trap, Escape to close and focus return to the link that opened
 // it. The full page is one link away, in a new tab.

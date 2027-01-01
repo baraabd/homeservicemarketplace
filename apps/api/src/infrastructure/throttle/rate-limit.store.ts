@@ -135,8 +135,8 @@ export class RateLimitStore implements ThrottlerStorage {
         secondsUntilReset: toSeconds(ttlMs, windowMs),
         secondsUntilBlockExpires: toSeconds(blockRemainingMs, blockMs),
       };
-    } catch (err) {
-      return this.onRedisFailure(bucket, hitsKey, limit, windowMs, blockMs, err as Error);
+    } catch {
+      return this.onRedisFailure(bucket, hitsKey, limit, windowMs, blockMs);
     }
   }
 
@@ -172,14 +172,12 @@ export class RateLimitStore implements ThrottlerStorage {
     limit: number,
     windowMs: number,
     blockMs: number,
-    err: Error,
   ): RateLimitDecision {
     if (this.config.get('THROTTLE_REDIS_REQUIRED')) {
       // Fail closed. Log the bucket, never the identity (it can be an email).
       this.logger.error({
         msg: 'rate-limit.redis.unavailable.fail-closed',
         bucket,
-        err: err.message,
       });
       return {
         totalHits: limit + 1,
@@ -192,7 +190,6 @@ export class RateLimitStore implements ThrottlerStorage {
     this.logger.warn({
       msg: 'rate-limit.redis.unavailable.local-fallback',
       bucket,
-      err: err.message,
     });
     return this.consumeLocal(hitsKey, limit, windowMs, blockMs);
   }

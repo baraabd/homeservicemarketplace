@@ -153,7 +153,6 @@ export async function assertReviewer(tx: PrismaTx, person: Reviewer) {
     user.mfaEnabled ||
     user.phoneNumber ||
     !user.emailVerifiedAt ||
-    !user.passwordHash ||
     user.userRoles.length !== person.roles.length ||
     !person.roles.every((name) =>
       user.userRoles.some((entry) => entry.role.name === name && !entry.role.deletedAt),

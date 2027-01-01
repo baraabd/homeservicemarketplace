@@ -1,5 +1,4 @@
 import { parseArgs } from 'node:util';
-import * as argon2 from 'argon2';
 
 import {
   grantAdminWithTx,
@@ -22,8 +21,7 @@ import {
 //  - wires role -> permission mappings
 //  - upserts service catalog + a small static ProviderProfile pool
 //  - in dev/test only: upserts named developer accounts so the
-//    Admin and Provider apps can be opened without manually running
-//    forgot-password. Skipped in production by assertSeedProductionSafe.
+//    Admin and Provider apps can sign in through local Mailpit.
 // Idempotent: every call uses upsert keyed on natural keys (role.name, permission.key).
 
 interface ProviderProfileSpec {
@@ -290,37 +288,11 @@ async function upsertServiceCategories(tx: Prisma.TransactionClient): Promise<vo
 
 // ─── Dev-only user seed ─────────────────────────────────────────────────────
 //
-// Three accounts so the operator can drive the Admin + Provider apps
-// straight after `pnpm seed` without going through forgot-password:
-//
-//   • test1@admin.com    — admin role, ACTIVE, password DevAdmin123!
-//   • admin@admin.com    — admin + customer + provider roles, ACTIVE
-//                          ProviderProfile, password DevAdmin123!
-//   • provider1@provider.com — customer + provider roles, ACTIVE
-//                          ProviderProfile, password DevProvider123!
-//
-// Passwords are public dev values. The block is GATED by the same
-// production-safety check that protects the rest of the seed —
-// `assertSeedProductionSafe()` throws before this code runs against
-// a production-tagged environment.
-//
-// Idempotent: re-runs upsert on email; password is rehashed every
-// call so an operator who doesn't remember the value can simply
-// `pnpm seed` again. Role attachment delegates to the already-tested
-// least-privilege routines in admin-access-grant.ts so this block has no
-// separate authz logic to maintain.
-//
-// Phase 4: admin and provider are attached SEPARATELY. Previously every
-// dev user that needed either role went through one combined routine, so an
-// admin-only account also received the provider role and an ACTIVE
-// ProviderProfile — the exact axis conflation this sprint is removing. An
-// admin-only dev user now has no provider profile at all.
-
+// Sandbox-only accounts sign in through the local mail sink.
 interface DevUserSpec {
   email: string;
   firstName: string;
   lastName: string;
-  password: string;
   /** Pass `true` for the canonical "marketplace seller" accounts. These get
    * the provider role and an ACTIVE ProviderProfile so local runs can reach
    * the live Provider shell without walking the review flow. `false` means
@@ -335,19 +307,14 @@ const DEV_USERS: DevUserSpec[] = [
     email: 'test1@admin.com',
     firstName: 'Test1',
     lastName: 'Admin',
-    password: 'DevAdmin123!',
     attachProviderRole: false,
     attachAdminRole: true,
   },
   {
     // Operator-requested admin account for ad-hoc dashboard testing.
-    // Same hashing path as every other dev user — argon2id via the
-    // shared ARGON2_OPTIONS that mirror the backend PasswordService
-    // (apps/api/src/modules/iam/authentication/services/password.service.ts).
     email: 'test@admin.com',
     firstName: 'Test',
     lastName: 'Admin',
-    password: '1qaz2wsx3edc!!',
     attachProviderRole: false,
     attachAdminRole: true,
   },
@@ -355,7 +322,6 @@ const DEV_USERS: DevUserSpec[] = [
     email: 'admin@admin.com',
     firstName: 'Admin',
     lastName: 'Admin',
-    password: 'DevAdmin123!',
     attachProviderRole: true,
     attachAdminRole: true,
   },
@@ -363,35 +329,14 @@ const DEV_USERS: DevUserSpec[] = [
     email: 'provider1@provider.com',
     firstName: 'Provider1',
     lastName: 'Provider',
-    password: 'DevProvider123!',
     attachProviderRole: true,
     attachAdminRole: false,
   },
 ];
 
-// argon2id parameters MUST match
-// apps/api/src/modules/iam/authentication/services/password.service.ts
-// so seeded hashes carry the production cost profile and login
-// timing stays consistent. (argon2.verify reads the params out of
-// the PHC string regardless, so login would still work with default
-// options — the alignment is for hash-shape consistency, not
-// correctness.)
-const ARGON2_OPTIONS: argon2.Options = {
-  type: argon2.argon2id,
-  memoryCost: 19_456,
-  timeCost: 2,
-  parallelism: 1,
-};
-
 async function upsertDevUsers(tx: Prisma.TransactionClient): Promise<void> {
-  // Sprint 9B.14 — never in production, whatever ALLOW_PROD_SEED says. These
-  // accounts carry passwords published in this repository and two of them are
-  // admins; see isProductionSeedTarget for why the coarse flag is not enough.
   if (isProductionSeedTarget()) {
-    console.warn(
-      '[seed] SKIPPING dev users outside a sandbox. These accounts have ' +
-        'published passwords and must never exist in a production database.',
-    );
+    console.warn('[seed] Skipping sandbox accounts.');
     return;
   }
 
@@ -403,20 +348,12 @@ async function upsertDevUsers(tx: Prisma.TransactionClient): Promise<void> {
   for (const r of roles) roleByName.set(r.name, { id: r.id });
 
   for (const spec of DEV_USERS) {
-    const passwordHash = await argon2.hash(spec.password, ARGON2_OPTIONS);
-
-    // Upsert the User row by email. Always set/refresh:
-    //   - passwordHash (so a re-run rotates to the documented dev value)
-    //   - status = ACTIVE
-    //   - emailVerifiedAt = now (so the login path doesn't throw
-    //     AUTH_ACCOUNT_UNVERIFIED on first attempt)
     const user = await tx.user.upsert({
       where: { email: spec.email },
       // Upgrade rehearsals seed the previous schema before adding columns.
       // Do not request newer User fields in the upsert's RETURNING clause.
       select: { id: true },
       update: {
-        passwordHash,
         status: 'ACTIVE',
         emailVerifiedAt: new Date(),
       },
@@ -424,7 +361,6 @@ async function upsertDevUsers(tx: Prisma.TransactionClient): Promise<void> {
         email: spec.email,
         firstName: spec.firstName,
         lastName: spec.lastName,
-        passwordHash,
         status: 'ACTIVE',
         emailVerifiedAt: new Date(),
       },
@@ -654,17 +590,14 @@ export function assertSeedProductionSafe(env: NodeJS.ProcessEnv = process.env): 
  * separate operator command. Historically this flag
  * also unlocked development fixtures:
  *
- *   - `upsertDevUsers` creates four accounts with passwords printed in this
- *     repository — two of them ADMIN, `status: ACTIVE`, `emailVerifiedAt` set.
- *     Worse, a re-run ROTATES THE PASSWORD BACK to the documented value, so an
- *     operator who noticed and changed it would have it silently restored.
+ *   - Sandbox accounts are never appropriate outside local testing.
  *   - `upsertDevVerificationPolicy` publishes a global default whose own
  *     comment says it is NOT LEGAL ADVICE AND NOT A COUNTRY REQUIREMENT.
  *     Providers verified against it would have been judged by a placeholder.
  *
  * Both consult the deployment labels independently of the flag. An operator who
  * wants reference data in production gets exactly that; there is no combination
- * of environment variables that puts a known-password admin account, or a
+ * of environment variables that puts a sandbox admin account, or a
  * placeholder policy, into a production database.
  *
  * Deliberately NOT a throw: the reference-data half of the seed is the part the
@@ -698,8 +631,8 @@ async function main(): Promise<void> {
 
 if (require.main === module) {
   main()
-    .catch((err) => {
-      console.error('Seed failed:', err);
+    .catch(() => {
+      console.error('Seed failed.');
       process.exit(1);
     })
     .finally(() => {

@@ -220,7 +220,6 @@ d('R07 — request-to-provider lifecycle hardening (real Postgres)', () => {
         data: {
           id,
           email: `${id}@r07-lifecycle.invalid`,
-          passwordHash: 'x',
           firstName,
           lastName: 'R07',
           // Both providers must be entitled to bid. Visibility differs by area and specialty.

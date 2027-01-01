@@ -122,6 +122,47 @@ function assertStep(name, detail) {
     must(detail.resolved === true && detail.redeployOk === true);
 }
 
+// The OTP migration intentionally retires two columns. Never infer exclusions
+// from a diff: every other baseline column remains mandatory, even on User.
+const retiredColumns = ['passwordHash', 'passwordUpdatedAt'];
+function upgradeProjection(schema, pending) {
+  const cutover = pending.some(({ migrationName }) => migrationName === '20270101093000_otp_only');
+  if (!cutover) return { schema, cutover };
+  const columns = schema.find(({ table }) => table === 'User')?.columns;
+  if (!retiredColumns.every((column) => columns?.includes(column)))
+    throw new Error('rehearsal: unexpected pre-cutover User schema');
+  return {
+    cutover,
+    schema: schema.map((entry) =>
+      entry.table === 'User'
+        ? { ...entry, columns: entry.columns.filter((column) => !retiredColumns.includes(column)) }
+        : entry,
+    ),
+  };
+}
+
+function assertOtpCutover(schema, counts) {
+  const columns = schema.find(({ table }) => table === 'User')?.columns;
+  if (
+    !columns ||
+    retiredColumns.some((column) => columns.includes(column)) ||
+    counts.VerificationToken !== 0
+  )
+    throw new Error('rehearsal: OTP retirement incomplete');
+}
+
+// Project only the three approved historical labels, on the baseline side.
+// Keep other fields (including nested metadata and decimals) opaque.
+function snapshotColumn(table, column, beforeCutover) {
+  if (beforeCutover && table === 'AuditEvent' && column === 'type')
+    return `CASE "type"::text
+      WHEN 'PASSWORD_CHANGED' THEN 'CREDENTIAL_CHANGED'
+      WHEN 'PASSWORD_RESET_REQUESTED' THEN 'CREDENTIAL_REISSUE_REQUESTED'
+      WHEN 'PASSWORD_RESET_COMPLETED' THEN 'CREDENTIAL_REISSUED'
+      ELSE "type"::text END AS "type"`;
+  return `"${column.replaceAll('"', '""')}"`;
+}
+
 /** PostgreSQL produces each row as canonical jsonb TEXT. Keep those strings
  * opaque so bigint/decimal values never round through JavaScript Number. Every
  * original row must remain; a migration may add rows or new columns. */
@@ -324,14 +365,14 @@ function main() {
       AND t.table_name <> '_prisma_migrations';`,
       ).stdout.trim(),
     );
-  const snapshot = (schema) => {
+  const snapshot = (schema, beforeCutover = false) => {
     const identifier = (value) => `"${value.replaceAll('"', '""')}"`;
     const literal = (value) => `'${value.replaceAll("'", "''")}'`;
     const sql = schema
       .map(
         (entry) => `SELECT json_build_object('table', ${literal(entry.table)}, 'rows',
       COALESCE((SELECT json_agg(to_jsonb(state_row)::text ORDER BY to_jsonb(state_row)::text)
-      FROM (SELECT ${entry.columns.map(identifier).join(',')} FROM public.${identifier(entry.table)}) state_row), '[]'::json));`,
+      FROM (SELECT ${entry.columns.map((column) => snapshotColumn(entry.table, column, beforeCutover)).join(',')} FROM public.${identifier(entry.table)}) state_row), '[]'::json));`,
       )
       .join('\n');
     return psql(
@@ -509,13 +550,37 @@ function main() {
       'hsm_api',
       `INSERT INTO "LedgerAccount" ("id","key","ownerType","currency") VALUES ('k03-rehearsal','k03:rehearsal','PLATFORM','SAR');`,
     );
+    const { schema: baselineSchema, cutover } = upgradeProjection(
+      snapshotSchema(),
+      source.migrations.slice(base.applied),
+    );
+    if (cutover) {
+      psql(
+        'hsm_api',
+        `INSERT INTO "AuditEvent" ("id", "type", "metadata")
+        VALUES ('k03-credential', 'PASSWORD_CHANGED', '{}'::jsonb);`,
+      );
+    }
+    const baselineData = snapshot(baselineSchema, cutover);
+    // Add a disposable, unusable proof outside the preserved row set. The
+    // cutover must remove it. Any proof from the original seed still fails
+    // the comparison, so no seeded data is silently ignored.
+    if (cutover) {
+      psql(
+        'hsm_api',
+        `INSERT INTO "VerificationToken" ("id", "userId", "purpose", "tokenHash", "expiresAt")
+        SELECT 'k03-expired', "id", 'LOGIN_OTP', 'unusable', CURRENT_TIMESTAMP FROM "User" LIMIT 1;`,
+      );
+    }
     const beforeUpgrade = counts();
-    const baselineSchema = snapshotSchema();
-    const baselineData = snapshot(baselineSchema);
+    if (cutover && beforeUpgrade.VerificationToken !== 1)
+      throw new Error('rehearsal: invalid pre-cutover proof fixture');
 
     const head = copyMigrations(path.join(scratch, 'head'), 0);
     const upgrade = migrate(path.join(scratch, 'head'));
+    if (!upgrade.ok) throw new Error('rehearsal: upgrade migration failed');
     const afterUpgrade = counts();
+    if (cutover) assertOtpCutover(snapshotSchema(), afterUpgrade);
     const preservation = compareSnapshots(baselineData, snapshot(baselineSchema));
     const changed = Object.entries(beforeUpgrade)
       .filter(([t, n]) => afterUpgrade[t] !== n)
@@ -655,6 +720,9 @@ module.exports = {
   args,
   assertStep,
   compareSnapshots,
+  upgradeProjection,
+  assertOtpCutover,
+  snapshotColumn,
   assertLocalDaemon,
   dockerInvocation,
   approvedMigratorImage,

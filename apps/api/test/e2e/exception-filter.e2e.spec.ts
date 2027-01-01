@@ -105,7 +105,7 @@ describe('AllExceptionsFilter (route-level)', () => {
       expect(res.status).toBe(404);
       expect(res.body).toEqual({
         success: false,
-        error: expect.objectContaining({ code: 'NOT_FOUND', message: 'resource gone' }),
+        error: expect.objectContaining({ code: 'NOT_FOUND', message: 'Resource not found.' }),
       });
     });
 
@@ -134,8 +134,8 @@ describe('AllExceptionsFilter (route-level)', () => {
       const res = await request(app.getHttpServer()).get('/probe/unknown');
       expect(res.status).toBe(500);
       expect(res.body.error.code).toBe('INTERNAL_ERROR');
-      // In non-prod the filter does include the raw message to aid debugging,
-      // but the envelope shape is still normalized.
+      expect(JSON.stringify(res.body)).not.toContain('driver internals');
+      expect(res.body.error).not.toHaveProperty('details');
       expect(res.body.success).toBe(false);
       expect(typeof res.body.error.message).toBe('string');
     });
@@ -148,20 +148,20 @@ describe('AllExceptionsFilter (route-level)', () => {
       const res = await request(app.getHttpServer()).get('/probe/iam-invalid-credentials');
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('AUTH_INVALID_CREDENTIALS');
-      expect(res.body.error.message).toBe('Invalid email or password.');
+      expect(res.body.error.message).toBe('Unable to sign in.');
       expect(res.body.error.message).not.toMatch(/Exception/);
     });
 
-    it('IAM UnauthorizedException AUTH_ACCOUNT_LOCKED → locked-and-reset copy', async () => {
+    it('IAM UnauthorizedException AUTH_ACCOUNT_LOCKED → safe retry copy', async () => {
       const res = await request(app.getHttpServer()).get('/probe/iam-account-locked');
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('AUTH_ACCOUNT_LOCKED');
       expect(res.body.error.message.toLowerCase()).toContain('locked');
-      expect(res.body.error.message.toLowerCase()).toMatch(/reset|try again/);
+      expect(res.body.error.message.toLowerCase()).toContain('try again');
       expect(res.body.error.message).not.toMatch(/Exception/);
     });
 
-    it('IAM ForbiddenException AUTH_ACCOUNT_UNVERIFIED → verify-email copy, never "Forbidden Exception"', async () => {
+    it('IAM ForbiddenException AUTH_ACCOUNT_UNVERIFIED → verification copy, never "Forbidden Exception"', async () => {
       const res = await request(app.getHttpServer()).get('/probe/iam-account-unverified');
       expect(res.status).toBe(403);
       expect(res.body.error.code).toBe('AUTH_ACCOUNT_UNVERIFIED');

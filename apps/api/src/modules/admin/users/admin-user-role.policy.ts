@@ -27,7 +27,7 @@ export function allowedRoleChanges(
   if (reviewerId === user.id || !canEditRoles(permissions) || user.status === 'DELETED') return [];
   const admin = roles.includes('admin');
   const technical = roles.includes('technical');
-  // Password-only responders must never acquire marketplace authority.
+  // Dedicated technical accounts must never acquire marketplace authority.
   if (technical && !admin) return [];
 
   const changes: AdminRoleChange[] = [];
@@ -47,7 +47,7 @@ export function allowedRoleChanges(
   if (admin) {
     changes.push(...disputeRoleChanges(roles, permissions, canGrant));
     // A dual admin signs in with OTP. Removing admin first would strand them
-    // in the dedicated password flow, which cannot authenticate mixed roles.
+    // in a restricted technical workspace.
     if (technical) changes.push({ role: 'technical', action: 'revoke' });
     else {
       if (canGrant) changes.push({ role: 'technical', action: 'grant' });

@@ -11,7 +11,8 @@ it('drops the prior preview immediately and never renders a 403 body after permi
   fireEvent.change(screen.getByRole('textbox'), { target: { value: code } });
   const search = screen.getByRole('button', { name: 'بحث' });
   fireEvent.click(search);
-  await screen.findByText(record.title);
+  await screen.findByText('عُثر على الطلب');
+  expect(screen.queryByText(record.title)).toBeNull();
   server.use(
     http.get(endpoint, () =>
       HttpResponse.json(
@@ -25,7 +26,8 @@ it('drops the prior preview immediately and never renders a 403 body after permi
     ),
   );
   fireEvent.click(search);
-  expect(screen.queryByText(record.title)).toBeNull();
+  expect(screen.queryByText('عُثر على الطلب')).toBeNull();
+  expect(screen.queryByText(code)).toBeNull();
   expect((await screen.findByRole('alert')).textContent).toContain('ليست لديك صلاحية');
   for (const secret of [
     record.title,

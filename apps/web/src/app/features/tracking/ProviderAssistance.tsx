@@ -15,8 +15,8 @@ const stages = {
   ],
   credentials: [
     'contact_entered',
-    'راجع وسيلة التواصل واستخدم كلمة مرور من 12 حرفاً على الأقل واقرأ شروط التسجيل.',
-    'Check your contact, use at least 12 characters for the password and review the signup terms.',
+    'راجع وسيلة التواصل واقرأ شروط التسجيل.',
+    'Check your contact and review the signup terms.',
   ],
   otp: [
     'otp_verified',

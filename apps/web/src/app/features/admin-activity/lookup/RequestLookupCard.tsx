@@ -15,6 +15,7 @@ const copy = {
     loading: 'جارٍ البحث عن الطلب…',
     open: 'فتح الطلب',
     clear: 'تغيير الرقم',
+    found: 'عُثر على الطلب',
     retry: 'إعادة المحاولة',
     empty: 'لم نعثر على طلب بهذا الرقم.',
     bad_request: 'تحقّق من رقم الطلب. يبدأ بحرف R ويحتوي على 9 محارف.',
@@ -28,6 +29,7 @@ const copy = {
     loading: 'Looking up request…',
     open: 'Open request',
     clear: 'Change code',
+    found: 'Request found',
     retry: 'Retry',
     empty: 'No request found with this code.',
     bad_request: 'Check the request code. It starts with R and has 9 characters.',
@@ -79,6 +81,7 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
       <label className="field">
         {t.code}
         <input
+          className="font-mono uppercase tracking-wide"
           ref={field}
           type="text"
           dir="ltr"
@@ -98,14 +101,19 @@ export function RequestLookupCard({ lang, onOpen }: RequestLookupCardProps) {
         {result.status === 'success' ? (
           <div className="banner wrap">
             <bdi dir="ltr">{result.publicCode}</bdi>
-            <strong>{result.title}</strong>
+            <strong>{t.found}</strong>
           </div>
         ) : (
           result.status !== 'idle' && <p className="formsub">{t[result.status]}</p>
         )}
       </div>
       <div className="formfoot wrap">
-        <button type="submit" className="btn primary" disabled={busy || !input.trim()}>
+        <button
+          type="submit"
+          className="btn primary"
+          aria-busy={busy}
+          disabled={busy || !input.trim()}
+        >
           {failed ? <RotateCcw aria-hidden size={17} /> : <Search aria-hidden size={17} />}
           {failed ? t.retry : t.search}
         </button>

@@ -145,7 +145,7 @@ dbDescribe('R31 subscription/entitlement atomicity and concurrency (real Postgre
     basePlan = await makePlan();
     owner = await h.login('owner');
     other = await h.login('otherProvider');
-    // Real password/OTP setup can wait for the unchanged login rate limit.
+    // Real OTP setup can wait for the unchanged login rate limit.
     // Keep that fixture work outside the five-second authorization assertion.
     noPermission = await h.login('noPermission');
   }, 120_000);

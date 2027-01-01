@@ -1,11 +1,13 @@
-import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { REQUEST_ID_HEADER } from '../http/request-id.middleware';
+import {
+  REQUEST_ID_HEADER,
+  acceptsCorrelationLabel,
+  newCorrelationLabel,
+} from '../http/request-id.middleware';
 import {
   attachTraceContext,
   currentTraceContext,
-  isSafeCorrelationId,
   startTraceContext,
   traceContextOf,
 } from '../telemetry/trace-context';
@@ -59,11 +61,11 @@ export function generateRequestId(req: IncomingMessage, res: ServerResponse): st
   const r = req as WithId;
   const headerVal = req.headers[REQUEST_ID_HEADER];
   const fromHeader = Array.isArray(headerVal) ? undefined : headerVal;
-  const id = isSafeCorrelationId(r.id)
+  const id = acceptsCorrelationLabel(r.id)
     ? r.id
-    : isSafeCorrelationId(fromHeader)
+    : acceptsCorrelationLabel(fromHeader)
       ? fromHeader
-      : randomUUID();
+      : newCorrelationLabel();
   r.id = id;
   if (!res.getHeader(REQUEST_ID_HEADER)) res.setHeader(REQUEST_ID_HEADER, id);
   // The trace context is created here, by the first code to see the request,

@@ -23,9 +23,7 @@ export function accountCreationIssue(error: unknown, ar: boolean): CreationIssue
     };
   if (status === 400)
     return {
-      message: ar
-        ? 'تحقق من الاسم والبريد الإلكتروني وكلمة المرور (من 12 إلى 128 حرفًا).'
-        : 'Check both names, the email address and the password (12–128 characters).',
+      message: ar ? 'تحقق من الاسم والبريد الإلكتروني.' : 'Check both names and the email address.',
     };
   if (status === 403)
     return {
@@ -65,19 +63,5 @@ export function validateTechnicalAccount(
       field: 'email',
       message: ar ? 'أدخل بريدًا إلكترونيًا صالحًا.' : 'Enter a valid email address.',
     };
-  if (!validTechnicalPassword(input.password))
-    return { field: 'password', message: passwordRequirement(ar) };
   return null;
-}
-
-export function validTechnicalPassword(value: string) {
-  // class-validator counts code points, unlike a password input's UTF-16 minlength.
-  const length = Array.from(value).length;
-  return length >= 12 && length <= 128 && /\S/u.test(value);
-}
-
-export function passwordRequirement(ar: boolean) {
-  return ar
-    ? 'أدخل كلمة مرور من 12 إلى 128 حرفًا تتضمن حرفًا واحدًا على الأقل غير المسافة.'
-    : 'Enter 12–128 characters, including at least one non-space character.';
 }

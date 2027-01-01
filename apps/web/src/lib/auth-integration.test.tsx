@@ -30,7 +30,7 @@ function LoginStub() {
       <button
         data-testid="do-login"
         onClick={async () => {
-          const c = await login({ email: 'ada@example.com', password: 'a-reasonable-passphrase' });
+          const c = await login({ email: 'ada@example.com' });
           await verifyOtp(c.challengeId, '123456');
         }}
       >

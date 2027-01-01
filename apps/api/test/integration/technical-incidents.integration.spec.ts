@@ -10,8 +10,6 @@ import { OutboxRepository } from '../../src/infrastructure/outbox/outbox.reposit
 import { AuditEventRepository } from '../../src/infrastructure/persistence/iam/audit-event.repository';
 import { SessionRepository } from '../../src/infrastructure/persistence/iam/session.repository';
 import { AuditService } from '../../src/modules/iam/audit/audit.service';
-import { PasswordService } from '../../src/modules/iam/authentication/services/password.service';
-import { LoginAttemptService } from '../../src/modules/iam/authentication/services/login-attempt.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
 import { TokenService } from '../../src/modules/iam/authentication/services/token.service';
 import { SessionValidationService } from '../../src/modules/iam/authentication/services/session-validation.service';
@@ -27,7 +25,6 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
   let db: PrismaClient;
   let incidents: TechnicalIncidentsService;
   let auth: TechnicalAuthService;
-  let passwords: PasswordService;
   let validation: SessionValidationService;
   let sessions: SessionService;
   const adminId = randomUUID();
@@ -70,26 +67,12 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     };
     const config = { get: (key: string) => values[key] } as AppConfigService;
     const audit = new AuditService(new AuditEventRepository(database));
-    passwords = new PasswordService();
-    await passwords.onModuleInit();
     const tokens = new TokenService(new JwtService({ secret }), config);
     const sessionRepository = new SessionRepository(database);
     validation = new SessionValidationService(sessionRepository);
     const events = new SecurityEventsBus();
     sessions = new SessionService(sessionRepository, tokens, transactions, audit, events);
-    // This suite exercises PostgreSQL transactions, not the already-covered Redis limiter.
-    const limiter = { consume: async () => ({ isBlocked: false }) };
-    auth = new TechnicalAuthService(
-      database,
-      transactions,
-      passwords,
-      new LoginAttemptService(database, config),
-      sessions,
-      audit,
-      limiter as never,
-      config,
-      events,
-    );
+    auth = new TechnicalAuthService(database, transactions, sessions, audit, config, events);
     const [adminRole, providerRole, technicalRole] = await Promise.all(
       ['admin', 'provider', 'technical'].map((name) =>
         db.role.findUniqueOrThrow({ where: { name } }),
@@ -470,12 +453,10 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
     expect(detail).not.toContain('pendingData');
   });
 
-  it('provisions restricted staff, preserves hashed credentials and durably revokes sessions on disable/reset', async () => {
-    const password = randomBytes(24).toString('base64url');
+  it('provisions restricted staff and durably revokes sessions on disable', async () => {
     const account = await auth.createAccount(
       {
         email: 'TECHNICAL-STAFF@EXAMPLE.TEST',
-        password,
         firstName: 'Technical',
         lastName: 'Responder',
       },
@@ -485,51 +466,37 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       where: { id: account.id },
       include: { userRoles: { include: { role: true } } },
     });
-    expect(stored.passwordHash).not.toBe(password);
-    expect(await passwords.verify(stored.passwordHash, password)).toBe(true);
     expect(stored.userRoles.map((row) => row.role.name)).toEqual(['technical']);
     expect(await db.rolePermission.count({ where: { role: { name: 'technical' } } })).toBe(0);
-    const login = await auth.login(account.email, password, context);
-    expect(login.roles).toEqual(['technical']);
+    const login = await sessions.createForLogin({
+      userId: account.id,
+      roles: ['technical'],
+      ...context,
+    });
     await expect(
       validation.assertSessionActive({
         userId: account.id,
-        sessionId: login.issued.session.id,
-        jti: login.issued.access.jti,
+        sessionId: login.session.id,
+        jti: login.access.jti,
       }),
     ).resolves.toBe(context.device.clientKind);
     await auth.updateAccount(account.id, { active: false }, adminId);
     await expect(
       validation.assertSessionActive({
         userId: account.id,
-        sessionId: login.issued.session.id,
-        jti: login.issued.access.jti,
+        sessionId: login.session.id,
+        jti: login.access.jti,
       }),
     ).rejects.toMatchObject({ status: 401 });
-    await expect(auth.login(account.email, password, context)).rejects.toMatchObject({
-      status: 401,
-    });
-    const replacement = randomBytes(24).toString('base64url');
-    await auth.updateAccount(account.id, { active: true, password: replacement }, adminId);
-    await expect(auth.login(account.email, password, context)).rejects.toMatchObject({
-      status: 401,
-    });
-    const newSession = await auth.login(account.email, replacement, context);
-    await auth.updateAccount(
-      account.id,
-      { password: randomBytes(24).toString('base64url') },
-      adminId,
-    );
+    await auth.updateAccount(account.id, { active: true }, adminId);
     expect(
-      (await db.session.findUniqueOrThrow({ where: { id: newSession.issued.session.id } }))
-        .revokedAt,
+      (await db.session.findUniqueOrThrow({ where: { id: login.session.id } })).revokedAt,
     ).not.toBeNull();
   });
 
   it('refuses provider provisioning, duplicate identities and account collisions with admin roles', async () => {
     const input = {
       email: 'technical-admin@example.test',
-      password: randomBytes(24).toString('base64url'),
       firstName: 'Technical',
       lastName: 'Staff',
     };
@@ -545,16 +512,12 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
 
   it('rechecks the primary identity inside provisioning transactions without relying on HTTP guards', async () => {
     const email = 'forbidden-staff@example.test';
-    const password = randomBytes(24).toString('base64url');
     const before = await db.user.findUniqueOrThrow({ where: { id: technicalId } });
     await expect(
-      auth.createAccount(
-        { email, password, firstName: 'Technical', lastName: 'Staff' },
-        responderId,
-      ),
+      auth.createAccount({ email, firstName: 'Technical', lastName: 'Staff' }, responderId),
     ).rejects.toMatchObject({ status: 403 });
     await expect(
-      auth.updateAccount(technicalId, { active: false, password }, responderId),
+      auth.updateAccount(technicalId, { active: false }, responderId),
     ).rejects.toMatchObject({ status: 403 });
     expect(await db.user.findUnique({ where: { email } })).toBeNull();
     expect(await db.user.findUnique({ where: { id: technicalId } })).toEqual(before);
@@ -572,7 +535,6 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
         auth.createAccount(
           {
             email,
-            password: randomBytes(24).toString('base64url'),
             firstName: 'New',
             lastName: 'Staff',
           },
@@ -607,7 +569,6 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
           auth.createAccount(
             {
               email,
-              password: randomBytes(24).toString('base64url'),
               firstName: 'New',
               lastName: 'Staff',
             },
@@ -629,31 +590,4 @@ run('Technical incidents and staff lifecycle in real PostgreSQL', () => {
       }
     },
   );
-
-  it('commits technical credential lockout and refuses a correct password while locked', async () => {
-    const password = randomBytes(24).toString('base64url');
-    const account = await auth.createAccount(
-      {
-        email: 'technical-lockout@example.test',
-        password,
-        firstName: 'Technical',
-        lastName: 'Lockout',
-      },
-      adminId,
-    );
-    for (let index = 0; index < 3; index++)
-      await expect(
-        auth.login(account.email, randomBytes(24).toString('base64url'), context),
-      ).rejects.toMatchObject({ status: 401 });
-    expect((await db.user.findUniqueOrThrow({ where: { id: account.id } })).failedLoginCount).toBe(
-      3,
-    );
-    expect(await db.auditEvent.count({ where: { userId: account.id, type: 'LOGIN_FAILED' } })).toBe(
-      3,
-    );
-    await expect(auth.login(account.email, password, context)).rejects.toMatchObject({
-      status: 401,
-    });
-    expect(await db.session.count({ where: { userId: account.id } })).toBe(0);
-  });
 });

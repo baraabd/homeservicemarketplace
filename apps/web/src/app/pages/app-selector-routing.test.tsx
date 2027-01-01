@@ -282,10 +282,8 @@ describe('Provider intent survives the entire auth flow', () => {
 
       // 3. submit credentials
       const email = document.querySelector('input[type="email"]') as HTMLInputElement;
-      const password = document.querySelector('input[type="password"]') as HTMLInputElement;
       await act(async () => {
         fireEvent.change(email, { target: { value: 'ada@example.com' } });
-        fireEvent.change(password, { target: { value: 'a-reasonable-passphrase' } });
       });
       const loginBtn = screen
         .getAllByRole('button')
@@ -385,15 +383,12 @@ describe('Provider intent survives the entire auth flow', () => {
         nextBtn.click();
       });
 
-      // 5. step 2: email + password + terms
       await waitFor(() => {
         expect(document.querySelector('input[type="email"]')).toBeTruthy();
       });
       const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement;
-      const passwordInput = document.querySelector('input[type="password"]') as HTMLInputElement;
       await act(async () => {
         fireEvent.change(emailInput, { target: { value: 'ada@example.com' } });
-        fireEvent.change(passwordInput, { target: { value: 'a-reasonable-passphrase' } });
       });
       // K02 — a real consent checkbox, enabled once the server's current
       // policy versions have loaded.

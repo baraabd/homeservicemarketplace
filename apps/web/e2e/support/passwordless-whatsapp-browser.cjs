@@ -35,7 +35,12 @@ process.on('message', async (message) => {
       await run(message.data);
       process.exit(0);
     } catch (error) {
-      process.send({ kind: 'failure', error: String(error.stack || error) });
+      // Playwright errors can include request bodies or OTP input values.
+      const source = /[a-z0-9-]+-browser\.cjs:\d+:\d+/u.exec(error?.stack ?? '')?.[0];
+      process.send({
+        kind: 'failure',
+        error: source ? `Browser check failed at ${source}` : 'Browser check failed',
+      });
       process.exit(1);
     }
   }
@@ -47,7 +52,6 @@ async function run(data) {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
     args: ['--no-sandbox'],
   });
-  const contexts = [];
   const phases = [];
   const pageErrors = [];
   const accessibility = [];
@@ -80,7 +84,6 @@ async function run(data) {
       reducedMotion: 'reduce',
       serviceWorkers: 'block',
     });
-    contexts.push(context);
     await context.addInitScript((language) => localStorage.setItem('hsm.lang', language), lang);
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
@@ -125,14 +128,7 @@ async function run(data) {
   async function selectedPhone(page, role, lang = 'en') {
     await expect(page.getByTestId(`auth-hero-${role}`)).toBeVisible();
     await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
-    await expect(page.locator('input[type="password"], input[type="email"]')).toHaveCount(0);
-    await expect(page.locator('a[href*="forgot-password"]')).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /forgot password|نسيت كلمة المرور/iu }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('button', { name: /^(I have an email account|لدي حساب بريد إلكتروني)$/u }),
-    ).toHaveCount(0);
+    await expect(page.locator('input[type=email]')).toHaveCount(0);
     await expect(page.locator('html')).toHaveAttribute('lang', lang);
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
     const accent = { seeker: 'from-amber-500', provider: 'from-blue-600', admin: 'from-slate-700' }[
@@ -277,7 +273,10 @@ async function run(data) {
         await expect(page.getByTestId('auth-channel-email')).toBeVisible();
         await expect(page.locator('input[type="tel"]')).toHaveCount(0);
         await expect(page.locator('input[type="email"]')).toBeEditable();
-        await expect(page.locator('input[type="password"]')).toBeEditable();
+        await expect(page.locator('input[type=email]')).toHaveAttribute(
+          'autocomplete',
+          'username webauthn',
+        );
         await snapshot(page, `${role}-${lang}-saved-email-policy-recovered`);
       }
       expect(interruption.credentialPosts).toEqual([]);
@@ -380,40 +379,29 @@ async function run(data) {
     }
 
     if (role !== 'seeker') return;
-    // Use the actual draft writer by advancing normally, then reload. Neither
-    // password nor legal acceptance may survive that restoration.
+    // Reloading must not restore personal data or legal consent.
+
     await page
       .getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next', exact: true })
       .click();
-    const password = page.locator('input[type="password"]');
     const consent = page.getByRole('checkbox');
     const create = page.getByRole('button', {
       name: lang === 'ar' ? 'إنشاء الحساب' : 'Create Account',
       exact: true,
     });
-    const syntheticPassword = 'Signup-view-fixture-2026';
-    await expect(password).toHaveValue('');
-    await password.fill(syntheticPassword);
     await expect(consent).toBeEnabled();
     await consent.check();
     await expect(create).toBeEnabled();
     const draft = await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'));
-    expect(JSON.parse(draft).step).toBe(2);
-    expect(draft).not.toContain(syntheticPassword);
+    expect(draft ?? '').not.toContain(fullName);
 
     const restored = await interruptConfiguration(page, true);
     try {
       await page.reload();
       await expect.poll(restored.requestCount).toBeGreaterThan(0);
       await expect(page.getByRole('status').filter({ hasText: copy.pending })).toBeVisible();
-      // While /auth/config is still unavailable we cannot know whether the
-      // saved credential step belongs to email or WhatsApp. Do not select a
-      // fallback based on the temporary channel: email must resume at step 2.
-      // In either case, a phone may never be read from browser storage.
-      await expect(password).toHaveValue('');
-      await expect(consent).not.toBeChecked();
-      await expect(create).toBeDisabled();
-      const safeDraft = await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'));
+      const safeDraft =
+        (await page.evaluate(() => sessionStorage.getItem('hsm.signup.draft.v1'))) ?? '';
       expect(safeDraft).not.toContain(data.actors[role].phone);
       expect(safeDraft).not.toContain('localNumber');
       await snapshot(page, `signup-seeker-${lang}-restored-channel-pending`);
@@ -421,7 +409,10 @@ async function run(data) {
       restored.release();
       const unavailable = page.getByRole('alert').filter({ hasText: copy.unavailable });
       await expect(unavailable).toBeVisible();
-      await expect(create).toBeDisabled();
+      await expect(create).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next', exact: true }),
+      ).toBeDisabled();
       for (const width of [320, 390]) {
         await page.setViewportSize({ width, height: 844 });
         await noOverflow(page);
@@ -429,8 +420,7 @@ async function run(data) {
         await snapshot(page, `signup-seeker-${lang}-restored-channel-unavailable-${width}`);
       }
       await retryActualPolicy(page, lang, 'whatsapp', restored);
-      // The confirmed WhatsApp channel now requires the original contact to
-      // be entered again, while the user's name remains in memory.
+      // Neither the name nor the phone should survive a reload.
       const restoredName = page.getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', {
         exact: true,
       });
@@ -439,26 +429,20 @@ async function run(data) {
         name: lang === 'ar' ? 'التالي' : 'Next',
         exact: true,
       });
-      await expect(restoredName).toHaveValue(fullName);
+      await expect(restoredName).toHaveValue('');
       await expect(restoredPhone).toHaveValue('');
       await expect(restoredNext).toBeDisabled();
-      await expect(password).toHaveCount(0);
-      await expect(restoredName).toHaveValue(fullName);
+      await restoredName.fill(fullName);
       await restoredPhone.fill(data.actors[role].phone);
       await expect(restoredNext).toBeEnabled();
       await restoredNext.click();
-      await expect(password).toHaveValue('');
       await expect(consent).not.toBeChecked();
       await expect(create).toBeDisabled();
-      await password.fill(syntheticPassword);
       await consent.check();
       await expect(create).toBeEnabled();
       await consent.uncheck();
       await expect(create).toBeDisabled();
       await consent.check();
-      await password.fill('short');
-      await expect(create).toBeDisabled();
-      await password.fill(syntheticPassword);
       await expect(create).toBeEnabled();
       expect(restored.credentialPosts).toEqual([]);
       await snapshot(page, `signup-seeker-${lang}-restored-phone-reentered`);
@@ -466,7 +450,7 @@ async function run(data) {
         brand: role,
         language: lang,
         restoredStep: 1,
-        passwordAndConsentRestored: false,
+        consentRestored: false,
         phoneRestoredFromStorage: false,
         enteredDraftRetainedAfterRetry: true,
         signupPosts: 0,
@@ -599,7 +583,7 @@ async function run(data) {
     }
     return destination;
   }
-  async function completeCustomerJourney(page, role, lang, phone, deliveryCount, recoveryCount) {
+  async function completeCustomerJourney(page, role, lang, phone, deliveryCount) {
     const destination = await assertCustomerDestination(page, role, phone);
     let registered;
     await expect
@@ -616,7 +600,7 @@ async function run(data) {
       providerProfiles: 0,
       activeSessions: 1,
       acceptedDeliveries: deliveryCount,
-      recoveries: recoveryCount,
+      registrations: 1,
     });
     await snapshot(page, `signup-${role}-${lang}-verified-destination`);
     expect((await probe(page, '/v1/auth/logout', 'POST', {})).status).toBe(204);
@@ -662,7 +646,7 @@ async function run(data) {
     });
   }
   async function registerNewAccount(role, lang) {
-    const { page } = await newPage(lang);
+    const { context, page } = await newPage(lang);
     if (role === 'seeker') await page.clock.install();
     const phone = data.signupPhones[role][lang];
     const freshLabel = lang === 'ar' ? 'طلب رمز جديد' : 'Request a new code';
@@ -692,7 +676,6 @@ async function run(data) {
     await page
       .getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next', exact: true })
       .click();
-    await page.locator('input[type="password"]').fill(data.password);
     await page.getByRole('checkbox').check();
     const initialResponse = responseTo(page, '/v1/auth/register');
     await page
@@ -719,16 +702,17 @@ async function run(data) {
       sameAccount: true,
       status: 'PENDING_VERIFICATION',
       phoneVerified: false,
-      roles: ['customer'],
+      roles: [],
       providerProfiles: 0,
       sessions: 0,
-      recoveries: 0,
+      registrations: 0,
     });
     if (role !== 'seeker') {
       const verified = await verify(page, first.code);
       expect(verified.request().postDataJSON().challengeId).toBe(initial.challengeId);
       expect(requests).toEqual(['/v1/auth/register']);
-      await completeCustomerJourney(page, role, lang, phone, 1, 0);
+      await completeCustomerJourney(page, role, lang, phone, 1);
+      await context.close();
       return;
     }
     await rpc('expireRegistration', { phone, challengeId: initial.challengeId });
@@ -737,35 +721,14 @@ async function run(data) {
     await expect(page.getByTestId('otp-input')).toBeDisabled();
     await snapshot(page, `signup-${lang}-expired-registration-390`);
 
-    // Exercise both visible exits: the explicit expired-code action in Arabic
-    // and the header back control in English. Both retain the pending identity.
-    await page
-      .getByRole('button', {
-        name: lang === 'ar' ? freshLabel : 'Back',
-        exact: true,
-      })
-      .click();
-    const password = page.locator('input[type="password"]');
     const fresh = page.getByRole('button', { name: freshLabel, exact: true });
-    await expect(password).toHaveValue('');
-    await expect(password).toHaveAttribute('autocomplete', 'current-password');
-    await expect(fresh).toBeDisabled();
-    await expect(
-      page.getByRole('status').filter({
-        hasText:
-          lang === 'ar'
-            ? 'أدخل كلمة المرور التي اخترتها لهذا الرقم.'
-            : 'enter the password you chose for this number.',
-      }),
-    ).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
     expect(requests).toEqual(['/v1/auth/register']);
     for (const width of [320, 390, 430, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await noOverflow(page);
       if (width === 320 || width === 390) {
-        await password.scrollIntoViewIfNeeded();
-        await expect(password).toBeInViewport();
+        await fresh.scrollIntoViewIfNeeded();
         await expect(fresh).toBeInViewport();
         await snapshot(page, `signup-${lang}-registration-recovery-${width}`);
       }
@@ -781,9 +744,12 @@ async function run(data) {
     expect(
       scan.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact)),
     ).toEqual([]);
-    await password.fill(data.password);
-    const renewalResponse = responseTo(page, '/v1/auth/register');
     await fresh.click();
+    await page.getByRole('checkbox').check();
+    const renewalResponse = responseTo(page, '/v1/auth/register');
+    await page
+      .getByRole('button', { name: lang === 'ar' ? 'إنشاء الحساب' : 'Create Account', exact: true })
+      .click();
     const renewed = await renewalResponse;
     expect(renewed.status()).toBe(202);
     const recovered = await renewed.json();
@@ -804,7 +770,7 @@ async function run(data) {
       status: 'PENDING_VERIFICATION',
       phoneVerified: false,
       sessions: 0,
-      recoveries: 1,
+      registrations: 0,
     });
     const oldCode = await probe(page, '/v1/auth/verify-otp', 'POST', {
       challengeId: initial.challengeId,
@@ -821,7 +787,7 @@ async function run(data) {
       phoneVerified: true,
       sessions: 1,
       acceptedDeliveries: 2,
-      recoveries: 1,
+      registrations: 1,
     });
     expect(requests).toEqual(['/v1/auth/register', '/v1/auth/register']);
     registrationRecovery.push({
@@ -829,19 +795,20 @@ async function run(data) {
       api: 'ACTUAL_REGISTER_AND_VERIFY_OTP',
       expiry: 'PRIVATE_IPC_OWNED_CHALLENGE_AND_BROWSER_CLOCK',
       samePersistedAccount: completed.sameAccount,
-      recoveryAuditCount: completed.recoveries,
+      registrationAuditCount: completed.registrations,
       acceptedCapturedDeliveries: completed.acceptedDeliveries,
       sessionsBeforeOtpProof: 0,
       sessionsAfterOtpProof: completed.sessions,
       staleChallengeRejected: true,
       loginOrResendRequests: 0,
     });
-    await completeCustomerJourney(page, role, lang, phone, 2, 1);
+    await completeCustomerJourney(page, role, lang, phone, 2);
+    await context.close();
   }
   try {
     await mkdir(data.output, { recursive: true });
     for (const lang of ['en', 'ar']) {
-      const { page } = await newPage(lang);
+      const { context, page } = await newPage(lang);
       for (const role of Object.keys(data.actors)) {
         await page.setViewportSize({ width: 390, height: 844 });
         await recoverInitialPolicy(page, role, lang);
@@ -857,20 +824,22 @@ async function run(data) {
       });
       await noOverflow(page);
       await snapshot(page, `admin-${lang}-zoom-200`);
+      await context.close();
     }
     mark('form-first-policy-failure-and-real-api-recovery');
     mark('responsive-selected-methods');
 
     for (const lang of ['en', 'ar']) {
-      const { page } = await newPage(lang);
+      const { context, page } = await newPage(lang);
       for (const role of Object.keys(data.actors)) await recoverSignupPolicy(page, role, lang);
+      await context.close();
     }
-    mark('signup-policy-recovery-and-restored-step-two');
+    mark('signup-policy-recovery-and-empty-reload');
     expect(signupPosts).toBe(0);
     for (const lang of ['en', 'ar']) {
       for (const role of ['seeker', 'provider', 'admin']) await registerNewAccount(role, lang);
     }
-    mark('pending-signup-expiry-and-password-proved-recovery');
+    mark('pending-signup-expiry-and-otp-renewal');
     expect(registrationJourneys).toHaveLength(6);
     mark('all-app-new-signup-login-and-logout-with-customer-authority');
 
@@ -932,6 +901,7 @@ async function run(data) {
         code: delivered.code,
       });
       expect(replay.status).toBe(400);
+      if (role !== 'admin') await item.context.close();
     }
     mark('all-role-phone-only-sessions');
 
@@ -962,6 +932,7 @@ async function run(data) {
     await verify(expiry.page, fresh.code);
     expect((await probe(expiry.page, '/v1/auth/me')).status).toBe(200);
     mark('expiry-and-fresh-code');
+    await expiry.context.close();
 
     const admin = signedIn.admin.page;
     await admin.goto(`${data.web}/admin/settings`);
@@ -978,10 +949,11 @@ async function run(data) {
     mark('admin-policy-switch');
 
     for (const lang of ['en', 'ar']) {
-      const { page } = await newPage(lang);
+      const { context, page } = await newPage(lang);
       for (const role of Object.keys(data.actors)) {
         await recoverInitialPolicy(page, role, lang, 'email');
       }
+      await context.close();
     }
     mark('saved-admin-email-honored-after-config-recovery');
 
@@ -990,21 +962,16 @@ async function run(data) {
     await expect(email.page.getByTestId('auth-channel-email')).toBeVisible();
     await expect(email.page.locator('input[type="tel"]')).toHaveCount(0);
     await expect(email.page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
-    await expect(email.page.locator('input[type="password"]')).toBeVisible();
-    expect(
-      (await probe(email.page, '/v1/auth/login', 'POST', { phoneNumber: data.actors.seeker.phone }))
-        .status,
-    ).toBe(400);
+    await expect(email.page.locator('input[type=email]')).toHaveAttribute(
+      'autocomplete',
+      'username webauthn',
+    );
     await snapshot(email.page, 'email-selected');
     await email.page.locator('input[type="email"]').fill(data.email);
-    await email.page.locator('input[type="password"]').fill(data.password);
     await preserveConfirmedInputs(
       email.context,
       email.page,
-      [
-        { locator: email.page.locator('input[type="email"]'), value: data.email },
-        { locator: email.page.locator('input[type="password"]'), value: data.password },
-      ],
+      [{ locator: email.page.locator('input[type="email"]'), value: data.email }],
       'email',
       'email-credential-draft',
     );
@@ -1048,7 +1015,7 @@ async function run(data) {
       ),
     );
   } finally {
-    await Promise.all(contexts.map((context) => context.close()));
+    await Promise.all(browser.contexts().map((context) => context.close()));
     await browser.close();
   }
 }

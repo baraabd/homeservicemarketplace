@@ -61,8 +61,8 @@ const prompts: Record<string, [string, string]> = {
     'Give the device type, manufacturer and error message without personal or health data. Ask about authorised servicing.',
   ],
   'smart-home': [
-    'اذكر عدد الغرف والأجهزة والمنظومة الحالية والوظائف المطلوبة. لا تشارك كلمات المرور أو رموز الوصول في الطلب.',
-    'List rooms, devices, current system and intended features. Keep passwords and access codes out of the request.',
+    'اذكر عدد الغرف والأجهزة والمنظومة الحالية والوظائف المطلوبة. لا تشارك بيانات الدخول أو رموز الوصول في الطلب.',
+    'List rooms, devices, current system and intended features. Keep credentials and access codes out of the request.',
   ],
   'tile-polishing': [
     'اذكر نوع البلاط ومساحته وحالة الفواصل والخدوش، وحدّد إن كان تحريك الأثاث والتنظيف النهائي ضمن العمل.',
