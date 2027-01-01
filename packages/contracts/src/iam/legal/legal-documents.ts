@@ -46,16 +46,16 @@ export const CURRENT_LEGAL_DOCUMENTS: Readonly<Record<LegalDocumentKind, LegalDo
   Object.freeze({
     TERMS_OF_SERVICE: Object.freeze({
       kind: 'TERMS_OF_SERVICE',
-      version: 'ksa-terms-2026-11-29.v1',
+      version: 'ksa-terms-2027-01-01.v1',
       status: 'APPROVED',
-      approvalReference: 'HSM-LEGAL-OWNER-2026-11-29-01',
+      approvalReference: 'HSM-LEGAL-OWNER-2027-01-01-01',
       path: '/legal/terms',
     }),
     PRIVACY_NOTICE: Object.freeze({
       kind: 'PRIVACY_NOTICE',
-      version: 'ksa-privacy-2026-11-29.v1',
+      version: 'ksa-privacy-2027-01-01.v1',
       status: 'APPROVED',
-      approvalReference: 'HSM-LEGAL-OWNER-2026-11-29-01',
+      approvalReference: 'HSM-LEGAL-OWNER-2027-01-01-01',
       path: '/legal/privacy',
     }),
   });

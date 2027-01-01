@@ -64,7 +64,13 @@ suite('verified-phone admin bootstrap (isolated PostgreSQL)', () => {
     if (allowed) env.ALLOW_PROD_GRANT = 'true';
     const result = await exec(process.execPath, [cli, '--phone', phone], { env, timeout: 30_000 });
     expect(result.stdout).not.toContain(phone);
-    return JSON.parse(result.stdout) as PhoneAdminGrantSummary & { ok: boolean };
+    const summary = JSON.parse(result.stdout) as Pick<
+      PhoneAdminGrantSummary,
+      'selector' | 'userCreated' | 'rolesAttached' | 'rolesAlreadyPresent'
+    > & { ok: boolean };
+    expect(summary).not.toHaveProperty('userId');
+    expect(summary).not.toHaveProperty('maskedPhoneNumber');
+    return summary;
   }
 
   async function account(phoneNumber: string, verified = true) {
@@ -118,10 +124,8 @@ suite('verified-phone admin bootstrap (isolated PostgreSQL)', () => {
     expect(await run(phone)).toMatchObject({
       ok: true,
       selector: 'phone',
-      userId: user.id,
       userCreated: false,
       rolesAttached: ['admin'],
-      maskedPhoneNumber: '+********131',
     });
     expect(await roleNames(user.id)).toEqual(['admin', 'customer']);
     expect(await db.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(user);

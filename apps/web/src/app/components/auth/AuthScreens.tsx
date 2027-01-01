@@ -352,6 +352,13 @@ export function LoginScreen({
         />
       </AsyncBoundary>
     );
+  // Fit the mark between both navigation controls on shorter displays.
+  const compactHero = challenge
+    ? 'max-sm:pt-5 max-sm:pb-10'
+    : '[@media(max-height:740px)]:pt-5 [@media(max-height:740px)]:pb-10';
+  const compactMark = challenge
+    ? 'max-sm:size-11 max-sm:rounded-xl max-sm:mb-1'
+    : '[@media(max-height:740px)]:size-11 [@media(max-height:740px)]:rounded-xl [@media(max-height:740px)]:mb-1';
   return (
     <div
       className="flex flex-col bg-white"
@@ -361,21 +368,21 @@ export function LoginScreen({
       {!embedded && (
         <div
           data-testid={`auth-hero-${experience.id}`}
-          className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 ${showTechnicalEntry ? 'pb-12' : 'pb-20'}`}
+          className={`relative overflow-hidden bg-gradient-to-br ${experience.gradient} px-6 pt-16 ${compactHero} ${showTechnicalEntry ? 'pb-12' : 'pb-20'}`}
         >
           <div className="absolute -top-12 -end-12 w-48 h-48 rounded-full bg-white/10" />
           <div className="absolute -bottom-8 start-8 w-32 h-32 rounded-full bg-white/10" />
           <div className="absolute top-8 end-28 w-16 h-16 rounded-full bg-white/10" />
 
           {/* Language toggle — top-right corner */}
-          <div className="absolute top-5 end-5">
+          <div className="absolute top-5 end-5 z-10">
             <LangToggle />
           </div>
 
           {/* Back to app selector — top-left */}
           <button
             onClick={() => navigate('/select')}
-            className={`absolute top-5 start-5 flex min-h-11 items-center gap-1.5 bg-white hover:bg-slate-50 active:scale-95 transition-all rounded-xl px-3 py-2 border border-white/20 ${experience.classes.accentText}`}
+            className={`absolute top-5 start-5 z-10 flex min-h-11 items-center gap-1.5 bg-white hover:bg-slate-50 active:scale-95 transition-all rounded-xl px-3 py-2 border border-white/20 ${experience.classes.accentText}`}
           >
             <ArrowLeft size={14} className="rtl:rotate-180" />
             <span style={{ fontSize: '12px', fontWeight: 600 }}>
@@ -393,18 +400,28 @@ export function LoginScreen({
             className={`relative flex flex-col items-center text-center ${experience.id === 'seeker' ? 'text-slate-950' : 'text-white'}`}
           >
             <div
-              className={`w-24 h-24 rounded-3xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${experience.heroShadow}`}
+              className={`w-24 h-24 rounded-3xl bg-white/20 border border-white/30 flex items-center justify-center mb-4 shadow-xl ${compactMark} ${experience.heroShadow}`}
             >
               <img
                 src="/bamrak/mark.svg"
-                className="rounded-xl bg-white p-1"
+                className="max-h-full rounded-xl bg-white p-1"
                 width="84"
                 height="84"
                 alt=""
               />
             </div>
-            <h1 style={{ fontSize: '28px', fontWeight: 800 }}>{brand.title}</h1>
-            <p className="mt-1" style={{ fontSize: '13px' }}>
+            <h1
+              className={challenge ? 'max-sm:sr-only' : undefined}
+              style={{ fontSize: '28px', fontWeight: 800 }}
+            >
+              {brand.title}
+            </h1>
+            <p
+              className={
+                challenge ? 'mt-1 max-sm:hidden' : 'mt-1 [@media(max-height:740px)]:hidden'
+              }
+              style={{ fontSize: '13px' }}
+            >
               {brand.subtitle}
             </p>
             {showTechnicalEntry && (
@@ -431,16 +448,15 @@ export function LoginScreen({
           </div>
         )}
         {!embedded && (
-          <>
-            {' '}
+          <div className={challenge ? 'max-sm:sr-only' : '[@media(max-height:740px)]:sr-only'}>
             <h2 className="text-slate-900 mb-1" style={{ fontSize: '22px', fontWeight: 800 }}>
               {t('welcomeBack')}
             </h2>
             <p className="text-slate-600 mb-6" style={{ fontSize: '14px' }}>
               {t('signInContinue')}
             </p>
-          </>
-        )}{' '}
+          </div>
+        )}
         {challenge ? (
           <>
             <AuthConnectionNotice configuration={configuration} tone={experience.id} />

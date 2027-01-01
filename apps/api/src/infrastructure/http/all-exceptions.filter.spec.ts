@@ -199,6 +199,25 @@ describe('AllExceptionsFilter', () => {
     });
   });
 
+  it('only exposes recognized public recovery hints and verified timezone names', () => {
+    const { host, json } = mkHost({});
+    const filter = new AllExceptionsFilter(mkConfig(false));
+    filter.catch(
+      new AppError('VALIDATION_ERROR', 'private', 400, {
+        reason: 'TIMEZONE_NOT_IN_MARKET',
+        allowed: ['Asia/Damascus', 'private@example.test', '093421'],
+        sql: 'SELECT private',
+        token: 'private',
+      }),
+      host,
+    );
+    expect(json.mock.calls[0][0].error.details).toEqual({
+      reason: 'TIMEZONE_NOT_IN_MARKET',
+      allowed: ['Asia/Damascus'],
+    });
+    expect(JSON.stringify(json.mock.calls)).not.toMatch(/private|093421|SELECT/u);
+  });
+
   describe('committed and disconnected responses', () => {
     it.each([
       [{ headersSent: true }, true],

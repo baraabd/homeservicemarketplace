@@ -1023,6 +1023,28 @@ dbDescribe('G2 bounded query projections (real PostgreSQL)', () => {
         );
       }
 
+      // LIKE copies indexes but not triggers. Keep synthetic claims in this
+      // test session, and issue one fresh label for every amplified row.
+      await isolated.$executeRaw(db.Prisma.sql`SET search_path TO pg_temp, ${sourceSchema}`);
+      await isolated.$executeRaw(db.Prisma.sql`
+        CREATE TEMPORARY TABLE "PublicCodeClaim" (LIKE ${sourceSchema}."PublicCodeClaim" INCLUDING ALL)
+      `);
+      for (const [table, prefix] of [
+        ['ServiceRequest', 'R'],
+        ['Booking', 'K'],
+        ['Bid', 'B'],
+      ] as const) {
+        const name = db.Prisma.raw(`"${table}"`);
+        await isolated.$executeRaw(db.Prisma.sql`
+          INSERT INTO "PublicCodeClaim" (code) SELECT "publicCode" FROM ${name}
+        `);
+        const argument = db.Prisma.raw(`'${prefix}'`);
+        await isolated.$executeRaw(db.Prisma.sql`
+          CREATE TRIGGER issue_fixture_code BEFORE INSERT ON ${name}
+          FOR EACH ROW EXECUTE FUNCTION ${sourceSchema}.assign_public_code(${argument})
+        `);
+      }
+
       // Both page sources and request hydration need realistic statistics.
       // Growing requests alone leaves the old flat join trivially selective.
       await isolated.$executeRaw(db.Prisma.sql`

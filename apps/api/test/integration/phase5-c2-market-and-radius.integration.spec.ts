@@ -522,7 +522,7 @@ d('Phase 5 C2 - enabled markets and radius provenance (real HTTP, real Postgres)
       // gone and no test could see it.
       //
       // WHICH layer refused is the observable difference. The DTO answers with
-      // the validation pipe's message and no market reason; the service
+      // a generic validation code and no market reason. The service
       // answers with MARKET_NOT_SUPPORTED. A real country that is merely
       // closed — FR — must reach the second, and ZZ must never get that far.
       const nonCountry = await patchLocation({
@@ -536,10 +536,14 @@ d('Phase 5 C2 - enabled markets and radius provenance (real HTTP, real Postgres)
 
       expect([nonCountry.status, closedMarket.status]).toEqual([400, 400]);
       expect(closedMarket.body?.error?.details?.reason).toBe('MARKET_NOT_SUPPORTED');
-      // ZZ never reaches the registry, so it cannot carry the registry's
-      // reason — and it names the ISO rule that stopped it.
-      expect(nonCountry.body?.error?.details?.reason).not.toBe('MARKET_NOT_SUPPORTED');
-      expect(JSON.stringify(nonCountry.body)).toContain('ISO 3166-1 alpha-2');
+      // A malformed country never reaches market policy. Do not reflect
+      // the submitted field or class-validator's internal rule description.
+      expect(nonCountry.body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid request.',
+      });
+      expect(nonCountry.body.error).not.toHaveProperty('details');
+      expect(JSON.stringify(nonCountry.body)).not.toMatch(/ISO 3166|serviceAreaCountryCode|ZZ/);
     });
 
     it('allows the country to be CLEARED - not choosing a market is not an unsupported one', async () => {

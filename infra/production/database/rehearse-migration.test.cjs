@@ -6,6 +6,9 @@ const {
   args,
   assertStep,
   compareSnapshots,
+  upgradeProjection,
+  assertOtpCutover,
+  snapshotColumn,
   assertLocalDaemon,
   dockerInvocation,
   approvedMigratorImage,
@@ -304,4 +307,33 @@ test('canonical snapshots preserve bigint precision and duplicate-row multiplici
     ).preserved,
     false,
   );
+});
+
+test('only the explicit OTP upgrade retires the two designated User columns', () => {
+  const pending = [{ migrationName: '20270101093000_otp_only' }];
+  const user = {
+    table: 'User',
+    columns: ['id', 'passwordHash', 'emailVerifiedAt', 'passwordUpdatedAt'],
+  };
+  const unrelated = { table: 'Other', columns: [...user.columns] };
+  const schema = [user, unrelated];
+  assert.deepEqual(upgradeProjection(schema, []), { cutover: false, schema });
+  const result = upgradeProjection(schema, pending);
+  assert.deepEqual(result, {
+    cutover: true,
+    schema: [{ table: 'User', columns: ['id', 'emailVerifiedAt'] }, unrelated],
+  });
+  assert.throws(() => upgradeProjection(result.schema, pending));
+  assert.throws(() => assertOtpCutover(schema, { VerificationToken: 0 }));
+  assert.throws(() => assertOtpCutover(result.schema, { VerificationToken: 1 }));
+  assert.throws(() => assertOtpCutover(result.schema, {}));
+  assert.doesNotThrow(() => assertOtpCutover(result.schema, { VerificationToken: 0 }));
+});
+
+test('OTP upgrade projects historical labels only for the baseline AuditEvent type', () => {
+  assert.match(snapshotColumn('AuditEvent', 'type', true), /ELSE "type"::text END AS "type"/u);
+  assert.equal(snapshotColumn('AuditEvent', 'type', false), '"type"');
+  assert.equal(snapshotColumn('Other', 'type', true), '"type"');
+  assert.equal(snapshotColumn('AuditEvent', 'metadata', true), '"metadata"');
+  assert.equal(snapshotColumn('Other', 'an"identifier', true), '"an""identifier"');
 });

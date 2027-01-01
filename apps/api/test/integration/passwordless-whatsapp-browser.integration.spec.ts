@@ -296,7 +296,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
               };
             }
           } else if (m.kind === 'emailCode') {
-            data = h!.otp(`${users.seeker}@example.test`);
+            data = await h!.otp(`${users.seeker}@example.test`);
           } else if (m.kind === 'policyEvidence') {
             const value = await db.platformSetting.findUniqueOrThrow({
               where: { key: 'auth.otpChannel' },

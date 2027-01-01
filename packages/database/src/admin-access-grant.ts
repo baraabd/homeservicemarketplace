@@ -473,17 +473,19 @@ function buildInitials(firstName: string | null, lastName: string | null, email:
 // ─── CLI entry point ────────────────────────────────────────────────────────
 //
 // Run via:
-//   pnpm --filter @homeservicemarketplace/database grant:admin    <email> [--create-if-missing]
+//   pnpm --filter @homeservicemarketplace/database grant:admin    <email>
 //   pnpm --filter @homeservicemarketplace/database grant:admin    --phone +12025550123
-//   pnpm --filter @homeservicemarketplace/database grant:provider <email> [--create-if-missing] [--activate]
+//   pnpm --filter @homeservicemarketplace/database grant:provider <email> [--activate]
 //
 // Mirrors the seed.ts "library + CLI in one file, guarded by
 // `require.main === module`" pattern so the routines stay unit-testable while
 // the operator gets a single safe entry point per capability.
 
+class GrantNotEnabledError extends Error {}
+
 export function assertGrantNotProductionUnsafe(env: NodeJS.ProcessEnv = process.env): void {
   if (env.NODE_ENV === 'production' && env.ALLOW_PROD_GRANT !== 'true') {
-    throw new Error(
+    throw new GrantNotEnabledError(
       'Refusing to run an access-grant routine in production without ALLOW_PROD_GRANT=true. ' +
         'Production admin access must be granted through the reviewed AdminAccessRequest flow.',
     );
@@ -564,7 +566,15 @@ async function cliMain(): Promise<void> {
   const phone = resolvePhoneAdminGrantFromArgv(argv, process.env);
   if (phone) {
     const summary = await grantAdminAccessByPhone(prisma, phone);
-    console.log(JSON.stringify({ ok: true, ...summary }));
+    console.log(
+      JSON.stringify({
+        ok: true,
+        selector: summary.selector,
+        userCreated: summary.userCreated,
+        rolesAttached: summary.rolesAttached,
+        rolesAlreadyPresent: summary.rolesAlreadyPresent,
+      }),
+    );
     return;
   }
   const email = resolveEmailFromArgv(argv, process.env);
@@ -579,7 +589,7 @@ async function cliMain(): Promise<void> {
       })
     : await grantAdminAccess(prisma, { email, createIfMissing });
 
-  // Safe one-line summary. Never include passwords / hashes / tokens.
+  // Safe one-line summary. Keep identifiers and contact details out of diagnostics.
   console.log(
     JSON.stringify({ ok: true, created: summary.userCreated, existing: summary.userExisted }),
   );
@@ -592,8 +602,12 @@ async function cliMain(): Promise<void> {
 
 if (require.main === module) {
   cliMain()
-    .catch(() => {
-      console.error('Access grant failed. Check the operator settings and verified account.');
+    .catch((error: unknown) => {
+      console.error(
+        error instanceof GrantNotEnabledError
+          ? 'Access grant disabled by ALLOW_PROD_GRANT.'
+          : 'Access grant failed. Check the operator settings and verified account.',
+      );
       process.exit(1);
     })
     .finally(() => {

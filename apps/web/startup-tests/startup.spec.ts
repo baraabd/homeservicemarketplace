@@ -353,8 +353,8 @@ test('isolates the selector and recovers the affected admin route when an old co
       await route.fulfill({ status: 202, json: { incidentId: 'startup-diagnostic' } });
     });
     await page.goto(server.baseURL);
-    // ReviewDossier and AdminDisputeInbox import runtime values from this CJS
-    // barrel. Either can fail linking first; public entry must remain isolated.
+    // ReviewDossier, AdminDisputeInbox and request lookup import this CJS
+    // barrel. Any of them can fail linking first; public entry must remain isolated.
     await expect(page.getByTestId('app-card-seeker')).toBeVisible();
     expect(contractRequests).toEqual([]);
     // Session restoration starts diagnostics independently of the visible

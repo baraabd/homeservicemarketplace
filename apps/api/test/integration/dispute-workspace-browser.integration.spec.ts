@@ -92,7 +92,7 @@ const enabled = process.env.RUN_DISPUTE_BROWSER === '1';
         if (!m.id) return;
         try {
           let data: unknown = true;
-          if (m.kind === 'otp') data = h.otp(m.payload!.email);
+          if (m.kind === 'otp') data = await h.otp(m.payload!.email);
           else if (m.kind === 'scan') data = await h.fixture.evidence.scanOne();
           else if (m.kind === 'caseCreated') {
             const row = await h.fixture.db.disputeStatement.findFirstOrThrow({

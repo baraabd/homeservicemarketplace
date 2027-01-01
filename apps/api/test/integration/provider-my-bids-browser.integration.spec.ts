@@ -239,7 +239,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
         try {
           let data: unknown = true;
           const p = m.payload ?? {};
-          if (m.kind === 'otp') data = h.otp(p.email!);
+          if (m.kind === 'otp') data = await h.otp(p.email!);
           else if (m.kind === 'truth')
             // The repository's ORDER BY, read in one query: ground truth,
             // with the booking each bid has.

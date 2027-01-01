@@ -51,9 +51,9 @@ export function EmailOtpPanel({
   const focusInput = () => inputRef.current?.focus();
 
   return (
-    <div className="flex flex-col items-center text-center gap-4">
+    <div className="flex flex-col items-center text-center gap-4 max-sm:gap-3">
       <div
-        className={`w-20 h-20 rounded-2xl ${experience.classes.iconChipBg} flex items-center justify-center`}
+        className={`w-20 h-20 max-sm:size-14 [@media(max-height:440px)]:hidden rounded-2xl ${experience.classes.iconChipBg} flex items-center justify-center`}
       >
         {channel === 'whatsapp' ? (
           <MessageCircle size={32} className="text-emerald-700" />

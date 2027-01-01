@@ -182,6 +182,11 @@ db('Financial identity retention (real PostgreSQL, separate database roles)', ()
     await prisma.$executeRawUnsafe('REVOKE ALL ON SCHEMA public FROM PUBLIC');
     await prisma.$executeRawUnsafe(`GRANT USAGE, CREATE ON SCHEMA public TO "${roles.migrator}"`);
     await prisma.$executeRawUnsafe(`GRANT USAGE ON SCHEMA public TO "${roles.runtime}"`);
+    // The ledger insert trigger also claims its public reference. These
+    // isolated roles may only append claims, never modify issued labels.
+    for (const role of roleKinds) {
+      await prisma.$executeRawUnsafe(`GRANT INSERT ON "PublicCodeClaim" TO "${roles[role]}"`);
+    }
     for (const table of tables) {
       await prisma.$executeRawUnsafe(`ALTER TABLE "${table}" OWNER TO "${roles.migrator}"`);
       await prisma.$executeRawUnsafe(

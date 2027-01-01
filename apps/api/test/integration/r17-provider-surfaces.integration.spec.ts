@@ -1038,6 +1038,9 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
       `/v1/me/requests/${requestId}/bids`,
     );
     expect(bids.status).toBe(200);
+    expect(bids.body.items[0]!.provider.publicCode).toMatch(
+      /^P[0-9]{2}[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/u,
+    );
     expect(Object.keys(bids.body.items[0]!.provider).sort()).toEqual(
       [
         'avatarUrl',
@@ -1045,6 +1048,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
         'displayName',
         'id',
         'initials',
+        'publicCode',
         'ratingAvg',
         'reviewCount',
         'topPro',

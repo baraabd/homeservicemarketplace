@@ -49,7 +49,8 @@ export function setupSupportDesk() {
   }
 
   beforeAll(async () => {
-    h = await disputeHttpApp();
+    // Isolate the ticket throttle from the unrelated R13 HTTP suite.
+    h = await disputeHttpApp({ env: { REDIS_DB: '15' } });
     customer = await httpSession(h).login(h.fixture.users.seeker);
     provider = await httpSession(h).login(h.fixture.users.provider);
     operator = await httpSession(h).login(h.fixture.users.reviewer);

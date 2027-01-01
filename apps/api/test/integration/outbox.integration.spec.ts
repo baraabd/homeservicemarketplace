@@ -467,7 +467,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       expect(row.attempts).toBe(1);
       // The partial write is gone; lastError is the failure the worker
       // recorded, not the handler's rolled-back scribble.
-      expect(row.lastError).toContain('died after writing');
+      expect(row.lastError).toBe('Transient delivery failure');
       // And no marker survived, so the retry will really re-run the handler.
       expect(await prisma.outboxHandlerRun.count({ where: { eventId: e.id } })).toBe(0);
     });
@@ -551,7 +551,7 @@ d('Outbox delivery guarantees (real Postgres)', () => {
       expect(row.attempts).toBe(1);
       // Pushed into the future — that is what stops the retry hot-looping.
       expect(row.availableAt.getTime()).toBeGreaterThan(before);
-      expect(row.lastError).toContain('handler exploded');
+      expect(row.lastError).toBe('Transient delivery failure');
     });
 
     it('reaches DEAD after maxAttempts and stops being claimable', async () => {

@@ -9,6 +9,7 @@ import { chmod, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { awaitDeliveredOtp, withAuthBackoff } from './otp-delivery';
 import { privateApiCacheControl } from '../../src/infrastructure/http/cache-control';
 import { buildRequestBodyParser } from '../../src/infrastructure/http/request-body';
 import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
@@ -452,31 +453,25 @@ export async function r24MoneyHttpFixture(
         },
         async login(actor: R24ActorName): Promise<R24HttpSession> {
           const email = actors[actor].email;
-          let challenge = await client.request<{ challengeId: string }>('/v1/auth/login', {
-            method: 'POST',
-            body: { email },
-          });
-          // Keep the real login ceiling. A focused rerun can share the previous
-          // run's short-lived IP bucket in this dedicated Redis DB.
-          for (let attempt = 1; challenge.status === 429 && attempt < 3; attempt++) {
-            const seconds = Math.min(Number(challenge.headers.get('retry-after')) || 60, 65);
-            await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-            challenge = await client.request<{ challengeId: string }>('/v1/auth/login', {
+          const firstMessage = mailbox.outbox.length;
+          const challenge = await withAuthBackoff(() =>
+            client.request<{ challengeId: string }>('/v1/auth/login', {
               method: 'POST',
               body: { email },
-            });
-          }
+            }),
+          );
           if (challenge.status !== 200)
             throw new Error(`R24 login failed: HTTP ${challenge.status}`);
           if (typeof challenge.body.challengeId !== 'string') {
             throw new Error('R24 login did not return the challenge contract.');
           }
-          const code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/u)?.[0];
-          if (!code) throw new Error('R24 login did not deliver an OTP to its test mailbox.');
-          const verified = await client.request('/v1/auth/verify-otp', {
-            method: 'POST',
-            body: { challengeId: challenge.body.challengeId, code },
-          });
+          const code = await awaitDeliveredOtp(mailbox, email, firstMessage);
+          const verified = await withAuthBackoff(() =>
+            client.request('/v1/auth/verify-otp', {
+              method: 'POST',
+              body: { challengeId: challenge.body.challengeId, code },
+            }),
+          );
           if (verified.status !== 200) {
             const envelope = verified.body as { error?: { code?: string } };
             const code = envelope.error?.code;

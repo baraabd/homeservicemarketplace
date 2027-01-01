@@ -294,7 +294,7 @@ const enabled = process.env.RUN_PROVIDER_BROWSER === '1';
           try {
             let data: unknown = true;
             const p = m.payload ?? {};
-            if (m.kind === 'otp') data = h.otp(p.email!);
+            if (m.kind === 'otp') data = await h.otp(p.email!);
             else if (m.kind === 'profileSnapshot') {
               const [user, profile] = await Promise.all([
                 db.user.findUniqueOrThrow({

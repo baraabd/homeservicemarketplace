@@ -5,19 +5,21 @@ const error = (module: string, name: string) =>
   `The requested module '${module}' does not provide an export named '${name}'`;
 
 describe('legacy contracts CommonJS negative control', () => {
-  it.each(['LEGACY_PUBLICATION_ACK_TEXT', 'DISPUTE_WORKSPACE_STATES'])(
-    'recognizes %s regardless of which Admin import links first',
-    (name) => {
-      expect(
-        isLegacyContractModuleError(error('/@fs/D:/a/repo/packages/contracts/dist/index.js', name)),
-      ).toBe(true);
-      expect(
-        isLegacyContractModuleError(
-          error('/@fs/home/runner/repo/packages/contracts/dist/index.js', name),
-        ),
-      ).toBe(true);
-    },
-  );
+  it.each([
+    'LEGACY_PUBLICATION_ACK_TEXT',
+    'DISPUTE_WORKSPACE_STATES',
+    'isValidEntityCode',
+    'normalizeEntityCode',
+  ])('recognizes %s regardless of which Admin import links first', (name) => {
+    expect(
+      isLegacyContractModuleError(error('/@fs/D:/a/repo/packages/contracts/dist/index.js', name)),
+    ).toBe(true);
+    expect(
+      isLegacyContractModuleError(
+        error('/@fs/home/runner/repo/packages/contracts/dist/index.js', name),
+      ),
+    ).toBe(true);
+  });
 
   it('rejects an unrelated module even if it has the same missing export', () => {
     expect(isLegacyContractModuleError(error('/src/index.js', 'LEGACY_PUBLICATION_ACK_TEXT'))).toBe(

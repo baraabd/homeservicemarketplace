@@ -149,6 +149,9 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
         }
         await noHorizontalOverflow(page);
         if (id !== 'operator') {
+          await expect(page.locator('body')).toContainText(
+            lang === 'ar' ? 'أو رقم واتساب' : 'or WhatsApp number',
+          );
           await expect(page.getByTestId('legal-version')).toHaveText(
             id === 'terms'
               ? CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version

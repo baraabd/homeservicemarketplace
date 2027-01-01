@@ -22,6 +22,7 @@ import type {
 import { REALTIME_POLICY_KEY } from '../../src/infrastructure/persistence/settings/platform-setting.repository';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { SessionService } from '../../src/modules/iam/authentication/services/session.service';
+import { awaitDeliveredOtp } from '../support/otp-delivery';
 import { InMemoryMailAdapter } from '../../src/infrastructure/mail/in-memory-mail.adapter';
 import { TechnicalIncidentsService } from '../../src/modules/technical-monitor/technical-incidents.service';
 import { RequestIntakeService } from '../../src/modules/request-intake/request-intake.service';
@@ -110,7 +111,8 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
       PRIMARY_ADMIN_USER_ID: adminId,
       REDIS_HOST: redis.hostname,
       REDIS_PORT: redis.port || '6379',
-      REDIS_DB: '12',
+      // Keep the real login budget separate from the R24 loopback fixture.
+      REDIS_DB: '14',
       COOKIE_SECURE: 'false',
       COOKIE_SAMESITE: 'lax',
       REALTIME_SOCKET_IO: 'false',
@@ -362,8 +364,7 @@ run('Technical monitor through real AppModule, JWT cookies, PostgreSQL and Redis
     expect(challenge.status).toBe(200);
     expect(challenge.headers.getSetCookie()).toEqual([]);
     const mailbox = app.get(InMemoryMailAdapter);
-    const code = mailbox.lastSentTo(technical.email)?.text?.match(/\b\d{6}\b/u)?.[0];
-    if (!code) throw new Error('Missing fixture OTP');
+    const code = await awaitDeliveredOtp(mailbox, technical.email);
     const challengeId = challenge.body.challengeId;
     const rejected = await send('/v1/auth/verify-otp', {
       method: 'POST',

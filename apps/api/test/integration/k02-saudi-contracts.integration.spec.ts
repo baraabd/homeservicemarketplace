@@ -522,7 +522,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     h.enrol(email.split('@')[0]);
     const verified = await anon.request('/v1/auth/verify-otp', {
       method: 'POST',
-      body: { challengeId: ok.body.challengeId, code: h.otp(email) },
+      body: { challengeId: ok.body.challengeId, code: await h.otp(email) },
     });
     expect(verified.status).toBe(200);
     const after = Date.now();

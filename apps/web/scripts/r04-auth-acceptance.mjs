@@ -410,7 +410,7 @@ try {
     // is expired. Do not change account state, counters, hashes or permissions.
     assert.ok(users.includes(user.id));
     const expired = await db.query(
-      `UPDATE "VerificationToken" SET "expiresAt" = NOW() - INTERVAL '1 second'
+      `UPDATE "VerificationToken" SET "expiresAt" = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - INTERVAL '1 second'
        WHERE "challengeId"=$1 AND "userId"=$2
          AND "purpose"='REGISTRATION_OTP' AND "usedAt" IS NULL`,
       [challengeId, user.id],
@@ -428,7 +428,11 @@ try {
     const invalid = await call(page, '/v1/auth/verify-otp', { challengeId, code: original });
     assert.equal(invalid.status, 400);
     assert.equal((await call(page, '/v1/auth/me')).status, 401);
-    const recover = page.getByTestId('otp-input');
+    // The accessible input is clipped by design. Check its state, the visible
+    // six-digit controls and the action the user can actually tap to restart.
+    await expect(page.getByTestId('otp-input')).toBeEnabled();
+    const recover = page.getByRole('button', { name: 'استكمال التسجيل', exact: true });
+    await expect(recover).toBeEnabled();
     const unchanged = await db.query(
       'SELECT "attemptCount", "resendCount", "usedAt" FROM "VerificationToken" WHERE "challengeId"=$1 AND "userId"=$2',
       [challengeId, user.id],
@@ -440,6 +444,9 @@ try {
       await page.evaluate(() => globalThis.document.fonts.ready.then(() => undefined));
       await recover.scrollIntoViewIfNeeded();
       await expect(recover).toBeInViewport();
+      for (let i = 0; i < 6; i++) {
+        await expect(page.getByTestId(`otp-box-${i}`)).toBeInViewport();
+      }
       const overflow = await page.evaluate(
         () =>
           globalThis.document.documentElement.scrollWidth -
@@ -451,6 +458,10 @@ try {
         fullPage: true,
       });
     }
+    await recover.click();
+    await expect(page.getByTestId('otp-input')).toHaveCount(0);
+    await expect(page.getByLabel('البريد الإلكتروني', { exact: true })).toBeVisible();
+    assert.deepEqual(requests, { register: 1, resendOtp: 1, verifyOtp: 1 });
     page.off('request', countRequests);
     recoveryStep = 'complete';
   });

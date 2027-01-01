@@ -17,6 +17,7 @@ import {
   type R24ActorName,
   type R24HttpSession,
 } from '../../support/r24-money-http.fixture';
+import { awaitDeliveredOtp } from '../../support/otp-delivery';
 import { InMemoryMailAdapter } from '../../../src/infrastructure/mail/in-memory-mail.adapter';
 import { OutboxWorker } from '../../../src/infrastructure/outbox/outbox.worker';
 import { EvidenceScanJob } from '../../../src/modules/provider/verification/media/evidence-scan.job';
@@ -280,8 +281,7 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
         { email: account.email },
         200,
       );
-      const code = mailbox.lastSentTo(account.email)?.text?.match(/\b\d{6}\b/u)?.[0];
-      assert(code, 'The actual test mail adapter must have delivered an OTP.');
+      const code = await awaitDeliveredOtp(mailbox, account.email);
       await post(session, '/v1/auth/verify-otp', { challengeId: challenge.challengeId, code }, 200);
       return session;
     }
@@ -604,14 +604,7 @@ export async function createR35Fixture(options: { privateDir?: string; browsers?
       // Registration deliberately returns before its committed mail intent is
       // dispatched. Observe that one real delivery; do not retry registration,
       // resend an OTP, synthesize a code or clear any rate-limit state.
-      const deliveryDeadline = Date.now() + 10_000;
-      let code: string | undefined;
-      while (Date.now() < deliveryDeadline) {
-        code = mailbox.lastSentTo(email)?.text?.match(/\b\d{6}\b/u)?.[0];
-        if (code) break;
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-      assert(code, 'The actual registration mail must arrive within its delivery bound.');
+      const code = await awaitDeliveredOtp(mailbox, email);
       await post(session, '/v1/auth/verify-otp', { challengeId: challenge.challengeId, code }, 200);
       const me = await session.request<{ id: string }>('/v1/auth/me');
       assert.equal(me.status, 200);

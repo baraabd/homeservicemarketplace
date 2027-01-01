@@ -27,6 +27,7 @@ const PUBLIC_HTTP_CODES = new Set<string>([
   'VALIDATION_ERROR',
   'UNSUPPORTED_MEDIA_TYPE',
   'PAYLOAD_TOO_LARGE',
+  'ONBOARDING_TECHNICAL_FAILURE_REQUIRED',
   'UNAUTHORIZED',
   'FORBIDDEN',
   'NOT_FOUND',
@@ -54,25 +55,86 @@ const PUBLIC_HTTP_CODES = new Set<string>([
   'TRACKING_LINK_NOT_FOUND',
 ]);
 
-const CLIENT_REASONS = new Set([
-  'CURRENCY_NOT_APPROVED',
-  'TOO_MANY_FRACTION_DIGITS',
-  'MEDIA_STORAGE_MISCONFIGURED',
-  'MEDIA_STORAGE_ACCESS_DENIED',
-  'MEDIA_STORAGE_UNAVAILABLE',
+// Keep the limited machine-readable vocabulary needed to recover an action.
+// Only the public reason is copied. Driver metadata and free-form details stay private.
+const CLIENT_REASONS = new Map<number, ReadonlySet<string>>([
+  [
+    400,
+    new Set([
+      'CURRENCY_NOT_APPROVED',
+      'PLAN_VERSION_UNAVAILABLE',
+      'COMMENT_TOO_LONG',
+      'ABOVE_MAX',
+      'CITY_AMBIGUOUS',
+      'CITY_COUNTRY_MISMATCH',
+      'CITY_NAME_MISMATCH',
+      'CITY_NOT_IN_CATALOG',
+      'COORDINATES_INCOMPLETE',
+      'COUNTRY_REQUIRED',
+      'POINT_OUTSIDE_MARKET',
+      'REQUEST_CURRENCY_MISMATCH',
+      'TIMEZONE_REQUIRED',
+      'TIMEZONE_MARKET_REQUIRED',
+      'TOO_MANY_FRACTION_DIGITS',
+      'NOT_REQUIRED',
+      'MARKET_NOT_SUPPORTED',
+      'TIMEZONE_NOT_IN_MARKET',
+      'TIMEZONE_UNKNOWN',
+      'TIMEZONE_AMBIGUOUS',
+      'EXTERNAL_CONTACT',
+      'UPLOAD_NOT_RESERVED',
+      'NOT_A_PORTFOLIO_KEY',
+      'LIMIT_REACHED',
+      'FILE_TOO_LARGE',
+      'INVALID_IMAGE',
+      'UNPARSEABLE_DATE',
+      'INVERTED_DATE_RANGE',
+    ]),
+  ],
+  [403, new Set(['PAID_PLAN_REQUIRED', 'CUSTOMER_MESSAGE_REQUIRED', 'SELF_REVIEW'])],
+  [413, new Set(['TOO_LARGE'])],
+  [
+    503,
+    new Set([
+      'MEDIA_STORAGE_MISCONFIGURED',
+      'MEDIA_STORAGE_ACCESS_DENIED',
+      'MEDIA_STORAGE_UNAVAILABLE',
+      'SHAMCASH_REVIEW_UNAVAILABLE',
+      'SCANNER_UNAVAILABLE',
+      'MONEY_ACTIVATION_UNAVAILABLE',
+      'MONEY_COLLECTION_UNAVAILABLE',
+      'MONEY_CONFIGURATION_UNAVAILABLE',
+      'MONEY_LIVE_DISABLED',
+      'MONEY_RECEIPT_UNAVAILABLE',
+      'MONEY_REFUND_ADAPTER_UNAVAILABLE',
+      'MONEY_REFUND_POLICY_UNAVAILABLE',
+    ]),
+  ],
 ]);
+
+const publicZones = new Set(Intl.supportedValuesOf('timeZone'));
 
 function safeDetails(status: number, authored: boolean | undefined, details: unknown) {
   if (!authored || !details || typeof details !== 'object') return {};
   if (status === 422 || status === 409) return { details };
   if (
-    (status === 400 || status === 503) &&
-    'reason' in details &&
-    typeof details.reason === 'string' &&
-    CLIENT_REASONS.has(details.reason)
+    !('reason' in details) ||
+    typeof details.reason !== 'string' ||
+    !CLIENT_REASONS.get(status)?.has(details.reason)
   )
-    return { details: { reason: details.reason } };
-  return {};
+    return {};
+  const reason = details.reason;
+  if (
+    reason === 'TIMEZONE_NOT_IN_MARKET' &&
+    'allowed' in details &&
+    Array.isArray(details.allowed)
+  ) {
+    const allowed = details.allowed.filter(
+      (zone: unknown): zone is string => typeof zone === 'string' && publicZones.has(zone),
+    );
+    return { details: { reason, allowed } };
+  }
+  return { details: { reason } };
 }
 
 interface ErrorBody {
