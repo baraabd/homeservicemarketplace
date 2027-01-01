@@ -1,5 +1,6 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { hostedAdminJob, REVIEW_MAILBOXES } from '../../../scripts/testing/admin-otp-accounts.cjs';
 import type {
   AdminProviderReview,
   ListAdminProvidersResponse,
@@ -56,6 +57,15 @@ export async function submittedProvider(options: { evidence?: boolean; portfolio
   return account;
 }
 
+let reviewMailbox = 0;
+
+function reviewerEmail(): string {
+  if (hostedAdminJob(process.env) !== 'admin-review-real-api') return 'test1@admin.com';
+  const email = REVIEW_MAILBOXES[reviewMailbox++];
+  if (!email) throw new Error('No unused review mailbox remains in this isolated job');
+  return email;
+}
+
 /** The normal protected entry must take a fresh browser through login and OTP. */
 export async function enterAdmin(page: Page): Promise<void> {
   // Each test supplies a fresh browser context. Keep the product's initial
@@ -65,7 +75,7 @@ export async function enterAdmin(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await loginViaUi(page, {
-    email: 'test1@admin.com',
+    email: reviewerEmail(),
     jar: newJar(),
     profileId: '',
   });

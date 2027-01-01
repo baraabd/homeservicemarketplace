@@ -1,7 +1,8 @@
 import { WORK_AREA_CITIES } from './work-area-city-fixtures';
 import { readOtpFromMailbox } from './otp-mailbox';
 import type { Page } from '@playwright/test';
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { hostedAdminJob, phase5AdminEmail } from '../../../scripts/testing/admin-otp-accounts.cjs';
 import { LEGAL_ACCEPTANCE } from './legal-acceptance';
 import { csrfCookieName } from '../src/lib/auth-cookie-names';
 
@@ -360,6 +361,9 @@ const SEEDED_ADMINS: ReadonlyArray<{ email: string }> = [
 ];
 
 function adminForThisWorker(): { email: string } {
+  if (hostedAdminJob(process.env) === 'phase5-real-api') {
+    return { email: phase5AdminEmail(test.info().file) };
+  }
   const index = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
   return SEEDED_ADMINS[index % SEEDED_ADMINS.length];
 }

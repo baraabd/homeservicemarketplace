@@ -25,12 +25,12 @@ Confirm a restorable backup, a working delivery channel and an accessible verifi
 
 ## Local verification
 
-Use Node 24.21.0, pnpm 10.32.1, Docker and a fresh checkout. Use a separate Docker project and a disposable local database with no external providers. In PowerShell, from the repository root, create a local environment once.
+Use Node 24.21.0, pnpm 10.32.1, Docker and a fresh checkout. Use a disposable local database with no external providers. The Compose file uses fixed container names and ports. Check for an existing local stack before starting. Keep existing volumes intact. In PowerShell, from the repository root, create a local environment once.
 
 ```powershell
 pnpm install --frozen-lockfile
 node -e "const fs=require('node:fs');fs.writeFileSync('.env',fs.readFileSync('.env.example','utf8').replace(/^JWT_ACCESS_SECRET=.*$/m,'JWT_ACCESS_SECRET='+require('node:crypto').randomBytes(48).toString('hex')),{flag:'wx'})"
-pnpm docker:up
+docker compose -f infra/docker/docker-compose.yml up -d --wait
 pnpm --filter @homeservicemarketplace/database generate
 pnpm --filter @homeservicemarketplace/database migrate:deploy
 pnpm --filter @homeservicemarketplace/database build
@@ -38,7 +38,7 @@ pnpm --filter @homeservicemarketplace/database seed
 pnpm dev
 ```
 
-Open [the web app](http://localhost:5173), [Mailpit](http://localhost:8025) and [readiness](http://localhost:4000/health/ready). Sign in with an unused test address, complete enrollment and sign out. Repeat with the same address. Change email in profile. Confirm the old contact works until proof succeeds. Verify rejection after expiry, reuse, or attempting a different session. Exercise the lookup view as an authorized administrator with a valid and a missing public reference. Use local test adapters for WhatsApp.
+Open [the web app](http://localhost:5173), [Mailpit](http://localhost:8025) and [readiness](http://localhost:4000/health/ready). Select **Use email** if the default is WhatsApp. Sign in with an unused test address, complete enrollment and sign out. Repeat with the same address. Change email in profile. Confirm the old contact works until proof succeeds. Verify rejection after expiry, reuse, or attempting a different session. Exercise the lookup view as an authorized administrator with a valid and a missing public reference. Use local test adapters for WhatsApp.
 
 Run the following checks separately. Database suites require a disposable database, Redis and the test environment used in the auth lifecycle workflow.
 
@@ -49,3 +49,24 @@ pnpm test
 pnpm --filter @homeservicemarketplace/web typecheck:e2e
 pnpm --filter @homeservicemarketplace/web exec vitest run progressive-otp.msw admin-activity/lookup
 ```
+
+### Isolated WhatsApp and profile tests on Windows
+
+Stop the development servers, leave the local Docker services running and use a separate PowerShell window in this checkout. Only create the test database once. If it already exists, confirm that it belongs to this disposable test setup. The browser test captures WhatsApp in process and the email checks use a synthetic mailbox. No provider credentials are needed. The tests can change data and settings in the test database.
+
+```powershell
+docker compose -f infra/docker/docker-compose.yml exec -T postgres createdb -U postgres hsm_whatsapp_browser_ci
+$env:DATABASE_URL = node -p "require('node:util').parseEnv(require('node:fs').readFileSync('.env.example','utf8')).DATABASE_URL.replace(/homeservicemarketplace$/, 'hsm_whatsapp_browser_ci')"
+if ($env:DATABASE_URL -notmatch '@localhost:5432/hsm_whatsapp_browser_ci$') { throw 'Check the local test database' }
+$env:CHECKPOINT_DISABLE = '1'
+pnpm --filter @homeservicemarketplace/database migrate:deploy
+node packages/database/dist/seed.js --access-only
+pnpm --filter @homeservicemarketplace/web exec playwright install chromium
+$env:RUN_DB_INTEGRATION = '1'
+$env:RUN_REDIS_INTEGRATION = '1'
+$env:RUN_WHATSAPP_BROWSER = '1'
+$env:WHATSAPP_BROWSER_SCOPE = 'isolated-test'
+pnpm --filter @homeservicemarketplace/api exec jest --runInBand test/integration/passwordless-whatsapp-browser.integration.spec.ts test/integration/passwordless-whatsapp-login.integration.spec.ts test/integration/otp-profile-binding.integration.spec.ts test/integration/entity-code.integration.spec.ts
+```
+
+Close this PowerShell window when done to clear its test settings. Keep the application database and the acceptance database separate.

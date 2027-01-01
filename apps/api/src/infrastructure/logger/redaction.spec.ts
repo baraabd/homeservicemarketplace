@@ -29,6 +29,17 @@ describe('scrubText', () => {
     expect(scrubText(input)).not.toContain(secret);
   });
 
+  it.each(['', 'wa_login_'])('scrubs loose handles with prefix "%s"', (prefix) => {
+    const handle = prefix + '-' + 'z'.repeat(30) + '-';
+    expect(scrubText(`invalid: ${handle}.`)).toBe(`invalid: ${REDACTED}.`);
+    expect(scrubText('challengeId=opaque')).toBe(`challengeId=${REDACTED}`);
+  });
+
+  it('keeps typed trace IDs but scrubs the same shape as unstructured data', () => {
+    const traceId = 'a'.repeat(32);
+    expect(scrubLogArgument({ traceId, handle: traceId })).toEqual({ traceId, handle: REDACTED });
+  });
+
   it('keeps the non-secret part of a message readable', () => {
     expect(scrubText('connect ECONNREFUSED postgres://u:p4ss@db:5432/x')).toBe(
       `connect ECONNREFUSED postgres://${REDACTED}@db:5432/x`,

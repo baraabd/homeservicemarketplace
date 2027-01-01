@@ -66,7 +66,8 @@ export async function disputeHttpApp(
     PRIMARY_ADMIN_USER_ID: options.primaryAdmin ? fixture.users[options.primaryAdmin] : '',
     ...options.env,
   });
-  delete process.env.SMTP_HOST;
+  // Keep the synthetic mailbox even if Nest loads SMTP_HOST from a local .env.
+  process.env.SMTP_HOST = '';
   let app: NestExpressApplication | undefined;
   try {
     await clearOwnedDeliveries();

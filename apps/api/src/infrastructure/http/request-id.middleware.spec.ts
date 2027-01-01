@@ -50,6 +50,11 @@ describe('RequestIdMiddleware correlation agreement', () => {
     },
   );
 
+  it.each(['', 'wa_login_'])('never echoes an opaque challenge with prefix "%s"', (prefix) => {
+    const handle = prefix + '-' + 'a'.repeat(30) + '-';
+    expect(invoke(handle, handle)).toMatch(CORRELATION);
+  });
+
   it('preserves the exact accepted 128-character boundary', () => {
     const id = 'a'.repeat(128);
     expect(invoke(undefined, id)).toBe(id);

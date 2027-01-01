@@ -7,6 +7,7 @@ import { Button } from '../ds/Button';
 export type AuthConfigurationState =
   | {
       status: 'ready';
+      choice?: OtpChannel;
       choose?: (channel: OtpChannel) => void;
       connectionError?: { retry: () => void; retrying: boolean };
     }

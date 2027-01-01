@@ -161,7 +161,7 @@ test('writes only the explicit email fixture, disconnects, and does not invent a
   const calls = [];
   let disconnected = false;
   await seedEmailAuthFixture({
-    env: ci(),
+    env: ci({ GITHUB_JOB: 'browser-auth-e2e' }),
     scope: 'ci-browser',
     createClient: () => ({
       platformSetting: { upsert: async (input) => calls.push(input) },
@@ -180,6 +180,96 @@ test('writes only the explicit email fixture, disconnects, and does not invent a
   assert.equal(disconnected, true);
 });
 
+const { REVIEW_MAILBOXES, hostedAdminJob, phase5AdminEmail } = require('./admin-otp-accounts.cjs');
+
+test('only the two hosted test jobs can use isolated administrator mailboxes', () => {
+  for (const patch of [
+    { CI: undefined },
+    { GITHUB_ACTIONS: undefined },
+    { RUNNER_ENVIRONMENT: 'self-hosted' },
+    { GITHUB_JOB: 'support-service-desk-real-api' },
+    { GITHUB_JOB: 'browser-auth-e2e' },
+  ])
+    assert.equal(hostedAdminJob(ci(patch)), undefined);
+});
+
+for (const job of ['admin-review-real-api', 'phase5-real-api']) {
+  test(`${job} grants only fresh isolated accounts, without touching delivery history`, async () => {
+    const created = new Map();
+    const granted = [];
+    const tx = {
+      user: {
+        create: async ({ data }) => {
+          assert.equal(data.status, 'ACTIVE');
+          assert.ok(data.emailVerifiedAt instanceof Date);
+          assert.match(data.email, /@admin-otp\.example\.test$/);
+          assert.equal(created.has(data.email), false);
+          const user = { id: String(created.size) };
+          created.set(data.email, user);
+          return user;
+        },
+      },
+    };
+    await seedEmailAuthFixture({
+      env: ci({ GITHUB_JOB: job }),
+      scope: 'ci-browser',
+      createClient: () => ({
+        $transaction: (fn) => fn(tx),
+        platformSetting: { upsert: async () => {} },
+        $disconnect: async () => {},
+      }),
+      grantAdmin: async (client, email) => {
+        assert.equal(client, tx);
+        granted.push(email);
+        return { userId: created.get(email).id, rolesAttached: ['customer', 'admin'] };
+      },
+    });
+    assert.deepEqual(granted, [...created.keys()]);
+    if (job === 'admin-review-real-api') {
+      assert.deepEqual(granted, REVIEW_MAILBOXES);
+      assert.ok(granted.length >= 19);
+    } else {
+      const first = phase5AdminEmail(
+        '/checkout/e2e/r08-provider-v2-all-field-authority.real-api.spec.ts',
+      );
+      const second = phase5AdminEmail('/checkout/e2e/r09-work-area-geo-authority.real-api.spec.ts');
+      assert.notEqual(first, second);
+      assert.ok(created.has(first));
+      assert.ok(created.has(second));
+      assert.ok(
+        created.has(phase5AdminEmail('/checkout/e2e/marketplace-session-identity.cases.ts')),
+      );
+      assert.ok(REVIEW_MAILBOXES.every((email) => !created.has(email)));
+    }
+  });
+}
+
+test('existing identities cannot be elevated through an administrator fixture', async () => {
+  let granted = false;
+  await assert.rejects(
+    seedEmailAuthFixture({
+      env: ci({ GITHUB_JOB: 'admin-review-real-api' }),
+      scope: 'ci-browser',
+      createClient: () => ({
+        $transaction: (fn) =>
+          fn({
+            user: {
+              create: async () => {
+                throw new Error('conflicting identity');
+              },
+            },
+          }),
+        $disconnect: async () => {},
+      }),
+      grantAdmin: async () => {
+        granted = true;
+      },
+    }),
+    { message: 'EMAIL_AUTH_FIXTURE_WRITE_FAILED' },
+  );
+  assert.equal(granted, false);
+});
+
 for (const failure of ['connect', 'write', 'disconnect']) {
   test(`sanitizes ${failure} errors and closes any created client`, async () => {
     let disconnected = false;
@@ -188,7 +278,7 @@ for (const failure of ['connect', 'write', 'disconnect']) {
     };
     await assert.rejects(
       seedEmailAuthFixture({
-        env: ci(),
+        env: ci({ GITHUB_JOB: 'browser-auth-e2e' }),
         scope: 'ci-browser',
         createClient: () => {
           if (failure === 'connect') fail();

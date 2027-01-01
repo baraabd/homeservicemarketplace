@@ -341,6 +341,32 @@ describe('server-selected authentication channel', () => {
       expect(screen.getByTestId('otp-countdown')).toHaveTextContent('05:00');
     });
 
+  it('carries an explicit WhatsApp choice into signup under the email default', async () => {
+    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: true });
+    mock.onPost('/v1/auth/login').reply(202, challenge);
+    open('/login');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use WhatsApp' }));
+    setInput('input[type="tel"]', '+966501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+    fireEvent.click(await screen.findByTestId('otp-start-signup'));
+    await screen.findByLabelText('Full Name');
+    await screen.findByRole('button', { name: 'Use email' });
+    expect(screen.getByLabelText('WhatsApp phone number')).toHaveValue('+966501234567');
+    expect(JSON.stringify([sessionStorage, localStorage])).not.toContain('966501234567');
+  });
+
+  it('discards a WhatsApp preference if fresh signup policy disallows delivery', async () => {
+    mock.onGet('/v1/auth/config').replyOnce(200, { otpChannel: 'email', whatsappAvailable: true });
+    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: false });
+    open('/login');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use WhatsApp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
+    await screen.findByLabelText('Full Name');
+    await screen.findByTestId('auth-channel-email');
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('offers email during a WhatsApp outage', async () => {
     mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: false });
     open('/login');
@@ -353,6 +379,10 @@ describe('server-selected authentication channel', () => {
       'autocomplete',
       'username webauthn',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
+    await screen.findByLabelText('Full Name');
+    await screen.findByTestId('auth-channel-email');
+    expect(screen.queryByLabelText('WhatsApp phone number')).toBeNull();
     expect(mock.history.post).toHaveLength(0);
   });
 

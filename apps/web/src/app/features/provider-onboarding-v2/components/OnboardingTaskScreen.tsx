@@ -29,10 +29,14 @@ import { useOnboardingExit } from '../autosave/useOnboardingExit';
 import { EXIT_COPY } from '../copy/exit-copy';
 import { ServicesTask } from './ServicesTaskScreen';
 import { ServiceAreaTask } from './ServiceAreaTaskScreen';
-import { AvailabilityTask } from './AvailabilityTaskScreen';
 import type { PublicProfilePart } from './PublicProfileTaskScreen';
 import type { ReviewPart, TaskPrimaryCommand } from './ReviewTaskScreen';
 import { useReviewCorrectionFocus } from '../useReviewCorrectionFocus';
+
+// Defer the weekly schedule editor until the provider opens working hours.
+const AvailabilityTask = lazy(() =>
+  import('./AvailabilityTaskScreen').then((module) => ({ default: module.AvailabilityTask })),
+);
 
 // The photo pipeline and phone-country editor are needed only on the basic
 // details route. Load that task on demand while keeping the shell and autosave
@@ -72,6 +76,7 @@ const TASK_COPY_BY_LANG = {
     back: 'Back to tasks',
     missing: 'We could not find that task',
     missingBody: 'It may have been renamed or it is not part of your application.',
+    loadingAvailability: 'Loading working hours…',
     loadingBasics: 'Loading your details…',
     loadingReview: 'Loading your application…',
     loadingProfile: 'Loading your profile and work photos…',
@@ -81,6 +86,7 @@ const TASK_COPY_BY_LANG = {
     back: 'العودة إلى المهام',
     missing: 'تعذّر العثور على هذه المهمة',
     missingBody: 'ربما تم تغيير اسمها أو أنها ليست جزءاً من طلبك.',
+    loadingAvailability: 'جارٍ تحميل ساعات العمل…',
     loadingBasics: 'جارٍ تحميل بياناتك…',
     loadingReview: 'جارٍ تحميل طلبك…',
     loadingProfile: 'جارٍ تحميل ملفك وصور أعمالك…',
@@ -540,10 +546,12 @@ export function OnboardingTaskScreen() {
           ) : showsBody && task.id === 'WORK_AREA' ? (
             <ServiceAreaTask lang={lang} />
           ) : showsBody && task.id === 'WORKING_HOURS' ? (
-            <AvailabilityTask
-              lang={lang}
-              onOpenWorkArea={() => exit.exit('/provider/onboarding/WORK_AREA')}
-            />
+            <AsyncBoundary loading={<ProviderSkeleton label={local.loadingAvailability} />}>
+              <AvailabilityTask
+                lang={lang}
+                onOpenWorkArea={() => exit.exit('/provider/onboarding/WORK_AREA')}
+              />
+            </AsyncBoundary>
           ) : showsBody && task.id === 'PORTFOLIO' ? (
             <AsyncBoundary loading={<ProviderSkeleton label={local.loadingProfile} />}>
               <PublicProfileTask

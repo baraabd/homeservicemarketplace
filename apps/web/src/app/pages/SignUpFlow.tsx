@@ -18,12 +18,15 @@ type SignUpFlowProps = Pick<
 export default function SignUpFlow({ checkout, returnTo, experience, ...form }: SignUpFlowProps) {
   const navigate = useNavigate();
   const { register: doRegister, verifyOtp, resendOtp, user } = useAuth();
+  const channelChoice =
+    form.configuration.status === 'ready' ? form.configuration.choice : undefined;
   return (
     <SignUpScreen
       {...form}
       experience={experience}
       onBack={
-        checkout?.onBack ?? (() => navigate('/login', { state: { app: experience.id, returnTo } }))
+        checkout?.onBack ??
+        (() => navigate('/login', { state: { app: experience.id, returnTo, channelChoice } }))
       }
       onCredentialsSubmit={async (data) => {
         const [firstName, ...rest] = data.name.trim().split(/\s+/u);

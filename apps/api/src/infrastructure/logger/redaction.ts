@@ -179,16 +179,17 @@ const TEXT_RULES: ReadonlyArray<[RegExp, string | ((...m: string[]) => string)]>
   // key=value / key: value pairs whose key is sensitive. Covers query strings,
   // form bodies, connection-string options and "token: abc" in messages.
   [
-    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|(?:bamrak_)?resend_webhook_secret|mail_feedback_signing_secret|b2_application_key|b2_key_id|clamav_tls_dir|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
+    /(^|[?&;,\s{("'])((?:x-amz-)?(?:password|passwd|pwd|secret|client_secret|(?:bamrak_)?resend_webhook_secret|mail_feedback_signing_secret|b2_application_key|b2_key_id|clamav_tls_dir|token|access_token|refresh_token|id_token|reset_token|api[_-]?key|apikey|otp|signature|credential|challenge[_-]?id|security-token|session(?:_?id)?|authorization|cookie))(["']?\s*[=:]\s*["']?)([^&\s"',;})]+)/giu,
     (_m, lead, key, sep) => `${lead}${key}${sep}${REDACTED}`,
   ],
   // Raw challenge handles, UUIDs, Prisma CUIDs and international phone numbers.
-  [/\bwa_login_[a-zA-Z0-9_-]{32}\b/gu, REDACTED],
   [/\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/giu, REDACTED],
   [/\bc[a-z0-9]{24}\b/giu, REDACTED],
   [/\+[1-9]\d{6,14}\b/gu, REDACTED],
   // Email addresses.
   [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}/gu, '[REDACTED:email]'],
+  // The alphabet includes hyphens, including at the edges of a handle.
+  [/(?<![A-Za-z0-9_-])(?:wa_login_)?[A-Za-z0-9_-]{32}(?![A-Za-z0-9_-])/gu, REDACTED],
   // Precise coordinate pairs ("33.51384, 36.27654"): kept to two decimals
   // (~1 km), enough to tell which city an incident concerns, not which house.
   [
@@ -306,7 +307,11 @@ function scrubDeep(
         out[key] = coarsenCoordinate(v);
         break;
       default:
-        out[key] = scrubDeep(v, depth + 1, seen, opts);
+        // Keep only the W3C hex format under the dedicated trace field.
+        out[key] =
+          key === 'traceId' && typeof v === 'string' && /^[a-f0-9]{32}$/u.test(v)
+            ? v
+            : scrubDeep(v, depth + 1, seen, opts);
     }
   }
   if (keys.length > MAX_KEYS) out['…'] = `[+${keys.length - MAX_KEYS} keys]`;

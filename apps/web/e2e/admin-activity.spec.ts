@@ -36,6 +36,7 @@ const summary: ActivitySummary = {
 };
 const customer: ActivityUser = {
   id: 'customer-1',
+  publicCode: 'U274M9K2X',
   name: 'ليلى محمود',
   email: 'activity@example.com',
   phoneNumber: null,
@@ -51,6 +52,7 @@ const customer: ActivityUser = {
 const provider = { id: 'worker-1', providerId: 'provider-1', name: 'أحمد حسن' };
 const request = {
   id: 'repair-1',
+  publicCode: 'R278K4M2P',
   client: { id: customer.id, name: customer.name },
   service: 'إصلاح المكيف',
   city: customer.city,
@@ -103,7 +105,7 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
       '/activity/summary': summary,
       '/activity/users/customer-1': customer,
       '/admin/users?': pageOf(customer),
-      '/activity/requests/repair-1': job,
+      [`/activity/requests/${request.publicCode}`]: job,
       '/activity/requests': pageOf(job),
       '/activity/bids/bid-1': bid,
       '/activity/bids': pageOf(bid),
@@ -146,7 +148,11 @@ test('Arabic admin follows a customer, request, accepted bid and a time-limited 
   );
   await account.click();
   expect(new URL((await profileRequests).url()).searchParams.get('userId')).toBe(customer.id);
-  await button(/إصلاح المكيف.*repair-1/).click();
+  const publicRequest = button(/إصلاح المكيف.*R278K4M2P/);
+  await expect(publicRequest).toBeVisible();
+  await expect(page.getByText(request.id, { exact: false })).toHaveCount(0);
+  await publicRequest.click();
+  await expect(page).not.toHaveURL(/repair-1/);
   await expect(page.getByText(/اختار العميل عرض/)).toContainText(provider.name);
   await expectNoHorizontalPageOverflow(page);
   await button('تفاصيل العرض').click();

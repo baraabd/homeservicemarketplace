@@ -13,7 +13,7 @@ export function newCorrelationLabel(): string {
 export function acceptsCorrelationLabel(value: unknown): value is string {
   return (
     isSafeCorrelationId(value) &&
-    !/^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|c[a-z0-9]{24}|[0-9]{6,15}|wa_login_.+)$/iu.test(
+    !/^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|c[a-z0-9]{24}|[0-9]{6,15}|[a-z0-9_-]{32}|wa_login_.+)$/iu.test(
       value,
     )
   );

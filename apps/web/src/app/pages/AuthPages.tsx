@@ -2,6 +2,7 @@ import { lazy, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth-provider';
+import type { OtpChannel } from '../../lib/auth-channel';
 import {
   clearSignupPhone,
   peekSignupPhone,
@@ -39,6 +40,7 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const { login, user, verifyOtp, resendOtp } = useAuth();
   const state = location.state as {
+    channelChoice?: OtpChannel;
     registered?: boolean;
     returnTo?: string;
     // Some internal navigations (e.g. an "Admin login" button on a
@@ -61,7 +63,7 @@ export function LoginPage() {
   });
 
   return (
-    <AuthConfigurationGate>
+    <AuthConfigurationGate initialChoice={state?.channelChoice}>
       {(channel, whatsappAvailable, configuration) => (
         <LoginScreen
           configuration={configuration}
@@ -104,7 +106,12 @@ export function LoginPage() {
             // A phone may be carried only in memory. React Router history.state
             // can persist across reloads and must not hold sensitive contact.
             prepareSignupPhone(phoneNumber);
-            navigate('/signup', { state: { app: experience.id, returnTo } });
+            const channelChoice = phoneNumber
+              ? 'whatsapp'
+              : configuration.status === 'ready'
+                ? configuration.choice
+                : undefined;
+            navigate('/signup', { state: { app: experience.id, returnTo, channelChoice } });
           }}
           banner={justRegistered ? 'Your account is ready. Sign in to continue.' : undefined}
         />
@@ -122,6 +129,7 @@ export function LoginPage() {
 export function SignUpPage() {
   const location = useLocation();
   const state = location.state as {
+    channelChoice?: OtpChannel;
     app?: 'seeker' | 'provider' | 'admin';
     returnTo?: string;
   } | null;
@@ -132,7 +140,7 @@ export function SignUpPage() {
   const experience = useAuthExperience({ explicit: state?.app, returnTo });
 
   return (
-    <AuthConfigurationGate>
+    <AuthConfigurationGate initialChoice={state?.channelChoice}>
       {(channel, whatsappAvailable, configuration) => (
         <AsyncBoundary>
           <SignUpFlow

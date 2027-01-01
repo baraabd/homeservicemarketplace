@@ -483,7 +483,7 @@ export function LoginScreen({
               experience={experience}
               onRestart={restart}
             />
-            {selectedChannel === 'whatsapp' && onSignUp && (
+            {challenge.channel === 'whatsapp' && whatsappAvailable && onSignUp && (
               <button
                 type="button"
                 disabled={isVerifying || isResending}

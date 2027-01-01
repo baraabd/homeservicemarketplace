@@ -199,6 +199,34 @@ describe('AllExceptionsFilter', () => {
     });
   });
 
+  it.each([
+    [400, 'SPECIALTY_LIMIT'],
+    [400, 'FILE_MISSING'],
+    [400, 'CONTENT_MISMATCH'],
+    [403, 'INQUIRY_CLOSED'],
+    [400, 'UNRECOGNISED_FORMAT'],
+    [400, 'RECEIPT_LENGTH_MISMATCH'],
+    [503, 'APPROVAL_THRESHOLD_EXCEEDED'],
+    [503, 'NO_POLICY_IN_FORCE'],
+  ] as const)('limits %i responses to the public %s enum', (status, reason) => {
+    const { host, json } = mkHost({});
+    const filter = new AllExceptionsFilter(mkConfig(true));
+    const code = (
+      { 400: 'VALIDATION_ERROR', 403: 'FORBIDDEN', 503: 'DEPENDENCY_UNAVAILABLE' } as const
+    )[status];
+    filter.catch(
+      new AppError(code, 'private provider error', status, {
+        reason,
+        owner: 'private@example.test',
+        stack: 'private',
+        receipt: 'private',
+      }),
+      host,
+    );
+    expect(json.mock.calls[0][0].error.details).toEqual({ reason });
+    expect(JSON.stringify(json.mock.calls)).not.toContain('private');
+  });
+
   it('only exposes recognized public recovery hints and verified timezone names', () => {
     const { host, json } = mkHost({});
     const filter = new AllExceptionsFilter(mkConfig(false));
