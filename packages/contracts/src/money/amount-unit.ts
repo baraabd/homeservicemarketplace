@@ -23,12 +23,12 @@
 
 export const AMOUNT_UNIT_CONTRACT_VERSION = 'hsm.amount-unit.v1' as const;
 
-/** Currencies a new bid/booking may be priced in, with their minor-unit scale. */
+/** Scales for existing amounts and local simulations. This is not a sales allowlist. */
 export const APPROVED_CURRENCY_SCALES = Object.freeze({ SAR: 2, SYP: 2, SEK: 2, CAD: 2 } as const);
 export type ApprovedCurrency = keyof typeof APPROVED_CURRENCY_SCALES;
 
-/** The currency the server assigns to every new Saudi launch record. */
-export const LAUNCH_CURRENCY: ApprovedCurrency = 'SAR';
+/** Currency of new transactions in the Syrian marketplace. */
+export const LAUNCH_CURRENCY = 'SYP' as const satisfies ApprovedCurrency;
 export const LAUNCH_CURRENCY_SCALE = APPROVED_CURRENCY_SCALES[LAUNCH_CURRENCY];
 
 /** Largest bid a provider may enter, in major units of the request currency. */

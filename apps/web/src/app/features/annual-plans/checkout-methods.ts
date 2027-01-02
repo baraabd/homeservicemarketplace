@@ -1,4 +1,5 @@
 import { isApplePay, acceptsAccountMethod } from '@homeservicemarketplace/contracts';
+import { acceptsServiceCountry } from '../../../runtime/commercial-market';
 import { canUseApplePay } from '../../../runtime/wallet';
 import type {
   AnnualPaymentMethod,
@@ -28,6 +29,7 @@ function configured(method: AnnualPaymentMethod) {
 }
 
 function countryMethods({ methods, countryCode, shamCash }: ProviderCatalog) {
+  if (!acceptsServiceCountry(countryCode)) return [];
   // A legacy API exposed only Syrian ShamCash. Never fall back for an empty
   // country catalog, including after its last method has been switched off.
   if (methods === undefined && !countryCode) {

@@ -1,5 +1,6 @@
 import type { ProviderSupportedMarketsResponse } from '@homeservicemarketplace/contracts';
 
+import { acceptsServiceCountry } from '../../runtime/commercial-market';
 import { api } from '../api';
 
 // Sprint 09B.29 Phase 5B — the market registry, as the client reads it.
@@ -31,5 +32,10 @@ export async function getSupportedMarkets(): Promise<ProviderSupportedMarketsRes
   const { data } = await api.get<ProviderSupportedMarketsResponse>(
     '/v1/me/provider/onboarding/markets',
   );
-  return data;
+  if (!Array.isArray(data?.markets)) return data;
+  // Preserve the saved country for the withdrawn-market explanation.
+  return {
+    ...data,
+    markets: data.markets.filter((market) => acceptsServiceCountry(market.countryCode)),
+  };
 }

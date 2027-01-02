@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { MONEY_CONTRACT_VERSION, toMoneyWire } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AuditService } from '../../iam/audit/audit.service';
-import { ManualRailConfiguration, isManualBinding } from '../adapters/manual/manual-rail.config';
+import {
+  allowsManualPurchase,
+  ManualRailConfiguration,
+  isManualBinding,
+} from '../adapters/manual/manual-rail.config';
 import type {
   MoneyReceiptAcceptancePort,
   MoneyTransportBinding,
@@ -35,6 +39,7 @@ export class ReceiptAcceptanceParticipant implements MoneyReceiptAcceptancePort 
     const context = await this.review.context(paymentIntentId, tx);
     const instruction = await this.config.instruction(context.binding, tx);
     if (
+      !allowsManualPurchase(instruction) ||
       context.ownerUserId === reviewerUserId ||
       context.intent.totalMinor > instruction.maxAmountMinor ||
       context.intent.expiresAt <= new Date() ||

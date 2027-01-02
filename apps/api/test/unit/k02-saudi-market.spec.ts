@@ -25,11 +25,14 @@ describe('K02 Saudi market registry', () => {
     expect(markets[0]).toEqual(
       expect.objectContaining({ countryCode: 'SA', enabled: true, defaultTimezone: 'Asia/Riyadh' }),
     );
+  });
+
+  it('uses the Syrian market for new services independently of the legacy registry', () => {
     expect(LAUNCH_MARKET).toEqual({
-      countryCode: 'SA',
-      timeZone: 'Asia/Riyadh',
-      dialCode: '+966',
-      currency: 'SAR',
+      countryCode: 'SY',
+      timeZone: 'Asia/Damascus',
+      dialCode: '+963',
+      currency: 'SYP',
     });
   });
 

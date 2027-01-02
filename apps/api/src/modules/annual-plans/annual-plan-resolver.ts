@@ -9,6 +9,7 @@ import {
   annualPlanSchema,
   billingKeys,
   storedGatewaySchema,
+  paymentDraft,
   planCodes,
 } from './annual-plan-policy';
 
@@ -51,7 +52,7 @@ function decodeCatalog(rows: PlanRow[]): AnnualPlan[] {
 
 export async function getShamCashConfig(tx: PrismaTx): Promise<ShamCashConfig> {
   const row = await tx.shamCashGatewayConfig.findUnique({ where: { id: 'shamcash' } });
-  const result = storedGatewaySchema.safeParse(row?.value);
+  const result = storedGatewaySchema.safeParse(paymentDraft(row?.value));
   if (!result.success || result.data.version !== row?.version) return invalidCatalog();
   return result.data;
 }

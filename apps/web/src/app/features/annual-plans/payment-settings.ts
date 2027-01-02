@@ -63,7 +63,9 @@ export function newMethod(
 }
 
 export function validInstructions(config: ShamCashConfig) {
-  return isSypPaymentText(config.instructionsAr) && isSypPaymentText(config.instructionsEn);
+  return [config.recipientLabel, config.instructionsAr, config.instructionsEn].every(
+    isSypPaymentText,
+  );
 }
 
 export function validDestination(config: ShamCashConfig, qrValid: boolean) {

@@ -27,6 +27,7 @@ export function MethodFields({ method, patch }: Props) {
             required
             dir="rtl"
             maxLength={64}
+            aria-invalid={!isSypPaymentText(method.nameAr)}
             value={method.nameAr}
             onChange={(e) => patch({ nameAr: e.target.value })}
           />
@@ -37,11 +38,19 @@ export function MethodFields({ method, patch }: Props) {
             required
             dir="ltr"
             maxLength={64}
+            aria-invalid={!isSypPaymentText(method.nameEn)}
             value={method.nameEn}
             onChange={(e) => patch({ nameEn: e.target.value })}
           />
         </label>
       </div>
+      {![method.nameAr, method.nameEn, method.officeAddress].every(isSypPaymentText) && (
+        <p className="ap-notice ap-bad" role="alert">
+          {ar
+            ? 'احذف أي عملة غير الليرة السورية من اسم الوسيلة وعنوان المكتب.'
+            : 'Remove currencies other than SYP from the payment method name and office address.'}
+        </p>
+      )}
       <label>
         {ar ? 'طريقة الدفع' : 'Payment type'}
         <select
@@ -122,6 +131,7 @@ function OfficeFields({ method, patch }: Props) {
           dir="auto"
           maxLength={500}
           required={method.enabled}
+          aria-invalid={!isSypPaymentText(method.officeAddress)}
           value={method.officeAddress}
           onChange={(e) => patch({ officeAddress: e.target.value })}
         />

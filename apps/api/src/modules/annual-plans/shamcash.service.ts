@@ -1,3 +1,4 @@
+import { salesAllowedIn } from '../../config/commercial-market';
 import { annualAmountSyp } from './annual-plan-policy';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { randomUUID } from 'node:crypto';
@@ -73,9 +74,10 @@ type Review = Awaited<ReturnType<typeof pendingProof>>;
 
 // A pending transfer predating SYP pricing can still be inspected and rejected.
 // Never settle or approve it against a different currency or catalog amount.
-function reviewAmount({ intent, binding }: Review) {
+function reviewAmount({ intent, binding, proof }: Review) {
   const amount = annualAmountSyp(intent);
   if (
+    !salesAllowedIn(proof.countryCode) ||
     amount === null ||
     binding.currency !== intent.currency ||
     intent.planVersion.currency !== intent.currency ||
@@ -198,6 +200,7 @@ export class ShamCashService {
       throw conflict('STALE_TERMS');
     const allowFallback = await this.transactions.run(async (tx) => {
       const owner = await annualOwner(tx, userId);
+      if (!salesAllowedIn(owner.countryCode, this.config)) throw conflict('STALE_TERMS');
       const eligible = this.receipts.manualReviewEnabled && (await schemaReady(tx));
       if (
         shamCash &&
@@ -216,6 +219,7 @@ export class ShamCashService {
     try {
       submitted = await this.transactions.run(async (tx) => {
         const owner = await annualOwner(tx, userId, true);
+        if (!salesAllowedIn(owner.countryCode, this.config)) throw conflict('STALE_TERMS');
         const providerProfileId = owner.id;
         if (manualReview && !(await schemaReady(tx))) throw reviewUnavailable(shamCash);
         await canChange(tx, providerProfileId, request, shamCash && allowFallback);

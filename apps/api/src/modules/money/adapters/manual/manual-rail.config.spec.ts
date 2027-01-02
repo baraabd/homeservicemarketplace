@@ -41,7 +41,38 @@ function instruction(
 }
 
 describe('R30 explicit manual method policy', () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('requires SYP, the approved scale and consistent bilingual instructions for hosted checkout', async () => {
+    jest.useFakeTimers().setSystemTime(now);
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'staging' });
+    const configuration = new ManualRailConfiguration();
+    const findMany = jest.fn();
+    const tx = { moneyManualInstructionVersion: { findMany } } as unknown as PrismaTx;
+    const row = instruction({
+      market: 'SY',
+      currency: 'SYP',
+      minorUnitScale: 2,
+      instructions: { ar: '١ ليرة سورية', en: '1 SYP' },
+    });
+    const resolve = () =>
+      configuration.resolve({ planVersionId: row.planVersionId, method: row.method }, tx);
+    findMany.mockResolvedValue([row]);
+    await expect(resolve()).resolves.toMatchObject({ currency: 'SYP' });
+    for (const change of [
+      { market: 'SA' },
+      { currency: 'USD' },
+      { minorUnitScale: 0 },
+      { instructions: { ar: '١ ريال', en: '1 SYP' } },
+      { instructions: { ar: '١ ليرة سورية', en: '1 SAR' } },
+    ]) {
+      findMany.mockResolvedValue([{ ...row, ...change }]);
+      await expect(resolve()).resolves.toBeNull();
+    }
+  });
 
   it.each([
     { enabled: false },
@@ -66,6 +97,7 @@ describe('R30 explicit manual method policy', () => {
 
   it('keeps an older pinned version usable while rejecting changed scope or disabled policy', async () => {
     jest.useFakeTimers().setSystemTime(now);
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'prod' });
     const row = instruction();
     const read = jest.fn().mockResolvedValue(row);
     const tx = { moneyManualInstructionVersion: { findUnique: read } } as unknown as PrismaTx;

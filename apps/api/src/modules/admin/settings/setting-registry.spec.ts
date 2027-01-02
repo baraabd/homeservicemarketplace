@@ -31,6 +31,31 @@ describe('setting registry', () => {
     ).toThrow(expect.objectContaining({ status: 400 }));
   });
 
+  it('prevents reopening a foreign market through hosted settings', () => {
+    const runtime = jest.replaceProperty(process, 'env', { ...process.env, APP_ENV: 'staging' });
+    try {
+      const entry = settingEntry('platform_supported_markets');
+      const local = {
+        countryCode: 'SY',
+        enabled: true,
+        displayNameKey: 'market.SY',
+        defaultTimezone: 'Asia/Damascus',
+      };
+      const other = {
+        countryCode: 'SA',
+        enabled: true,
+        displayNameKey: 'market.SA',
+        defaultTimezone: 'Asia/Riyadh',
+      };
+      expect(validateSettingValue(entry, [local])).toEqual([local]);
+      expect(() => validateSettingValue(entry, [local, other])).toThrow(
+        expect.objectContaining({ status: 400 }),
+      );
+    } finally {
+      runtime.restore();
+    }
+  });
+
   it('refuses writes to settings no product code reads', () => {
     expect(() => assertWritable(settingEntry('platform_fee_bps'))).toThrow(
       expect.objectContaining({ status: 400 }),

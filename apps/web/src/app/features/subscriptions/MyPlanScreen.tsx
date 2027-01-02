@@ -24,6 +24,7 @@ import {
   subscriptionErrorStatus,
   subscriptionQueryKeys,
 } from './subscriptions.api';
+import { localMarketSimulation } from '../../../runtime/commercial-market';
 import { StripePlanPurchase } from './StripePlanPurchase';
 import { SUBSCRIPTION_COPY } from './subscriptions.copy';
 
@@ -319,12 +320,15 @@ function WebMyPlanScreen() {
     refetchOnWindowFocus: (state) => !isTerminalMoneyRead(state.state.error),
     refetchOnReconnect: (state) => !isTerminalMoneyRead(state.state.error),
   });
+  // This older checkout is sandbox-only. Keep existing subscriptions and
+  // payment history readable on hosted builds without offering test purchases.
+  const sandboxCatalog = localMarketSimulation();
   const catalog = useInfiniteQuery({
     queryKey: subscriptionQueryKeys.plans(userId),
     queryFn: ({ pageParam, signal }) => getPlanCatalog(pageParam, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    enabled,
+    enabled: enabled && sandboxCatalog,
     staleTime: 0,
     retry: false,
     retryOnMount: false,
@@ -346,7 +350,7 @@ function WebMyPlanScreen() {
   const refresh = async () => {
     const currentAccess = await access.refetch();
     if (currentAccess.isError || currentAccess.data?.canReadSelf !== true) return;
-    await Promise.all([plan.refetch(), purchases.refetch(), catalog.refetch()]);
+    await Promise.all([plan.refetch(), purchases.refetch(), sandboxCatalog && catalog.refetch()]);
   };
 
   return (
@@ -499,57 +503,59 @@ function WebMyPlanScreen() {
                   </div>
                 </>
               )}
-              <Card>
-                <CardHeader>
-                  <h2 className="text-lg font-semibold">{copy.catalog}</h2>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {catalog.isPending && !offline && <p role="status">{copy.loading}</p>}
-                  {catalog.isError && (
-                    <p role="alert" className="text-sm text-destructive">
-                      {copy.listFailed}
-                    </p>
-                  )}
-                  {!catalog.isPending && !catalog.isError && plans.length === 0 && (
-                    <p className="text-sm text-muted-foreground">{copy.catalogEmpty}</p>
-                  )}
-                  <ul className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-                    {plans.map((item) => (
-                      <li key={item.id} className="min-w-0 rounded-xl border border-border p-4">
-                        <PlanVersion plan={item} copy={copy} />
-                        {access.canPurchaseSelf ? (
-                          <StripePlanPurchase
-                            key={`${userId}:${item.id}`}
-                            plan={item}
-                            lang={lang}
-                            userId={userId}
-                            country={
-                              profile?.status === 'ACTIVE' ? annualPaymentCountry(profile) : null
-                            }
-                          />
-                        ) : (
-                          <p className="mt-3 text-sm text-muted-foreground">
-                            {copy.purchaseDenied}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {catalog.hasNextPage && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className={controlClass}
-                      disabled={catalog.isFetchingNextPage || offline}
-                      onClick={() => {
-                        void catalog.fetchNextPage();
-                      }}
-                    >
-                      {copy.morePlans}
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
+              {sandboxCatalog && (
+                <Card>
+                  <CardHeader>
+                    <h2 className="text-lg font-semibold">{copy.catalog}</h2>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {catalog.isPending && !offline && <p role="status">{copy.loading}</p>}
+                    {catalog.isError && (
+                      <p role="alert" className="text-sm text-destructive">
+                        {copy.listFailed}
+                      </p>
+                    )}
+                    {!catalog.isPending && !catalog.isError && plans.length === 0 && (
+                      <p className="text-sm text-muted-foreground">{copy.catalogEmpty}</p>
+                    )}
+                    <ul className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                      {plans.map((item) => (
+                        <li key={item.id} className="min-w-0 rounded-xl border border-border p-4">
+                          <PlanVersion plan={item} copy={copy} />
+                          {access.canPurchaseSelf ? (
+                            <StripePlanPurchase
+                              key={`${userId}:${item.id}`}
+                              plan={item}
+                              lang={lang}
+                              userId={userId}
+                              country={
+                                profile?.status === 'ACTIVE' ? annualPaymentCountry(profile) : null
+                              }
+                            />
+                          ) : (
+                            <p className="mt-3 text-sm text-muted-foreground">
+                              {copy.purchaseDenied}
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    {catalog.hasNextPage && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className={controlClass}
+                        disabled={catalog.isFetchingNextPage || offline}
+                        onClick={() => {
+                          void catalog.fetchNextPage();
+                        }}
+                      >
+                        {copy.morePlans}
+                      </Button>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
             </>
           )}
         </main>

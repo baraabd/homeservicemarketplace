@@ -56,6 +56,22 @@ describe('MarketRegistryService', () => {
     expect(findByKey).toHaveBeenCalledWith(SUPPORTED_MARKETS_SETTING, undefined);
   });
 
+  it('restricts a restored multi-market registry to Syria without changing its history', async () => {
+    const runtime = jest.replaceProperty(process, 'env', { ...process.env, APP_ENV: 'prod' });
+    try {
+      const { svc } = service(THREE);
+      expect((await svc.enabled()).map((market) => market.countryCode)).toEqual(['SY']);
+      expect(await svc.findEnabled('SE')).toBeNull();
+      expect(await svc.all()).toHaveLength(3);
+      await expect(service(THREE.slice(1)).svc.enabled()).rejects.toMatchObject({
+        status: 503,
+        details: { reason: 'MARKET_REGISTRY_NO_ENABLED_MARKET' },
+      });
+    } finally {
+      runtime.restore();
+    }
+  });
+
   it('offers only the ENABLED markets for selection', async () => {
     const { svc } = service(THREE);
 

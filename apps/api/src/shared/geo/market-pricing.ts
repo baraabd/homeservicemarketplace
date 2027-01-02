@@ -20,7 +20,7 @@ export function countryLabels(code: string): string[] {
         code,
         names.of(code),
         arabicNames.of(code),
-        ...(code === 'SY' ? ['Syrian Arab Republic'] : []),
+        ...(code === 'SY' ? ['Syrian Arab Republic', 'سورية', 'الجمهورية العربية السورية'] : []),
       ].filter((label): label is string => !!label),
     ),
   ];

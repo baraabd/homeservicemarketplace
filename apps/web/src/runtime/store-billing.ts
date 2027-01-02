@@ -1,6 +1,7 @@
 import type { PurchasesOffering } from '@revenuecat/purchases-capacitor';
 import type { StoreCatalog, StoreProduct } from '@homeservicemarketplace/contracts';
 import { authRequestScope, isLocallySignedOut } from '../lib/auth-session-boundary';
+import { acceptsServiceCountry } from './commercial-market';
 import { runtimeEnvironment } from './environment';
 
 type Connection = NonNullable<StoreCatalog['store']>;
@@ -81,7 +82,15 @@ export function connectStore(connection: Connection, countryCode: string): Promi
         await Purchases.restorePurchases();
       });
     const inMarket = async () => {
-      if (!storefront || storefront === 'SYR' || countryCode === 'SY') return false;
+      // The store does not support a Syrian storefront. Keep recovery available
+      // for existing owners, even if an old catalog offers a foreign region.
+      if (
+        !acceptsServiceCountry(countryCode) ||
+        !storefront ||
+        storefront === 'SYR' ||
+        countryCode === 'SY'
+      )
+        return false;
       const region = (await Purchases.getStorefront()).countryCode;
       return region === storefront || region === countryCode;
     };

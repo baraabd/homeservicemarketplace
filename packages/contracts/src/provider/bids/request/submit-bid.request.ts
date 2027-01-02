@@ -11,8 +11,8 @@ import type { PricingType } from '../../../seeker/bids/enums/pricing-type';
 // K02 (hsm.amount-unit.v1) — the price is a decimal string in MAJOR units
 // exactly as the provider typed it ("100.25"), plus the currency the form
 // displayed. The server converts it once to integer minor units
-// (10025 halalas) with string arithmetic and refuses a currency other than
-// the approved launch currency (SAR). The pre-K02 integer `amount` field is
+// (10025 minor units) with string arithmetic and refuses a currency other than
+// the approved launch currency (SYP). The pre-K02 integer `amount` field is
 // no longer accepted: an old client gets 400 instead of writing an amount
 // whose unit nobody can prove.
 //

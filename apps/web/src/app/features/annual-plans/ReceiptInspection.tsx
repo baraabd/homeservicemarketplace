@@ -1,4 +1,5 @@
 import { MAX_ANNUAL_PRICE_SYP } from '@homeservicemarketplace/contracts';
+import { acceptsServiceCountry } from '../../../runtime/commercial-market';
 import { validPaymentAmount } from './pricing';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -133,7 +134,8 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     return ar ? 'تسجيل الدفعة المستلمة' : 'Record received transfer';
   }
 
-  const priced = validPaymentAmount(proof.amountSyp);
+  const localMarket = acceptsServiceCountry(proof.countryCode);
+  const priced = localMarket && validPaymentAmount(proof.amountSyp);
   const enterTransfer = priced && !reject && !proof.settlementRecorded;
   const canApprove = priced && (!proof.settlementRecorded || proof.canApprove);
   const mismatch =
@@ -179,13 +181,23 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
               review.reset();
             }}
           />
-          {ar ? 'طلب إيصال جديد مع توضيح السبب' : 'Reject this receipt and request a replacement'}
+          {priced
+            ? ar
+              ? 'طلب إيصال جديد مع توضيح السبب'
+              : 'Reject this receipt and request a replacement'
+            : ar
+              ? 'رفض الإيصال مع توضيح السبب'
+              : 'Reject this receipt with a reason'}
         </label>
         {!priced && (
           <p className="ap-notice ap-wait">
-            {ar
-              ? 'لا يوجد مبلغ معتمد بالليرة السورية لهذا الإيصال القديم. يمكن مراجعة الإيصال أو رفضه فقط.'
-              : 'This older receipt has no verified SYP amount. You can inspect or reject it only.'}
+            {!localMarket
+              ? ar
+                ? 'هذا الإيصال خارج سوق الخدمة المعتمد في سوريا. يمكن مراجعته أو رفضه فقط.'
+                : 'This receipt is outside the Syrian market. You can inspect or reject it only.'
+              : ar
+                ? 'لا يوجد مبلغ معتمد بالليرة السورية لهذا الإيصال القديم. يمكن مراجعة الإيصال أو رفضه فقط.'
+                : 'This older receipt has no verified SYP amount. You can inspect or reject it only.'}
           </p>
         )}
         {priced && !reject && !canApprove && (
@@ -352,7 +364,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
           <label>
             {reject
               ? ar
-                ? 'رسالة للمهني لتصحيح الإيصال وإعادة إرساله'
+                ? 'رسالة للمهني توضّح سبب الرفض'
                 : 'Reason shown to the provider'
               : ar
                 ? 'ملاحظة للمهني (اختياري)'

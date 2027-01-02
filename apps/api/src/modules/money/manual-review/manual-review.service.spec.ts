@@ -8,6 +8,8 @@ import { moneyCommandDigest } from '../application/money-command.service';
 import { ManualReviewService } from './manual-review.service';
 
 describe('R30 fresh authorization precedes command replay', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   function fixture() {
     const request = { paymentIntentId: 'intent', expectedVersion: 3 };
     const authority = { session: 'R30', mode: 'SANDBOX' };
@@ -32,7 +34,16 @@ describe('R30 fresh authorization precedes command replay', () => {
     const service = new ManualReviewService(
       transactions as unknown as TransactionRunner,
       permissions as unknown as PermissionResolverService,
-      {} as ManualRailConfiguration,
+      {
+        resolveBinding: jest.fn().mockResolvedValue({}),
+        instruction: jest.fn().mockResolvedValue({
+          market: 'SY',
+          currency: 'SAR',
+          minorUnitScale: 2,
+          maxAmountMinor: 10000n,
+          instructions: { ar: '١ ريال', en: '1 SAR' },
+        }),
+      } as unknown as ManualRailConfiguration,
       { record: jest.fn() } as unknown as AuditService,
       {} as NotificationsService,
     );
@@ -50,6 +61,67 @@ describe('R30 fresh authorization precedes command replay', () => {
       );
     return { call, permissions, tx, check, execute, service };
   }
+
+  it('keeps hosted foreign receipts reviewable for rejection only, without transfer instructions', async () => {
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'prod' });
+    const f = fixture();
+    f.permissions.resolveFreshForUser.mockResolvedValue(
+      new Set([
+        'money:review:read',
+        'money:receipt:review',
+        'money:receipt:view',
+        'money:receipt:settlement',
+      ]),
+    );
+    const intent = {
+      id: 'legacy',
+      method: 'SHAM_CASH',
+      currency: 'SAR',
+      totalMinor: 100n,
+      expiresAt: new Date(Date.now() + 60_000),
+      status: 'AWAITING_PAYMENT',
+      providerProfile: { userId: 'owner', deletedAt: null },
+      binding: { adapterId: 'hsm.manual.v1', mode: 'SANDBOX' },
+    };
+    const receipt = {
+      id: 'proof',
+      createdAt: new Date(),
+      submittedAt: new Date(),
+      mediaAsset: {
+        scanState: 'CLEAN',
+        uploadCompletedAt: new Date(),
+        deletedAt: null,
+        erasureStartedAt: null,
+      },
+    };
+    const tx = {
+      ...f.tx,
+      moneyPaymentIntent: { findUnique: jest.fn().mockResolvedValue(intent) },
+      moneyManualReview: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ currentReceiptId: receipt.id, state: 'IN_REVIEW' }),
+      },
+      moneyManualReceiptVersion: { findMany: jest.fn().mockResolvedValue([receipt]) },
+      moneyManualReviewDecision: { findMany: jest.fn().mockResolvedValue([]) },
+      moneyManualSettlement: { findMany: jest.fn().mockResolvedValue([]) },
+      moneyManualSettlementClaim: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaTx;
+    await expect(
+      f.service.detailInTransaction('reviewer', intent.id, true, tx),
+    ).resolves.toMatchObject({
+      instructions: null,
+      uploadPolicy: null,
+      availableActions: ['REJECT'],
+      amount: { currency: 'SAR', amountMinor: '100' },
+    });
+    await expect(f.service.editable(intent.id, tx)).rejects.toMatchObject({
+      details: { reason: 'OBLIGATION_NOT_EDITABLE' },
+    });
+    await expect(f.service.editable(intent.id, tx, undefined, true)).resolves.toMatchObject({
+      intent,
+    });
+  });
 
   it('returns the same immutable value without executing again', async () => {
     const f = fixture();

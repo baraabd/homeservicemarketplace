@@ -134,6 +134,7 @@ beforeEach(() => {
   mock.onGet(admin + '/payments').reply(200, { proofs: [] });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   client.clear();
   mock.restore();
@@ -594,6 +595,26 @@ describe('Provider country payments', () => {
       target: { files: [new File(['jpeg'], 'proof.jpg', { type: 'image/jpeg' })] },
     });
   }
+
+  it('blocks paid upgrades on a hosted foreign or unverified market, including manual review', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    mock.onGet(payments).reply(200, { ...account, manualReviewEnabled: true });
+    offer('SA', [bank]);
+    mount();
+    expect(await screen.findByText(/Paid subscriptions are available only in Syria/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Upgrade to Silver' })).toBeDisabled();
+    expect(screen.queryByText('Bank transfer')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
+
+  it('offers the local SYP method on a hosted Syrian account', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    offer('SY', [bank, mobile]);
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Upgrade to Silver' }));
+    expect(screen.getByAltText('Syriatel Cash transfer QR code')).toBeVisible();
+    expect(screen.queryByText('Bank transfer')).toBeNull();
+  });
 
   it('hides a legacy Apple Pay link in Syria even when the browser supports the wallet', async () => {
     vi.stubGlobal('isSecureContext', true);

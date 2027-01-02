@@ -32,10 +32,10 @@ const code = (fn: () => unknown): string => {
 };
 
 describe('K02 amount-unit contract', () => {
-  it('approves the four reviewed currencies at scale 2 and preserves the Saudi launch default', () => {
+  it('retains historical currency scales and uses SYP for the Syrian launch', () => {
     expect(AMOUNT_UNIT_CONTRACT_VERSION).toBe('hsm.amount-unit.v1');
     expect(APPROVED_CURRENCY_SCALES).toEqual({ SAR: 2, SYP: 2, SEK: 2, CAD: 2 });
-    expect(LAUNCH_CURRENCY).toBe('SAR');
+    expect(LAUNCH_CURRENCY).toBe('SYP');
     for (const currency of ['SAR', 'SYP', 'SEK', 'CAD'])
       expect(isApprovedCurrency(currency)).toBe(true);
     for (const other of [

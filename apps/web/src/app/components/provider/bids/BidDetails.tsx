@@ -4,6 +4,7 @@ import { Clock3, MapPin, Tag } from 'lucide-react';
 
 import { useLang } from '../../../i18n/LanguageContext';
 import { formatRelativeTime } from '../../../../lib/provider/available-jobs-adapter';
+import { visibleBid } from '../../../../lib/money/bid-price';
 import { formatWorkDuration } from '../../../../lib/format-work-duration';
 import { formatOffer } from '../bookings/booking-copy';
 import { RequestDistance } from '../RequestDistance';
@@ -18,7 +19,9 @@ export function BidDetails({ bid, title }: { bid: MyBidSummary; title: string })
   const { category } = request;
 
   const { icon: StatusIcon, tint, [lang]: statusLabel } = BID_DISPLAY[bid.status];
-  const offer = formatOffer(bid.amount, bid.currency, bid.amountScale, bid.pricingType, lang);
+  const offer = visibleBid(bid)
+    ? formatOffer(bid.amount, bid.currency, bid.amountScale, bid.pricingType, lang)
+    : null;
   const duration = formatWorkDuration(bid.responseTimeMinutes, lang);
 
   return (
@@ -70,10 +73,18 @@ export function BidDetails({ bid, title }: { bid: MyBidSummary; title: string })
         >
           <dt className="flex items-center gap-1.5 text-pv-label font-semibold text-pv-muted">
             <Tag size={15} aria-hidden="true" />
-            <span className="first-letter:uppercase">{offer.basis}</span>
+            <span className="first-letter:uppercase">
+              {offer?.basis ?? (ar ? 'السعر' : 'Price')}
+            </span>
           </dt>
           <dd className="mt-1 text-pv-heading min-[375px]:text-pv-title leading-6 font-extrabold text-pv-text tabular-nums wrap-anywhere">
-            <bdi dir="ltr">{offer.value}</bdi>
+            {offer ? (
+              <bdi dir="ltr">{offer.value}</bdi>
+            ) : ar ? (
+              'غير متاح للحجز'
+            ) : (
+              'Unavailable for booking'
+            )}
           </dd>
         </div>
         <div className="min-w-0 border-s border-pv-border px-2 min-[375px]:px-3 sm:px-4">

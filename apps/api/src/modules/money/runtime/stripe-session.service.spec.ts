@@ -24,7 +24,12 @@ function setup() {
   const bindings = { eventCommand: jest.fn().mockResolvedValue(command) };
   const retrieve = jest.fn().mockResolvedValue(raw);
   const sdk = { transport: jest.fn().mockResolvedValue({ paymentIntents: { retrieve } }) };
-  const config = { get: () => 'pk_test_' + randomBytes(16).toString('hex') };
+  const config = {
+    get: (key: string) =>
+      key === 'MONEY_STRIPE_PUBLISHABLE_KEY'
+        ? 'pk_test_' + randomBytes(16).toString('hex')
+        : process.env[key],
+  };
   const permissions = {
     resolveFreshForUser: jest.fn().mockResolvedValue(new Set(['money:purchase:self'])),
   };
@@ -39,6 +44,16 @@ function setup() {
   return { service, queries, bindings, retrieve, raw, sdk, permissions, command };
 }
 describe('G3 ephemeral Stripe session (transport doubles)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('withholds checkout credentials for an old USD attempt on a hosted server', async () => {
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'prod' });
+    const h = setup();
+    await expect(h.service.session('owner', 'attempt')).rejects.toMatchObject({
+      details: { reason: 'STRIPE_ATTEMPT_NOT_PAYABLE' },
+    });
+    expect(h.retrieve).not.toHaveBeenCalled();
+  });
   it('validates external binding and checks fresh authority before and after I/O', async () => {
     const h = setup();
     const result = await h.service.session('owner', 'attempt');

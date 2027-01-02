@@ -105,6 +105,7 @@ beforeEach(() => {
   mock = new MockAdapter(api);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   mock.restore();
 });
 
@@ -116,6 +117,26 @@ async function confirmBooking() {
 }
 
 describe('BidsScreen', () => {
+  it('only offers verified SYP quotes for new hosted bookings and preserves prior agreements', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    mock.onGet('/v1/me/requests/req-test-1/bids').reply(200, {
+      items: [
+        BID_OMAR,
+        { ...BID_OMAR, id: 'foreign', currency: 'SAR' },
+        { ...BID_OMAR, id: 'unknown', amountScale: null, currency: 'SYP' },
+        { ...BID_OMAR, id: 'historical', status: 'ACCEPTED', currency: 'CAD', amount: 900 },
+        { ...BID_KHALID, currency: 'SYP', amount: 45000 },
+      ],
+    });
+    renderScreen(LEAD);
+    const review = await screen.findByRole('button', { name: 'Review offer' });
+    expect(screen.queryByText(/USD|SAR|unverified legacy/)).toBeNull();
+    expect(screen.getByText(/CAD\s*9\.00/)).toBeVisible();
+    fireEvent.click(review);
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/SYP\s*450\.00/);
+    expect(mock.history.post).toHaveLength(0);
+  });
+
   it('disables confirmation if a refresh removed the offer being reviewed', async () => {
     const path = '/v1/me/requests/req-test-1/bids';
     mock.onGet(path).replyOnce(200, { items: [BID_OMAR] });

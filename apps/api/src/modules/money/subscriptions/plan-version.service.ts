@@ -15,6 +15,7 @@ import {
 import { TransactionRunner } from '../../../infrastructure/prisma/transaction.runner';
 import { AppError } from '../../../shared/errors/app-error';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
+import { isPurchaseCurrency, purchaseCurrencyWhere } from '../purchase-currency';
 import {
   parsePlanEntitlements,
   SUBSCRIPTION_CLOCK,
@@ -94,7 +95,7 @@ export class PlanVersionService {
             )
               throw invalid('Invalid plan cursor.');
             const anchor = await tx.subscriptionPlanVersion.findFirst({
-              where: { id: parsed.id, publishedAt: { lte: now } },
+              where: { id: parsed.id, ...purchaseCurrencyWhere(), publishedAt: { lte: now } },
               select: { id: true },
             });
             if (!anchor) throw invalid('Invalid plan cursor.');
@@ -105,6 +106,7 @@ export class PlanVersionService {
         }
         const rows = await tx.subscriptionPlanVersion.findMany({
           where: {
+            ...purchaseCurrencyWhere(),
             retiredAt: null,
             publishedAt: { lte: now },
             ...(after ? { id: { gt: after } } : {}),
@@ -145,7 +147,8 @@ export class PlanVersionService {
       typeof input.priceMinor !== 'bigint' ||
       input.priceMinor < 0n ||
       input.priceMinor > 9223372036854775807n ||
-      !/^[A-Z]{3}$/u.test(input.currency)
+      !/^[A-Z]{3}$/u.test(input.currency) ||
+      !isPurchaseCurrency(input.currency)
     ) {
       throw invalid('Invalid approved plan version.');
     }

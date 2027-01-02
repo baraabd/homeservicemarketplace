@@ -518,6 +518,37 @@ describe('BidsService', () => {
       return jest.fn().mockResolvedValueOnce(pre).mockResolvedValueOnce(post);
     }
 
+    it.each([
+      ['SA', 'SAR', 'SAR', 2],
+      ['SY', null, 'SYP', 2],
+      ['SY', 'SYP', 'SYP', null],
+      ['SY', 'SYP', 'SEK', 2],
+      ['SE', 'SYP', 'SYP', 2],
+    ] as const)(
+      'prevents a hosted booking for request %s/%s and offer %s scale %s',
+      async (countryCode, requestCurrency, currency, amountScale) => {
+        const runtime = jest.replaceProperty(process, 'env', {
+          ...process.env,
+          NODE_ENV: 'production',
+          APP_ENV: 'prod',
+        });
+        try {
+          const m = makeMocks({
+            requests: { findOwned: ownedRequest({ countryCode, currency: requestCurrency }) },
+            bids: { findOwned: pendingBid({ currency, amountScale }) },
+          });
+          await expect(makeService(m).accept('user-1', 'req-1', 'bid-1')).rejects.toMatchObject({
+            status: 409,
+            details: { reason: 'REQUEST_CURRENCY_MISMATCH' },
+          });
+          expect(m.bids.setStatusIf).not.toHaveBeenCalled();
+          expect(m.bookings.create).not.toHaveBeenCalled();
+        } finally {
+          runtime.restore();
+        }
+      },
+    );
+
     it('blocks a stale foreign bid on a Syrian request inside the acceptance lock', async () => {
       const m = makeMocks({
         requests: { findOwned: ownedRequest({ countryCode: 'SY', currency: 'SYP' }) },

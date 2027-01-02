@@ -41,6 +41,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   client.clear();
   mock.restore();
@@ -111,6 +112,17 @@ async function save() {
 }
 
 describe('Annual payment settings', () => {
+  it('keeps hosted setup in Syria even if an old catalog exposes foreign destinations', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    await start([payment]);
+    expect(screen.getByRole('heading', { name: 'Payment methods in Syria' })).toBeVisible();
+    expect(screen.queryByLabelText('Provider country')).toBeNull();
+    expect(screen.queryByText(/mada|Apple Pay/i)).toBeNull();
+    expect(button('Edit ShamCash')).toBeEnabled();
+    expect(button('Syriatel Cash')).toBeEnabled();
+    expect(mock.history.put).toHaveLength(0);
+  });
+
   it('shows the automatic review notice across countries with a shortcut to receipts', async () => {
     await start([payment], 'ar', true, false, true);
     expect(screen.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toBeVisible();
@@ -195,6 +207,8 @@ describe('Annual payment settings', () => {
     enableAndExplain();
     for (const invalid of [
       'http://payments.example.test',
+      'https://payments.example.test/{plan}?currency=SAR',
+      'https://payments.example.test/{plan}?ccy=%45UR',
       'https://{plan}.example.test',
       'https://user:pass@example.test',
       'https://buy.stripe.com/x',
@@ -209,6 +223,17 @@ describe('Annual payment settings', () => {
     expect(screen.getByText(/link in SYP only/)).toHaveAttribute('role', 'alert');
     const checkoutUrl = 'https://payments.example.test/{plan}?total={amountSyp}';
     fill('Approved checkout URL', checkoutUrl);
+    fill('Recipient name or account number', 'Operator SAR');
+    expect(screen.getByText('Use a recipient account in SYP only.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    expect(button('Save changes')).toBeDisabled();
+    fill('Recipient name or account number', 'Operator');
+    fill('English method name', 'Pay in USD');
+    expect(screen.getByLabelText('English method name')).toHaveAttribute('aria-invalid', 'true');
+    expect(button('Save changes')).toBeDisabled();
+    fill('English method name', 'Paymera');
     expect(screen.queryByLabelText(/exchange rate|per USD/i)).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     expect(await save()).toEqual({

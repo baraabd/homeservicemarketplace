@@ -52,6 +52,7 @@ beforeEach(() => {
   client = new QueryClient();
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   client.clear();
   mock.restore();
@@ -85,6 +86,22 @@ describe('Plan purchases in Finance', () => {
     manualApproval: true,
     manualReview: true,
   };
+
+  it.each([false, true])(
+    'prevents settlement and approval of a foreign receipt on a hosted API, even if settled=%s',
+    async (settlementRecorded) => {
+      vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+      await inspect({ ...proof, countryCode: 'SA', settlementRecorded, canApprove: true });
+      expect(screen.getByText(/outside the Syrian market/)).toBeVisible();
+      expect(
+        screen.queryByRole('button', {
+          name: /Approve payment|Record received transfer|Read numbers/,
+        }),
+      ).toBeNull();
+      expect(screen.getByRole('checkbox', { name: /Reject this receipt/ })).toBeEnabled();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
 
   it.each([false, true])(
     'limits old receipts without SYP to inspected rejection, even if settled=%s',

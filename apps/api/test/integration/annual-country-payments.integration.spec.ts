@@ -323,6 +323,34 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
     ]);
   });
 
+  it('allows only Syrian checkout on hosted deployments even with restored foreign destinations', async () => {
+    const foreign = await save(link);
+    const local = await save({
+      ...qr,
+      instructionsAr: 'الدفع بالليرة السورية',
+      instructionsEn: 'Pay in SYP',
+    });
+    const runtime = jest.replaceProperty(process, 'env', { ...process.env, APP_ENV: 'staging' });
+    try {
+      await write(link).expect(400);
+      await write({ ...qr, instructionsAr: 'ادفع ٥٠ ريال' }).expect(400);
+      await write({
+        ...link,
+        countryCode: 'SY',
+        checkoutUrl: 'https://example.invalid/pay?currency=EUR',
+      }).expect(400);
+      expect((await catalog(sy)).methods).toContainEqual(local);
+      expect((await catalog(sa)).methods).toEqual([]);
+      await submit(sa, foreign, receipt).expect(409);
+      await submit(sy, foreign, receipt).expect(409);
+      await pending(0);
+    } finally {
+      runtime.restore();
+      await save({ ...foreign, enabled: false });
+      await save({ ...local, enabled: false });
+    }
+  });
+
   it('filters by country, counts purchases and activates only inspected, independently verified receipts', async () => {
     const syria = await save({ ...qr, rail: 'SYRIATEL_CASH' });
     const saudi = await save(link);
@@ -355,6 +383,17 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       db.prisma.moneyPaymentIntent.findUniqueOrThrow({ where: { id } });
     expect((await intent(first)).method).toBe('SYRIATEL_CASH');
     expect((await intent(second)).method).toBe('MANUAL_EXTERNAL');
+    const hosted = jest.replaceProperty(process, 'env', { ...process.env, APP_ENV: 'staging' });
+    try {
+      await request(http)
+        .post(queue + '/' + second + '/settlement')
+        .set(actor(recorder))
+        .send({ transactionRef: 'T-102', amountSyp: 1_000_000 })
+        .expect(409);
+      expect((await intent(second)).status).toBe('PROCESSING');
+    } finally {
+      hosted.restore();
+    }
     await save({ ...saudi, enabled: false, nameEn: 'Archived' });
     const { proofs } = (await request(http).get(queue).set(actor(reviewer)).expect(200)).body;
     expect(proofs).toContainEqual(

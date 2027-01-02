@@ -277,6 +277,7 @@ export function GatewayFields({
             dir="auto"
             required={config.enabled}
             maxLength={128}
+            aria-invalid={!isSypPaymentText(config.recipientLabel)}
             value={config.recipientLabel}
             onChange={(e) => {
               setImportFailed(false);
@@ -292,6 +293,11 @@ export function GatewayFields({
             }}
           />
         </label>
+        {!isSypPaymentText(config.recipientLabel) && (
+          <p className="ap-notice ap-bad" role="alert">
+            {ar ? 'استخدم حساب مستلم بالليرة السورية فقط.' : 'Use a recipient account in SYP only.'}
+          </p>
+        )}
         {!method && !wallet && (
           <p className="ap-hint">
             {ar
@@ -401,7 +407,7 @@ export function GatewayFields({
             onChange={(e) => patch({ instructionsEn: e.target.value })}
           />
         </label>
-        {!validInstructions(config) && (
+        {(!isSypPaymentText(config.instructionsAr) || !isSypPaymentText(config.instructionsEn)) && (
           <p className="ap-notice ap-bad" role="alert">
             {ar
               ? 'اكتب تعليمات التحويل بالليرة السورية فقط في اللغتين.'

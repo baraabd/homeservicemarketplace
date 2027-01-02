@@ -1,19 +1,21 @@
-// K02 — the Saudi launch market and timezone-safe schedule conversion.
+import { LAUNCH_CURRENCY } from '../money/amount-unit';
+
+// K02 — the Syrian launch market and timezone-safe schedule conversion.
 //
 // A schedule is entered as a wall-clock date and time IN THE MARKET
-// (Asia/Riyadh), stored as a UTC instant, and shown back in the market's
+// (Asia/Damascus), stored as a UTC instant, and shown back in the market's
 // zone. The browser's own time zone never takes part: a seeker travelling
 // with a laptop set to Europe/Stockholm who picks "2026-11-04 00:30" for a
-// Riyadh job gets 2026-11-03T21:30:00.000Z stored, and sees "00:30" again.
+// Damascus job gets 2026-11-03T21:30:00.000Z stored, and sees "00:30" again.
 //
 // The conversion is generic (any IANA zone, DST included) and uses only
 // Intl, so it runs identically in Node and the browser.
 
 export const LAUNCH_MARKET = Object.freeze({
-  countryCode: 'SA',
-  timeZone: 'Asia/Riyadh',
-  dialCode: '+966',
-  currency: 'SAR',
+  countryCode: 'SY',
+  timeZone: 'Asia/Damascus',
+  dialCode: '+963',
+  currency: LAUNCH_CURRENCY,
 } as const);
 
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;

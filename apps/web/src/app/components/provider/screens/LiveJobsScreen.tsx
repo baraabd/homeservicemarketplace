@@ -15,13 +15,11 @@ import {
 } from '../../../hooks/provider/useAvailableRequests';
 import { useSubmitBid } from '../../../hooks/provider/useMyBids';
 import {
-  APPROVED_CURRENCY_SCALES,
   containsExternalContact,
-  isApprovedCurrency,
   annualPaymentCountry,
   normalizeDigits,
 } from '@homeservicemarketplace/contracts';
-import { bidPriceError } from '../../../../lib/money/bid-price';
+import { bidPriceError, canQuote } from '../../../../lib/money/bid-price';
 import { useSupportedMarkets } from '../../../hooks/provider/useSupportedMarkets';
 import { countryName } from '../../../features/provider-onboarding-v2/copy/market-copy';
 
@@ -98,11 +96,8 @@ function BiddingModal({
   const [done, setDone] = useState(false);
   const [submitError, setSubmitError] = useState<QuoteIssue | null>(null);
 
-  const quoteCurrency = request.currency;
-  const pricingAvailable =
-    isApprovedCurrency(quoteCurrency) &&
-    request.amountScale === APPROVED_CURRENCY_SCALES[quoteCurrency];
-  const currencyLabel = quoteCurrency ?? '—';
+  const pricingAvailable = canQuote(request);
+  const currencyLabel = pricingAvailable ? request.currency : '—';
 
   const L = {
     title: lang === 'ar' ? 'تقديم عرض' : 'Submit Offer',
@@ -161,7 +156,8 @@ function BiddingModal({
   };
 
   // Exact validation with the same rule the server applies — no float.
-  const priceError = price.trim() === '' ? null : bidPriceError(price, quoteCurrency ?? '');
+  const priceError =
+    !pricingAvailable || price.trim() === '' ? null : bidPriceError(price, request.currency);
   const showPriceError = priceTouched && priceError !== null;
   const cannotSubmit =
     invalidNote ||
@@ -988,11 +984,7 @@ export function LiveJobsScreen() {
   const mapControlsVisible = !sheetOpen && !detailReq && !biddingReq;
   const closeQuote = useCallback(() => setBiddingReq(null), []);
   const handleBidSubmit = async (input: BidFormSubmission) => {
-    if (
-      !biddingReq ||
-      !isApprovedCurrency(biddingReq.currency) ||
-      biddingReq.amountScale !== APPROVED_CURRENCY_SCALES[biddingReq.currency]
-    ) {
+    if (!biddingReq || !canQuote(biddingReq)) {
       throw new Error('The request quote currency is unavailable');
     }
     await submitBidMutation.mutateAsync({

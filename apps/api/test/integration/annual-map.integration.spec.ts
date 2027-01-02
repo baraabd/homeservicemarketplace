@@ -160,6 +160,37 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
           expect((await legacy.listAvailable(user, {})).items.map((row) => row.id).sort()).toEqual(
             expected,
           );
+          // A legacy row can be in range and match the provider's specialty.
+          // The live feed, notification query and bid write must all exclude it.
+          const currentId = P + 'eligible';
+          const runtime = jest.replaceProperty(process, 'env', {
+            ...process.env,
+            NODE_ENV: 'production',
+            APP_ENV: 'staging',
+          });
+          try {
+            const changeCurrency = (currency: string | null) =>
+              tx.serviceRequest.update({ where: { id: currentId }, data: { currency } });
+            await changeCurrency(null);
+            expect((await feed.list(user, {})).items.map((row) => row.id)).toEqual([
+              P + 'scheduled',
+            ]);
+            expect((await legacy.listAvailable(user, {})).items.map((row) => row.id)).toEqual([
+              P + 'scheduled',
+            ]);
+            expect(await requests.findForFanout(currentId, tx)).toBeNull();
+            await expect(feed.detail(user, currentId)).rejects.toMatchObject({ status: 404 });
+            await expect(bidFor('eligible')).rejects.toMatchObject({ status: 404 });
+            expect(await tx.bid.count({ where: { requestId: currentId } })).toBe(0);
+            await changeCurrency('SYP');
+            expect(await requests.findForFanout(currentId, tx)).not.toBeNull();
+            await expect(feed.detail(user, currentId)).resolves.toMatchObject({
+              currency: 'SYP',
+              amountScale: 2,
+            });
+          } finally {
+            runtime.restore();
+          }
           expect((await feed.list(user, { category: secondary })).items).toEqual([]);
           for (const id of ['delayed', 'too-far', 'secondary', 'private', 'foreign']) {
             await expect(feed.detail(user, P + id)).rejects.toMatchObject({ status: 404 });
