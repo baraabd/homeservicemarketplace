@@ -3,7 +3,7 @@
 # Supply only runtime secrets via Coolify, never via Docker build arguments.
 services:
   tlsinit:
-    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:629201ac79fe264b66ee6f34b7de798dce4efc052f0f78ffd149d78cf5b17208"
+    image: "ghcr.io/baraabd/bamrak-tlsinit@sha256:560d52d0234ebe4f5a9a3d73994c36cf26b41ce505cca3ea4b5b028be60fed46"
     networks: [bootstrap]
     restart: "no"
     exclude_from_hc: true
@@ -89,7 +89,7 @@ services:
         SQL
 
   migrate:
-    image: "ghcr.io/baraabd/bamrak-migrate@sha256:00fab4b2467b832bc73a81d0e95f1ce3400deff97de4cd6837598d11ae2fdfb0"
+    image: "ghcr.io/baraabd/bamrak-migrate@sha256:caaf027b3f7197acaec8f89bce2ed657d19b1bab4cb8af2939cdec495b7ec32b"
     restart: "no"
     exclude_from_hc: true
     volumes:
@@ -152,7 +152,7 @@ services:
   api:
     command: ["sh", "-ec", 'if [ "$$APP_ENV" = prod ]; then node deploy/check-runtime.cjs /app --release; fi; exec node dist/main.js']
     networks: [default, scanner]
-    image: "ghcr.io/baraabd/bamrak-api@sha256:3066dbef62717de3db76193869e1bca590b4c56374778da0c4b301fa7b5f4517"
+    image: "ghcr.io/baraabd/bamrak-api@sha256:a597ae4ae233839d90b61c39c6718bcba7db2e8f29c99744fb66ee3e2f0c4d76"
     restart: unless-stopped
     depends_on:
       grants:
@@ -330,7 +330,7 @@ services:
 
 
   backup:
-    image: "ghcr.io/baraabd/bamrak-backup@sha256:3106226507377239d15e23254e7469be89a3b26dc29cecd835ccd74e11658179"
+    image: "ghcr.io/baraabd/bamrak-backup@sha256:119a3790ff1097e74673a8719c742799dc13880e6e32306c78c390cf10253ce9"
     restart: unless-stopped
     depends_on:
       grants:
