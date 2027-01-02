@@ -87,6 +87,9 @@ export function publicHtml(template: string, page: SearchPage, origin: string) {
     '<h1>' + escape(page.heading) + '</h1><p>' + escape(page.description) + '</p>',
     ...page.sections.map((s) => '<h2>' + escape(s.heading) + '</h2><p>' + escape(s.text) + '</p>'),
     '<nav style="display:flex;flex-wrap:wrap;gap:1rem">',
+    ...(page.path === '/cities/aleppo'
+      ? ['<a href="/cities/aleppo/neighborhoods">دليل أحياء حلب</a>']
+      : []),
     ...(page.path === '/guides' ? ['<a href="/guides-archive">فهرس جميع المقالات</a>'] : []),
     ...page.links.map((l) => '<a href="' + escape(l.href) + '">' + escape(l.label) + '</a>'),
     '</nav></article>',

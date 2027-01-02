@@ -146,6 +146,7 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
     addressId: null,
     addressSnapshot: { label: null, line1: 'a', city: 'b', country: 'cc', lat: null, lng: null },
     locationCityKey: null,
+    verifiedNeighborhoodId: null,
     locationLat: null,
     locationLng: null,
     createdAt: new Date('2026-04-28T00:00:00.000Z'),
