@@ -13,6 +13,8 @@ export const reauthenticate = (ar: boolean) =>
 
 export function passkeyError(error: unknown, ar: boolean) {
   const { code, status } = extractAuthError(error);
+  if (status === 401)
+    return ar ? 'انتهت الجلسة. سجّل الدخول مجددًا.' : 'Your session expired. Sign in again.';
   if (code === 'OWNER_PASSKEY_REAUTH_REQUIRED') return reauthenticate(ar);
   if (code === 'OWNER_PASSKEY_LIMIT')
     return ar ? 'بلغت الحد الأقصى وهو خمسة مفاتيح.' : 'You already have five passkeys.';
@@ -25,15 +27,29 @@ export function passkeyError(error: unknown, ar: boolean) {
       ? 'انتهت صلاحية الطلب أو تعذّر التحقق من المفتاح. ابدأ الإجراء من جديد.'
       : 'The request expired or the key could not be verified. Start the action again.';
   if (status === 429) return ar ? 'انتظر قليلًا ثم حاول مجددًا.' : 'Wait a moment and try again.';
-  if (
-    error instanceof ApprovalCancelled ||
-    (error instanceof Error && ['AbortError', 'NotAllowedError'].includes(error.name))
-  ) {
+  const name = error instanceof Error || error instanceof DOMException ? error.name : '';
+  if (name === 'TimeoutError')
+    return ar
+      ? 'انتهت مهلة التأكيد. أعد المحاولة لفتح نافذة أمان جديدة.'
+      : 'The confirmation expired. Try again to open a new security prompt.';
+  if (name === 'NotAllowedError')
+    return ar
+      ? 'لم يكتمل التأكيد على جهازك. ربما أُغلقت النافذة أو انتهت المهلة. أعد المحاولة واختر وسيلة تحقق متاحة.'
+      : 'Your device did not confirm. The prompt may have closed or timed out. Try again and choose an available verification method.';
+  if (name === 'SecurityError')
+    return ar
+      ? 'تعذّر فتح نافذة الأمان. افتح الموقع مباشرة في متصفح آمن ثم أعد المحاولة.'
+      : 'Could not open the security prompt. Open the secure site directly in your browser and try again.';
+  if (name === 'NotSupportedError' || name === 'ConstraintError')
+    return ar
+      ? 'تعذّر استخدام وسيلة التحقق هذه. تأكد من إعداد قفل الجهاز أو اختر جهازًا آخر يدعم مفاتيح المرور.'
+      : 'This method is unavailable. Check your screen lock or use another device that supports passkeys.';
+  if (error instanceof ApprovalCancelled || name === 'AbortError') {
     return ar
       ? 'لم يكتمل التحقق. لم يُنفّذ الطلب.'
       : 'Verification stopped. Your request was not submitted.';
   }
-  if (error instanceof Error && error.name === 'InvalidStateError')
+  if (name === 'InvalidStateError')
     return ar
       ? 'هذا المفتاح مسجّل بالفعل. اختر مفتاحًا آخر.'
       : 'This key is already registered. Choose another key.';

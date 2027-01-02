@@ -585,6 +585,10 @@ test.describe.serial('R08 Provider V2 all-field authority — real browser, API 
 
     const surface = page.getByTestId('service-area-map').locator('.leaflet-container');
     await expect(surface).toBeVisible();
+    // Saving the city can finish before the map accepts clicks at its new centre.
+    await expect(page.getByTestId('service-area-focus')).toContainText(CITY);
+    await expect(surface).toHaveAttribute('aria-busy', 'false');
+    await expect(page.getByTestId('service-area-use-centre')).toBeEnabled();
     const box = await surface.boundingBox();
     expect(box).not.toBeNull();
     const pinned = await acknowledged(
