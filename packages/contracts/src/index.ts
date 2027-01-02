@@ -69,6 +69,8 @@ export {
   technicalHttpFailureCode,
 } from './technical-routing';
 export type * from './technical-startup';
+export { SPLASH_DURATION, readSplashDuration } from './startup';
+export type { AppStartupResponse } from './startup';
 export { ADMIN_AUDIT_CATEGORIES, adminAuditCategory } from './admin/audit';
 export { GUEST_FUNNEL_STEPS } from './guest-funnel';
 export type * from './guest-funnel';

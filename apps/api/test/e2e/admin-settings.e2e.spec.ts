@@ -19,9 +19,11 @@ import request from 'supertest';
 
 import { AppConfigService } from '../../src/config/app-config.service';
 import { AllExceptionsFilter } from '../../src/infrastructure/http/all-exceptions.filter';
+import { PlatformSettingRepository } from '../../src/infrastructure/persistence/settings/platform-setting.repository';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service';
 import { AdminSettingsController } from '../../src/modules/admin/settings/admin-settings.controller';
 import { AdminSettingsService } from '../../src/modules/admin/settings/admin-settings.service';
+import { AppStartupController } from '../../src/modules/admin/settings/app-startup.controller';
 import { CsrfGuard } from '../../src/modules/iam/authentication/guards/csrf.guard';
 import { JwtAuthGuard } from '../../src/modules/iam/authentication/guards/jwt-auth.guard';
 import { AppError } from '../../src/shared/errors/app-error';
@@ -37,6 +39,7 @@ function makeConfig(): AppConfigService {
   } as unknown as AppConfigService;
 }
 
+const findByKey = jest.fn();
 const settingsService = {
   getBulk: jest.fn(),
   updateBulk: jest.fn(),
@@ -68,9 +71,10 @@ class FakeCsrfGuard {
 async function bootApp(): Promise<INestApplication> {
   const config = makeConfig();
   @Module({
-    controllers: [AdminSettingsController],
+    controllers: [AdminSettingsController, AppStartupController],
     providers: [
       Reflector,
+      { provide: PlatformSettingRepository, useValue: { findByKey } },
       { provide: AdminSettingsService, useValue: settingsService },
       // K06 — CurrentAdminGuard re-reads live admin membership. Here it follows the
       // fake user's claim unless a test removes the membership (liveAdmin = false).
@@ -137,6 +141,31 @@ describe('AdminSettings (e2e) — Sprint 6.5 refined', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     fakeAuthedUser = null;
+  });
+
+  describe('anonymous GET /v1/app/startup', () => {
+    it('reads only the splash setting and returns its current value without metadata', async () => {
+      for (const value of [0, 7, 10]) {
+        findByKey.mockResolvedValueOnce({ value, updatedBy: 'admin-1' });
+        await request(app.getHttpServer())
+          .get('/v1/app/startup?key=auth.otpChannel')
+          .expect('Cache-Control', 'no-store')
+          .expect(200, { splashDurationSeconds: value });
+      }
+      expect(findByKey).toHaveBeenCalledTimes(3);
+      expect(findByKey).toHaveBeenCalledWith('app.splashDurationSeconds');
+      expect(settingsService.getBulk).not.toHaveBeenCalled();
+    });
+
+    it.each([null, { value: -1 }, { value: 11 }, { value: 1.5 }, { value: '5' }])(
+      'defaults to three seconds for absent or invalid storage %j',
+      async (row) => {
+        findByKey.mockResolvedValueOnce(row);
+        await request(app.getHttpServer())
+          .get('/v1/app/startup')
+          .expect(200, { splashDurationSeconds: 3 });
+      },
+    );
   });
 
   describe('auth gating', () => {

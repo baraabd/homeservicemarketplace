@@ -58,6 +58,7 @@ import { AdminAuditController } from './audit/admin-audit.controller';
 import { AdminNotificationsController } from './notifications/admin-notifications.controller';
 import { AdminSettingsController } from './settings/admin-settings.controller';
 import { AdminSettingsService } from './settings/admin-settings.service';
+import { AppStartupController } from './settings/app-startup.controller';
 import { AdminCategoryApplicationsController } from './category-applications/admin-category-applications.controller';
 import { AdminCategoryApplicationsService } from './category-applications/admin-category-applications.service';
 import { AdminAccessRequestsController } from './access-requests/admin-access-requests.controller';
@@ -139,6 +140,7 @@ import { PortfolioMediaModule } from '../media/portfolio-media.module';
     AdminAnalyticsController,
     AdminFinancialsController,
     AdminSettingsController,
+    AppStartupController,
     AdminAuditController,
     AdminNotificationsController,
     AdminCategoryApplicationsController,

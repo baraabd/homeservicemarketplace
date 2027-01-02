@@ -160,6 +160,50 @@ describe('AdminSettingsService.getBulk', () => {
   });
 });
 
+describe('startup splash duration', () => {
+  const key = 'app.splashDurationSeconds';
+
+  it('exposes an editable integer and tracks changes through the normal settings history', async () => {
+    const m = makeMocks();
+    const service = makeService(m);
+    const initial = await service.getBulk();
+    expect(initial.values[key]).toBe(3);
+    expect(initial.schema.find((field) => field.key === key)).toMatchObject({
+      type: 'integer',
+      default: 3,
+      min: 0,
+      max: 10,
+      inEffect: true,
+    });
+
+    for (const value of [0, 10]) {
+      const saved = await service.updateBulk('admin-1', { [key]: value });
+      expect(saved.values[key]).toBe(value);
+      expect(saved.changedKeys).toEqual([key]);
+    }
+    expect(m.history.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({ key, previousValue: 0, newValue: 10, changedBy: 'admin-1' }),
+      expect.anything(),
+    );
+    expect(m.audit.record).toHaveBeenCalledTimes(2);
+    await service.remove('admin-1', key);
+    expect((await service.getBulk()).values[key]).toBe(3);
+  });
+
+  it.each([-1, 11, 0.1, '4', null, false])(
+    'rejects %j on both write paths without storing a fallback',
+    async (value) => {
+      const m = makeMocks();
+      const service = makeService(m);
+      const error = { status: 400, code: 'VALIDATION_ERROR' };
+      await expect(service.updateBulk('admin-1', { [key]: value })).rejects.toMatchObject(error);
+      await expect(service.upsert('admin-1', key, value)).rejects.toMatchObject(error);
+      expect(m.settings.upsert).not.toHaveBeenCalled();
+      expect(m.history.append).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('AdminSettingsService — live admin standing (K06)', () => {
   it.each([
     [
