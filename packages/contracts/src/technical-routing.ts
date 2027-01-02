@@ -38,6 +38,7 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'analytics',
   'analyze',
   'annual-plans',
+  'app',
   'applications',
   'approval',
   'approvals',
