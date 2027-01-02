@@ -1,14 +1,14 @@
 {
   "images": {
-    "api": "ghcr.io/baraabd/bamrak-api@sha256:0b5457568cb278f734d7f844a0a6a2889dc805ea012c525cfb6447c20362eeb3",
-    "backup": "ghcr.io/baraabd/bamrak-backup@sha256:45068843e7933dfbc4d259f7a07a5f2fc20e0ce409bbb0c45845ead355a41419",
-    "migrate": "ghcr.io/baraabd/bamrak-migrate@sha256:f5250f27a237f805d2445e539eca0dc16506c0b247d158e6325d3b3bcdfdfafa",
+    "api": "ghcr.io/baraabd/bamrak-api@sha256:3066dbef62717de3db76193869e1bca590b4c56374778da0c4b301fa7b5f4517",
+    "backup": "ghcr.io/baraabd/bamrak-backup@sha256:3106226507377239d15e23254e7469be89a3b26dc29cecd835ccd74e11658179",
+    "migrate": "ghcr.io/baraabd/bamrak-migrate@sha256:00fab4b2467b832bc73a81d0e95f1ce3400deff97de4cd6837598d11ae2fdfb0",
     "postgres": "postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
     "redis": "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
-    "tlsinit": "ghcr.io/baraabd/bamrak-tlsinit@sha256:f53ab547db2c47ac8744ea1ac9e60aaf17e2368eb250975c1228ce9667e26415",
-    "web": "ghcr.io/baraabd/bamrak-web@sha256:478a98026663495348131dc5977274dd80e1ca489e1f1ad9004b197caaf29af7"
+    "tlsinit": "ghcr.io/baraabd/bamrak-tlsinit@sha256:629201ac79fe264b66ee6f34b7de798dce4efc052f0f78ffd149d78cf5b17208",
+    "web": "ghcr.io/baraabd/bamrak-web@sha256:7641cb4bfb61af2bf62451d03a3d58225d81ef46e99f9eed8dd601cfd25936f0"
   },
   "repository": "baraabd/homeservicemarketplace",
   "schema": 1,
-  "sourceSha": "add064b864ff97b827500e04d9df698c06d44991"
+  "sourceSha": "cc76f57e8f10ffe6944ede2e3289ead9d93aa752"
 }
