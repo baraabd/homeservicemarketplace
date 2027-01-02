@@ -43,6 +43,10 @@ describe('K02 legal copy', () => {
       ar: '235b40bce5e04ea32a19323c25eccaa3075c7698422e1a493e0f34d10d78f760',
       en: '770907b09fefaa93ad0c5dc6e143e1ca9a61eb11030a62818890804e44b33201',
     },
+    'sy-terms-2027-01-02.v1': {
+      ar: 'c3deab736245813b128a5e724f11db7d231dd09739bda7ec0ea9d40321a8cf78',
+      en: '78d66f85bc02251c957086cf8d2d522739a9e676d306a9de68a5f5e6c396e269',
+    },
   };
   // Each owner decision covers only the corresponding text and version.
   // Keep the earlier fingerprints and approval references for the record.
@@ -51,6 +55,7 @@ describe('K02 legal copy', () => {
     'ksa-privacy-2026-11-29.v1': 'HSM-LEGAL-OWNER-2026-11-29-01',
     'ksa-terms-2027-01-01.v1': 'HSM-LEGAL-OWNER-2027-01-01-01',
     'ksa-privacy-2027-01-01.v1': 'HSM-LEGAL-OWNER-2027-01-01-01',
+    'sy-terms-2027-01-02.v1': 'HSM-LEGAL-OWNER-2027-01-02-01',
   };
   it.each(['terms', 'privacy'] as const)(
     'binds both translations to the published %s version',
@@ -122,10 +127,14 @@ describe('K02 legal copy', () => {
     expect(isApprovedLegalDocument({ ...fixture, status: 'DRAFT' })).toBe(false);
   });
 
-  it('states the launch money scope: no booking funds collected, no booking fee', () => {
+  it('names Syria and the Syrian pound in both translations and preserves the booking policy', () => {
     const terms = JSON.stringify(LEGAL_PAGES.terms.en);
     expect(terms).toMatch(/does not collect, hold or pay out the price of a booking/);
-    expect(terms).toMatch(/Saudi riyals \(SAR\)/);
+    expect(LEGAL_PAGES.terms.en.summary).toContain('in Syria.');
+    expect(LEGAL_PAGES.terms.ar.summary).toContain('في سوريا.');
+    expect(terms).toContain('Syrian pounds (SYP)');
+    expect(JSON.stringify(LEGAL_PAGES.terms.ar)).toContain('بالليرة السورية');
+    expect(JSON.stringify(LEGAL_PAGES.terms)).not.toMatch(/Saudi|السعودي|SAR|USD|دولار/);
     // Phone numbers are not claimed to be SMS-verified.
     expect(terms).toMatch(/not verified by text message/);
   });
