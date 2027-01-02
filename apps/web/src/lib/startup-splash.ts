@@ -17,7 +17,9 @@ function firstLaunch() {
 export function prepareSplash(native: boolean) {
   const root = document.getElementById('root');
   const splash = document.getElementById('startup-loading');
-  const launcher = /^\/(?:select|home|provider|admin)?\/?$/u.test(location.pathname);
+  // Role dashboards are also destinations of sign-in, notifications and
+  // cross-tab links. Never take focus away from those working screens.
+  const launcher = ['/', '/select', '/select/'].includes(location.pathname);
   if (!root || !splash || (!native && !launcher) || !firstLaunch()) return;
 
   const started = performance.now();

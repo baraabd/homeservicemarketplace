@@ -76,10 +76,23 @@ describe('public startup policy', () => {
     expect(root.classList.contains('startup-pending')).toBe(false);
   });
 
-  it('leaves web deep links alone and releases a failed native launch for retry', async () => {
+  it.each(['/home', '/admin', '/provider', '/requests/123', '/cities/aleppo'])(
+    'never blocks work or keyboard focus when opening %s directly',
+    (path) => {
+      history.replaceState(null, '', path);
+      const root = document.getElementById('root')!;
+      const action = document.createElement('button');
+      root.append(action);
+      action.focus();
+      expect(prepareSplash(false)).toBeUndefined();
+      expect(request).not.toHaveBeenCalled();
+      expect(root.classList.contains('startup-pending')).toBe(false);
+      expect(document.activeElement).toBe(action);
+    },
+  );
+
+  it('releases a failed native launch for retry', async () => {
     history.replaceState(null, '', '/requests/123');
-    expect(prepareSplash(false)).toBeUndefined();
-    expect(request).not.toHaveBeenCalled();
     request.mockResolvedValue(Response.json({ splashDurationSeconds: 10 }));
     const launch = prepareSplash(true)!;
     launch.hold();

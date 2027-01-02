@@ -53,8 +53,8 @@ export function SplashDurationSetting({
         </div>
         <p id="splash-help" className="ar-muted py-3">
           {ar
-            ? 'تُطبّق هذه المدة مرة واحدة عند تشغيل التطبيق أو فتحه في علامة تبويب جديدة. قد يبقى الشعار أطول حتى يكتمل التحميل.'
-            : 'This minimum applies once per app launch or new browser tab. The logo may stay longer if loading takes more time.'}
+            ? 'تُطبّق هذه المدة مرة واحدة عند تشغيل التطبيق أو فتح صفحة البداية في تبويب جديد. قد يبقى الشعار أطول حتى يكتمل التحميل.'
+            : 'This minimum applies once per app launch or when opening the start page in a new tab. The logo may stay longer if loading takes more time.'}
         </p>
         <fieldset disabled={disabled} className="min-w-0">
           <legend className="sr-only">{ar ? 'تعديل المدة' : 'Adjust duration'}</legend>
