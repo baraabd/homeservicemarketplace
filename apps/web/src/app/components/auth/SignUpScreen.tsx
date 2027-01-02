@@ -4,7 +4,7 @@ import { authFailure, progress } from '../../../lib/tracking/registration';
 import { getChoice, observeChoice } from '../../../lib/tracking/consent';
 import { Suspense, lazy, useSyncExternalStore, useEffect, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Mail, User } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   CURRENT_LEGAL_DOCUMENTS,
   DEFAULT_AUTH_OTP_CHANNEL,
@@ -87,7 +87,7 @@ export function SignUpScreen({
   experience = AUTH_EXPERIENCES[DEFAULT_EXPERIENCE_ID],
 }: SignUpProps) {
   const { t, lang } = useLang();
-  const queryClient = useQueryClient();
+
   const role = experience.id === 'provider' ? 'provider' : 'customer';
   const consent = useSyncExternalStore(observeChoice, getChoice);
   const track = consent.analytics && experience.id !== 'admin';
@@ -145,6 +145,7 @@ export function SignUpScreen({
 
   const phoneNumber = toE164Phone(countryCode, localNumber);
   const configurationReady = configuration.status === 'ready';
+  const onChannelChanged = configurationReady ? configuration.onChannelChanged : undefined;
   const canStep1 =
     configurationReady &&
     name.trim().length > 2 &&
@@ -193,6 +194,7 @@ export function SignUpScreen({
           throw new Error('The verification request could not be confirmed.');
         if (track) void progress(role, 'otp_sent');
         clearSignupDraft();
+        if (configurationReady) configuration.bindChallenge?.(channel);
         setChallenge({ ...issued, channel: issued.channel ?? channel });
         setExpiresAt(Date.now() + issued.expiresInSeconds * 1000);
         setCodeRevision((current) => current + 1);
@@ -202,15 +204,8 @@ export function SignUpScreen({
         setStep(3);
       } catch (err: unknown) {
         if (track) authFailure(role, false, err);
-        if (extractAuthError(err).code === 'AUTH_CHANNEL_CHANGED') {
-          await queryClient.invalidateQueries({ queryKey: ['auth', 'config'] });
-          setStep(1);
-          setSignUpError(
-            lang === 'ar'
-              ? 'تغيرت طريقة التحقق. راجع بيانات التواصل ثم تابع.'
-              : 'The verification method changed. Review your contact details to continue.',
-          );
-        } else if (legalRefusalReason(err) === 'LEGAL_VERSION_STALE') {
+        if (extractAuthError(err).code === 'AUTH_CHANNEL_CHANGED') return onChannelChanged?.();
+        if (legalRefusalReason(err) === 'LEGAL_VERSION_STALE') {
           // The policy changed while the form was open: the box is cleared
           // so the person accepts the version they can now read.
           setAcceptance(null);
@@ -251,6 +246,7 @@ export function SignUpScreen({
     } catch (err: unknown) {
       const failure = extractAuthError(err);
       if (track) authFailure(role, true, err);
+      if (failure.code === 'AUTH_CHANNEL_CHANGED') return onChannelChanged?.();
       setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
@@ -261,9 +257,11 @@ export function SignUpScreen({
     }
   };
 
+  const deliveryAvailable = challenge?.channel !== 'whatsapp' || whatsappAvailable;
   const handleOtpResend = async () => {
     if (
       !challenge ||
+      !deliveryAvailable ||
       requestFlight.current ||
       otpRecovery !== null ||
       (expiresAt !== undefined && Date.now() >= expiresAt)
@@ -285,6 +283,7 @@ export function SignUpScreen({
     } catch (err: unknown) {
       const failure = extractAuthError(err);
       if (track) authFailure(role, false, err);
+      if (failure.code === 'AUTH_CHANNEL_CHANGED') return onChannelChanged?.();
       setOtpError({ ...failure, kind: 'resend' });
       const recovery = otpRecoveryAction(err, 'resend');
       if (recovery) setOtpRecovery(recovery);
@@ -297,6 +296,7 @@ export function SignUpScreen({
 
   const restartRegistration = () => {
     if (requestFlight.current) return;
+    if (configurationReady) configuration.bindChallenge?.();
     setChallenge(null);
     setExpiresAt(undefined);
     setOtpError(undefined);
@@ -459,7 +459,7 @@ export function SignUpScreen({
                 hint={t('nameOnId')}
               />
 
-              {!onVerifiedSignup && channel === 'whatsapp' && (
+              {configurationReady && !onVerifiedSignup && channel === 'whatsapp' && (
                 <PhoneIdentityField
                   experience={experience.id}
                   countryCode={countryCode}
@@ -606,8 +606,8 @@ export function SignUpScreen({
               expiresAt={expiresAt}
               codeRevision={codeRevision}
               onVerify={handleOtpVerify}
-              onResend={handleOtpResend}
-              onRequestNewCode={restartRegistration}
+              onResend={deliveryAvailable ? handleOtpResend : undefined}
+              onRequestNewCode={deliveryAvailable ? restartRegistration : undefined}
               isVerifying={isVerifying}
               isResending={isResending}
               verifyError={otpError}

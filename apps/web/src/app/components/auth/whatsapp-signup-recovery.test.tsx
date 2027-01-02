@@ -67,7 +67,7 @@ describe.each(['en', 'ar'] as const)('WhatsApp signup recovery (%s)', (lang) => 
       target: { value: 'Ada Lovelace' },
     });
     fireEvent.change(
-      screen.getByLabelText(
+      await screen.findByLabelText(
         lang === 'ar' ? 'رقم الهاتف المسجل في واتساب' : 'WhatsApp phone number',
       ),
       { target: { value: phoneNumber } },

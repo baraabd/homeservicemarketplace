@@ -61,6 +61,17 @@ export function AccountSignInSettings() {
           ? 'رقم التواصل في الملف الشخصي منفصل؛ تغييره لا يغيّر رقم تسجيل الدخول.'
           : 'Your profile contact number is separate; editing it does not change your sign-in number.'}
       </p>
+      {configurationConfirmed && config.isSuccess && config.data.loginMode !== 'both' && (
+        <p className="mt-2 text-sm leading-6 text-slate-700 dark:text-slate-200">
+          {config.data.loginMode === 'email'
+            ? ar
+              ? 'الدخول متاح حاليًا بالبريد الإلكتروني فقط، حتى لو وثّقت رقم واتساب.'
+              : 'Only email is enabled for sign-in, even if you verify your WhatsApp number.'
+            : ar
+              ? 'الدخول متاح حاليًا عبر واتساب فقط، حتى لو وثّقت بريدك الإلكتروني.'
+              : 'Only WhatsApp is enabled for sign-in, even if you verify your email.'}
+        </p>
+      )}
       {isDegraded && (
         <p role="alert" className="mt-3 text-sm text-amber-800 dark:text-amber-200">
           {ar
@@ -121,8 +132,8 @@ export function AccountSignInSettings() {
                 className="mt-4 text-sm leading-6 text-slate-600 dark:text-slate-300"
               >
                 {ar
-                  ? 'ربط واتساب غير متاح مؤقتًا. يمكنك متابعة استخدام بريدك الإلكتروني أو ربطه.'
-                  : 'WhatsApp linking is temporarily unavailable. You can keep using or link your email.'}
+                  ? 'ربط واتساب غير متاح مؤقتًا. يمكنك توثيق بريدك الإلكتروني.'
+                  : 'WhatsApp linking is temporarily unavailable. You can still verify your email.'}
               </p>
             )}
             <AccountContactEnrollment

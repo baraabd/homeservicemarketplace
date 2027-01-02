@@ -216,7 +216,7 @@ export function EmailOtpPanel({
         </Button>
       )}
 
-      {!expired && (
+      {!expired && onResend && (
         <button
           type="button"
           aria-busy={!!isResending}
@@ -236,7 +236,14 @@ export function EmailOtpPanel({
               : 'Resend code'}
         </button>
       )}
-      {!expired && resendLimitReached && (
+      {!expired && !onResend && (
+        <p role="status" className="text-sm leading-6 text-slate-700">
+          {lang === 'ar'
+            ? 'إعادة إرسال الرمز عبر واتساب غير متاحة مؤقتًا. يمكنك استخدام الرمز الذي وصلك قبل انتهاء صلاحيته.'
+            : 'WhatsApp resend is temporarily unavailable. You can still use the code you received before it expires.'}
+        </p>
+      )}
+      {!expired && onResend && resendLimitReached && (
         <p className="text-sm text-slate-600">
           {lang === 'ar'
             ? 'وصلت إلى حد طلبات هذا الرمز. انتظر انتهاء صلاحيته، ثم اطلب رمزًا جديدًا.'
@@ -254,7 +261,7 @@ export function EmailOtpPanel({
           {restartLabel ?? (lang === 'ar' ? 'بدء تسجيل الدخول مجدداً' : 'Start sign-in again')}
         </button>
       )}
-      {resendNotice && !expired && (
+      {resendNotice && !expired && onResend && (
         <p role="status" className="text-slate-500" style={{ fontSize: '12px' }}>
           {resendNotice}
         </p>

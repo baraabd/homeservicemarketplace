@@ -27,8 +27,7 @@ import type {
 import { STAFF_AREAS, validStaffRoles } from '../../../../../../packages/contracts/src/staff';
 import { LanguageProvider, LangToggle, useLang } from '../../i18n/LanguageContext';
 import { useAuth } from '../../../lib/auth-provider';
-import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
-import { LoginScreen } from '../../components/auth/AuthScreens';
+import { TeamSignIn } from '../../components/auth/TeamSignIn';
 import { BrandMark } from '../../components/BrandMark';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { isTechnicalOnlySession } from '../../../lib/technical-access';
@@ -60,7 +59,7 @@ const icons = {
 function StaffLogin() {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const { login, verifyOtp, resendOtp, logoutState } = useAuth();
+  const { logoutState } = useAuth();
   return (
     <main className="st-login">
       <section>
@@ -72,20 +71,11 @@ function StaffLogin() {
           <h1>{ar ? 'بوابة الموظفين' : 'Staff sign-in'}</h1>
           <p>
             {ar
-              ? 'استخدم بريد العمل المرتبط بالدعوة. إدخال رمز التحقق لأول مرة يؤكد قبولك للدعوة.'
-              : 'Use the email address on your invitation. Verifying your code for the first time accepts the invitation.'}
+              ? 'تُقبل دعوتك عند التحقق من بريد العمل المرتبط بها لأول مرة.'
+              : 'Verifying your work email for the first time accepts your invitation.'}
           </p>
         </div>
-        <LoginScreen
-          embedded
-          technical="staff"
-          channel="email"
-          configuration={{ status: 'ready' }}
-          experience={AUTH_EXPERIENCES.admin}
-          onLogin={(email) => login({ email })}
-          onOtpVerify={verifyOtp}
-          onOtpResend={resendOtp}
-        />
+        <TeamSignIn portal="staff" />
         {logoutState === 'unconfirmed' && (
           <p role="alert" className="st-notice st-bad">
             {ar
