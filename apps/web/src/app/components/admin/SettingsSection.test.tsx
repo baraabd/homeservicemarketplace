@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import MockAdapter from 'axios-mock-adapter';
 
@@ -9,6 +9,7 @@ import { AuthProvider, createAuthQueryClient } from '../../../lib/auth-provider'
 import { LanguageProvider } from '../../i18n/LanguageContext';
 import { EcosystemProvider } from '../../context/EcosystemContext';
 import { AdminDashboard } from './AdminDashboard';
+import { SplashDurationSetting } from './SplashDurationSetting';
 
 // Sprint 6.5 — Admin Settings wiring.
 //
@@ -323,6 +324,93 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
     expect(dom).not.toContain('JWT_SECRET');
     expect(dom).not.toContain('DATABASE_URL');
     expect(dom).not.toContain('codeHash');
+  });
+});
+
+describe('Splash duration', () => {
+  const field = {
+    key: 'app.splashDurationSeconds',
+    type: 'integer' as const,
+    description: 'Minimum splash duration',
+    min: 0,
+    max: 10,
+    default: 3,
+  };
+
+  it('discards the draft and saves zero explicitly without editing other settings', async () => {
+    const settings = (seconds: number) => ({
+      ...BULK,
+      schema: [...BULK.schema, field],
+      values: { ...BULK.values, [field.key]: seconds },
+      defaults: { ...BULK.defaults, [field.key]: field.default },
+    });
+    mock.onGet('/v1/auth/session').reply(200, ADMIN_ME);
+    mock
+      .onGet('/v1/admin/settings')
+      .replyOnce(200, settings(6))
+      .onGet('/v1/admin/settings')
+      .reply(200, settings(0));
+    mock.onPatch('/v1/admin/settings').reply(200, {
+      values: settings(0).values,
+      changedKeys: [field.key],
+      lastUpdatedAt: BULK.lastUpdatedAt,
+    });
+
+    renderAdmin();
+    openSettingsTab();
+    const slider = await screen.findByRole('slider', {
+      name: /Minimum display time|الحد الأدنى للعرض/,
+    });
+    const save = screen.getByRole('button', { name: /Save changes|حفظ التغييرات/ });
+    expect(slider).toHaveValue('6');
+    expect(screen.queryByLabelText(field.key)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Default ·|الافتراضي ·/ }));
+    expect(slider).toHaveValue('3');
+    fireEvent.change(slider, { target: { value: '10' } });
+    expect(screen.getByRole('button', { name: /Add one second|إضافة ثانية/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /Discard|إلغاء/ }));
+    expect(slider).toHaveValue('6');
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /No extra wait|دون انتظار إضافي/ }));
+    expect(slider).toHaveValue('0');
+    expect(screen.getByRole('button', { name: /Preview duration|معاينة المدة/ })).toBeDisabled();
+    expect(mock.history.patch).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() => expect(mock.history.patch).toHaveLength(1));
+    expect(JSON.parse(mock.history.patch[0].data)).toEqual({ values: { [field.key]: 0 } });
+    expect(await screen.findByText(/✓ Saved|تم الحفظ/)).toBeInTheDocument();
+    expect(slider).toHaveValue('0');
+  });
+
+  it('previews the draft in Arabic, cancels stale timers and never edits the duration', () => {
+    vi.useFakeTimers();
+    try {
+      const onChange = vi.fn();
+      const editor = (value: number) => (
+        <SplashDurationSetting
+          field={field}
+          value={value}
+          savedValue={3}
+          lang="ar"
+          disabled={false}
+          onChange={onChange}
+        />
+      );
+      const { rerender } = render(editor(2));
+      expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'ثانيتان');
+      fireEvent.click(screen.getByRole('button', { name: 'معاينة المدة' }));
+      act(() => vi.advanceTimersByTime(1999));
+      expect(screen.getByRole('button', { name: 'إيقاف المعاينة' })).toBeEnabled();
+      act(() => vi.advanceTimersByTime(1));
+      expect(screen.getByText('انتهت المعاينة')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'معاينة المدة' }));
+      rerender(editor(4));
+      act(() => vi.advanceTimersByTime(4000));
+      expect(screen.queryByText('انتهت المعاينة')).toBeNull();
+      expect(onChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

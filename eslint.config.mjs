@@ -124,6 +124,7 @@ export default tseslint.config(
       'apps/web/src/lib/realtime/socket-client.ts',
       'apps/web/src/lib/voice/voice-media.ts',
       'apps/web/src/lib/technical/technical-startup.ts',
+      'apps/web/src/lib/startup-policy.ts',
       'apps/web/src/lib/seeker/guest-funnel.ts',
     ],
     rules: {

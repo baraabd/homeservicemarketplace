@@ -1,4 +1,21 @@
-/* Only the static shell uses these styles. React replaces it without a minimum dwell time. */
+/* Keep the application measurable during launch, but out of view and inert. */
+#root.startup-pending {
+  visibility: hidden;
+}
+
+body:has(> #startup-loading:not([hidden])) {
+  overflow: hidden;
+}
+
+/* Moving the mark out of the root must not replay its entrance. */
+body > #startup-loading .startup-mark {
+  animation: none;
+}
+
+body > #startup-loading {
+  z-index: 10000;
+}
+
 #startup-loading {
   --sky: #fff;
   --sun: #ffbd551c;

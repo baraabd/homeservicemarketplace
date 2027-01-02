@@ -1,3 +1,4 @@
+import { SPLASH_DURATION } from '../../packages/contracts/src/startup';
 import { publishingProxy } from './publishing-proxy';
 import { searchBuild } from './search-build';
 import { PUBLIC_MARKETING_PAGES } from '../../packages/contracts/src/tracking';
@@ -56,6 +57,11 @@ export default defineConfig(async ({ mode, command, isPreview }) => {
     // Nest. An explicit VITE_API_URL always wins; production still requires it.
     define: {
       // Only data, no CommonJS or runtime contracts dependency during session restore.
+      __HSM_SPLASH__: JSON.stringify({
+        min: SPLASH_DURATION.min,
+        max: SPLASH_DURATION.max,
+        default: SPLASH_DURATION.default,
+      }),
       __HSM_PUBLIC_PATHS__: JSON.stringify(PUBLIC_MARKETING_PAGES),
       __HSM_STAFF_OCCUPATIONS__: JSON.stringify(STAFF_ROLES.filter((role) => hasStaffRole([role]))),
       __HSM_DIAGNOSTICS__: JSON.stringify({

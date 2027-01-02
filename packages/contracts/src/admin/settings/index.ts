@@ -17,6 +17,7 @@ import {
   AUTH_LOGIN_MODES,
   DEFAULT_AUTH_LOGIN_MODE,
 } from '../../iam/response/auth-channel.response';
+import { SPLASH_DURATION } from '../../startup';
 
 // ─── Whitelist of admin-editable settings ───────────────────────
 //
@@ -54,6 +55,12 @@ export const ADMIN_SETTINGS_SCHEMA: readonly AdminSettingFieldSchema[] = [
       'Allowed sign-in and sign-up methods. A restricted method cannot issue, resend or verify a sign-in code.',
     default: DEFAULT_AUTH_LOGIN_MODE,
     options: AUTH_LOGIN_MODES,
+  },
+  {
+    ...SPLASH_DURATION,
+    type: 'integer',
+    description:
+      'Minimum time in seconds to show the logo on startup. Loading counts towards this time. Set to 0 to continue as soon as the app is ready.',
   },
   // ── R17-D: four settings no product code reads ──────────────────────
   // Kept (stored values and history stay readable) but marked inert. Wiring

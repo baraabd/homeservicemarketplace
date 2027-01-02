@@ -111,6 +111,7 @@ describe('technical incident privacy and deferral policy', () => {
     ],
     ['/v1/neighborhoods/aleppo/hamdaniya', '/v1/neighborhoods/:id/:id'],
     ['/v1/admin/neighborhoods/private-page/decision', '/v1/admin/neighborhoods/:id/decision'],
+    ['/v1/app/startup', '/v1/app/startup'],
   ])('keeps static operations and redacts identifiers in %s', (route, expected) => {
     expect(sanitizeIncidentRoute(route + '?query=private#hidden')).toBe(expected);
     expect(sanitizeIncidentRoute(expected)).toBe(expected);
