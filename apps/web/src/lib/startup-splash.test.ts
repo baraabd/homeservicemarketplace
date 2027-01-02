@@ -61,6 +61,21 @@ describe('public startup policy', () => {
     expect(document.getElementById('root')?.inert).toBe(false);
   });
 
+  it('respects long launch times without covering an already revealed public article', async () => {
+    const root = document.getElementById('root')!;
+    const splash = document.getElementById('startup-loading')!;
+    root.prepend(document.createElement('article'));
+    request.mockResolvedValue(Response.json({ splashDurationSeconds: 6 }));
+    const launch = prepareSplash(false)!;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(splash.style.animationDelay).toBe('6s');
+    // Simulate the static uncover animation completing before a slow bootstrap.
+    splash.style.visibility = 'hidden';
+    launch.hold();
+    expect(root.contains(splash)).toBe(true);
+    expect(root.classList.contains('startup-pending')).toBe(false);
+  });
+
   it('leaves web deep links alone and releases a failed native launch for retry', async () => {
     history.replaceState(null, '', '/requests/123');
     expect(prepareSplash(false)).toBeUndefined();

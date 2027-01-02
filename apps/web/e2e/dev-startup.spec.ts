@@ -77,6 +77,11 @@ test('cold entry renders and all three application choices reach their login', a
   const brokenModules: string[] = [];
   const policyStatuses: number[] = [];
   const identityStatuses: number[] = [];
+  const bootSignals: string[] = [];
+  await page.route('**/v1/technical/incidents/startup', (route) => {
+    bootSignals.push(route.request().postDataJSON().signal);
+    return route.fulfill({ status: 202, json: {} });
+  });
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
     const pathname = new URL(response.url()).pathname;
@@ -109,6 +114,7 @@ test('cold entry renders and all three application choices reach their login', a
   }
   expect(errors).toEqual([]);
   expect(brokenModules).toEqual([]);
+  expect(bootSignals).not.toContain('WEB_BOOT');
   expect(policyStatuses.length).toBeGreaterThanOrEqual(3);
   expect(policyStatuses.every((status) => status === 200)).toBe(true);
   expect(identityStatuses.length).toBeGreaterThan(0);
@@ -189,22 +195,45 @@ test('the branded splash follows system preferences until React mounts', async (
   expect((await splashTiming(page)).afterMount).toBeLessThan(1_000);
 });
 
-test('module failure shows recovery and Retry loads the application', async ({ page }) => {
-  await page.route(startup, (route) => route.fulfill({ json: { splashDurationSeconds: 10 } }), {
-    times: 1,
+for (const modulePath of ['main.tsx', 'bootstrap.tsx', 'app/App.tsx']) {
+  test(`failure in ${modulePath} reports once and keyboard Retry loads the application`, async ({
+    page,
+  }) => {
+    await page.route(startup, (route) => route.fulfill({ json: { splashDurationSeconds: 10 } }), {
+      times: 1,
+    });
+    const moduleUrl = '**/src/' + modulePath + '*';
+    const reports: unknown[] = [];
+    await page.route('**/v1/technical/incidents/startup', (route) => {
+      reports.push(route.request().postDataJSON());
+      return route.fulfill({ status: 202, json: {} });
+    });
+    // Let the component load, then fail while React renders it. A rejected
+    // dynamic import alone cannot exercise the rendering boundary.
+    await page.route(moduleUrl, (route) =>
+      modulePath === 'app/App.tsx'
+        ? route.fulfill({
+            contentType: 'text/javascript',
+            body: 'export default function App() { throw new Error("render failure"); }',
+          })
+        : route.abort(),
+    );
+    await page.goto('/');
+    await expect(page.locator('#startup-error[data-nosnippet]')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#root')).toHaveJSProperty('inert', false);
+    await expect(page.getByRole('alert')).toContainText('The application could not start');
+    await expect(page.getByRole('alert')).toContainText('تعذّر بدء التطبيق');
+    await expect(page.locator('#startup-loading')).toBeHidden();
+    await expect.poll(() => reports).toEqual([{ signal: 'WEB_BOOT', application: 'UNKNOWN' }]);
+    await page.unroute(moduleUrl);
+    const retry = page.getByRole('button', { name: 'إعادة المحاولة / Retry' });
+    await expect(retry).toBeFocused();
+    await retry.press('Enter');
+    await expect(page.getByTestId('app-card-seeker')).toBeVisible();
+    await expect(page.locator('#startup-error')).toHaveCount(0);
+    expect(reports).toHaveLength(1);
   });
-  await page.route('**/src/bootstrap.tsx*', (route) => route.abort());
-  await page.goto('/');
-  await expect(page.getByRole('alert')).toContainText('The application could not start', {
-    timeout: 5_000,
-  });
-  await expect(page.getByRole('alert')).toContainText('تعذّر بدء التطبيق');
-  await expect(page.locator('#startup-loading')).toBeHidden();
-  await page.unroute('**/src/bootstrap.tsx*');
-  await page.getByRole('button', { name: 'إعادة المحاولة / Retry' }).click();
-  await expect(page.getByTestId('app-card-seeker')).toBeVisible();
-  await expect(page.locator('#startup-error')).toHaveCount(0);
-});
+}
 
 test('the public selector renders when the API is unavailable', async ({ page }) => {
   await observeSplash(page);

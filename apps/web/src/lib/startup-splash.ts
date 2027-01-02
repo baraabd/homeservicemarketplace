@@ -22,6 +22,20 @@ export function prepareSplash(native: boolean) {
 
   const started = performance.now();
   const duration = startupSeconds();
+  // The static article uncovers itself after four seconds if scripts fail.
+  // Respect longer configured launches without hiding an already visible article.
+  const article = root.querySelector(':scope > article:first-child');
+  if (article) {
+    void duration.then((seconds) => {
+      if (
+        seconds > 4 &&
+        root.contains(splash) &&
+        getComputedStyle(splash).visibility !== 'hidden'
+      ) {
+        splash.style.animationDelay = seconds + 's';
+      }
+    });
+  }
   let timer: number | undefined;
   let cancelled = false;
 
@@ -43,6 +57,7 @@ export function prepareSplash(native: boolean) {
     // Let React replace the static shell and load data without exposing
     // controls or keyboard focus underneath the visible status message.
     hold() {
+      if (article && getComputedStyle(splash).visibility === 'hidden') return;
       root.before(splash);
       root.inert = true;
       root.classList.add('startup-pending');
