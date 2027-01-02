@@ -61,6 +61,21 @@ export class EmailDeliveryRepository {
     });
   }
 
+  /** Issuance and resend already hold the account lock. Retire only pending
+   * work for the replaced proof, preserving the rows for the recipient limit.
+   * An in-flight provider call owns its lease and cannot be recalled here. */
+  expireQueuedOtp(
+    userId: string,
+    recipientHash: string,
+    template: string,
+    tx: PrismaTx,
+  ): Promise<{ count: number }> {
+    return tx.emailDelivery.updateMany({
+      where: { userId, recipientHash, template, category: 'AUTH', status: 'QUEUED' },
+      data: { status: 'EXPIRED', lastErrorClass: 'expired', outcomeAt: new Date(), envelope: null },
+    });
+  }
+
   /** Claim one specific row for the post-commit first attempt.
    *
    *  A never-attempted row is claimable regardless of `nextAttemptAt`: that

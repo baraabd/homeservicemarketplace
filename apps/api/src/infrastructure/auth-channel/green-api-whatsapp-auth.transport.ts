@@ -21,6 +21,10 @@ const GREEN_API_STATUS_CODES = {
   466: 'EAUTH',
   499: 'ETIMEDOUT',
 } as const;
+// A transient routing failure can return an empty 404 on the sender lookup.
+// No recipient or OTP has been submitted. Let the durable queue retry the GET
+// within its existing budget, keeping a 404 on either send operation terminal.
+const GREEN_API_STATE_STATUS_CODES = { ...GREEN_API_STATUS_CODES, 404: 'ECONNECTION' } as const;
 const AUTHORIZED_STATE_CACHE_MS = 5_000;
 
 export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
@@ -150,7 +154,7 @@ export class GreenApiWhatsAppAuthTransport implements WhatsAppAuthTransport {
       endpoint,
       { method: 'GET' },
       signal,
-      GREEN_API_STATUS_CODES,
+      GREEN_API_STATE_STATUS_CODES,
       { provider: 'greenapi', operation: 'getStateInstance' },
     );
     if (!isJsonObject(state) || typeof state.stateInstance !== 'string')

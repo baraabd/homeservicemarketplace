@@ -120,6 +120,12 @@ export class DurableMailService extends MailPort {
       }
     }
 
+    // A new sign-in proof invalidates the old one in this transaction. Do
+    // not let retries send the old code when WhatsApp comes back online.
+    // Explicit idempotency keys may replay an existing intent.
+    if (tx && signIn && intent.channel === 'whatsapp' && intent.userId && intent.messageKey == null)
+      await this.repo.expireQueuedOtp(intent.userId, hash, intent.template, tx);
+
     const messageKey = intent.messageKey ?? `${intent.template}:${randomUUID()}`;
     const row = await this.repo.insertIfAbsent(
       {

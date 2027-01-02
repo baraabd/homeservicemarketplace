@@ -276,7 +276,7 @@ describe('GREEN-API WhatsApp authentication transport', () => {
       [400, 'ECONNECTION'],
       [401, 'EAUTH'],
       [403, 'EAUTH'],
-      [404, 'EENVELOPE'],
+      [404, stage === 'state' ? 'ECONNECTION' : 'EENVELOPE'],
       [408, 'ETIMEDOUT'],
       [422, 'EENVELOPE'],
       [429, 'ECONNECTION'],

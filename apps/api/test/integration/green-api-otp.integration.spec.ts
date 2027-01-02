@@ -196,40 +196,72 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('retains a retryable intent while unauthorized and sends it after instance recovery', async () => {
-    state = 'notAuthorized';
-    const { challenge, ticket } = await enqueue();
-    await delivery.dispatch(ticket);
+  it.each([
+    ['notAuthorized', 'config'],
+    ['HTTP 404', 'transient'],
+  ] as const)(
+    'retains the OTP after %s and sends once on recovery',
+    async (failure, errorClass) => {
+      if (failure === 'HTTP 404')
+        fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+      else state = failure;
+      const { challenge, ticket } = await enqueue();
+      await delivery.dispatch(ticket);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0]![1]?.method).toBe('GET');
 
-    const pending = await prisma.emailDelivery.findUniqueOrThrow({
-      where: { id: ticket.deliveryId! },
-    });
-    expect(pending).toMatchObject({
-      status: 'QUEUED',
-      attempts: 1,
-      lastErrorClass: 'config',
-      acceptedAt: null,
-    });
-    expect(pending.envelope).not.toBeNull();
-    expect(pending.nextAttemptAt.getTime()).toBeLessThan(challenge.expiresAt.getTime());
+      const pending = await prisma.emailDelivery.findUniqueOrThrow({
+        where: { id: ticket.deliveryId! },
+      });
+      expect(pending).toMatchObject({
+        status: 'QUEUED',
+        attempts: 1,
+        lastErrorClass: errorClass,
+        acceptedAt: null,
+      });
+      expect(pending.envelope).not.toBeNull();
+      expect(pending.nextAttemptAt.getTime()).toBeLessThan(challenge.expiresAt.getTime());
+      expect(sent).toHaveLength(0);
+      expect(email.outbox).toHaveLength(0);
+
+      state = 'authorized';
+      await prisma.emailDelivery.update({
+        where: { id: ticket.deliveryId! },
+        data: { nextAttemptAt: new Date(Date.now() - 1000) },
+      });
+      await delivery.dispatch(ticket);
+      await delivery.dispatch(ticket);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.message).toContain(challenge.rawCode);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      expect(fetcher.mock.calls[1]![1]?.method).toBe('GET');
+      expect(fetcher.mock.calls[2]![1]?.method).toBe('POST');
+      await expect(
+        prisma.emailDelivery.findUniqueOrThrow({ where: { id: ticket.deliveryId! } }),
+      ).resolves.toMatchObject({
+        status: 'ACCEPTED',
+        attempts: 2,
+        lastErrorClass: null,
+        envelope: null,
+      });
+    },
+  );
+
+  it('retires a queued WhatsApp code when a later request replaces it during an outage', async () => {
+    const first = await enqueue();
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await delivery.dispatch(first.ticket);
     expect(sent).toHaveLength(0);
-    expect(email.outbox).toHaveLength(0);
 
-    state = 'authorized';
-    await prisma.emailDelivery.update({
-      where: { id: ticket.deliveryId! },
-      data: { nextAttemptAt: new Date(Date.now() - 1000) },
-    });
-    await delivery.dispatch(ticket);
-    expect(sent).toHaveLength(1);
+    const latest = await enqueue();
     await expect(
-      prisma.emailDelivery.findUniqueOrThrow({ where: { id: ticket.deliveryId! } }),
-    ).resolves.toMatchObject({
-      status: 'ACCEPTED',
-      attempts: 2,
-      lastErrorClass: null,
-      envelope: null,
-    });
+      prisma.emailDelivery.findUniqueOrThrow({ where: { id: first.ticket.deliveryId! } }),
+    ).resolves.toMatchObject({ status: 'EXPIRED', attempts: 1, envelope: null });
+    await delivery.dispatch(first.ticket);
+    await delivery.dispatch(latest.ticket);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message).toContain(latest.challenge.rawCode);
+    expect(await prisma.emailDelivery.count({ where: { userId } })).toBe(2);
   });
 
   it('expires an unsent intent without calling the provider and rejects its expired challenge', async () => {
@@ -258,7 +290,8 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
     });
   });
 
-  it('rolls back both challenge and outbound intent when the issuing transaction fails', async () => {
+  it('rolls back the replacement challenge and restores the queued code on failure', async () => {
+    const original = await enqueue();
     await expect(
       prisma.$transaction(async (tx) => {
         const challenge = await otp.issue(userId, 'LOGIN_OTP', tx, {
@@ -280,9 +313,22 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
       }),
     ).rejects.toThrow('Synthetic producer rollback');
 
-    await expect(prisma.verificationToken.count({ where: { userId } })).resolves.toBe(0);
-    await expect(prisma.emailDelivery.count({ where: { userId } })).resolves.toBe(0);
+    await expect(
+      prisma.verificationToken.findMany({
+        where: { userId },
+        select: { challengeId: true, usedAt: true },
+      }),
+    ).resolves.toEqual([{ challengeId: original.challenge.challengeId, usedAt: null }]);
+    await expect(
+      prisma.emailDelivery.findMany({
+        where: { userId },
+        select: { id: true, status: true },
+      }),
+    ).resolves.toEqual([{ id: original.ticket.deliveryId, status: 'QUEUED' }]);
     expect(fetcher).not.toHaveBeenCalled();
     expect(email.outbox).toHaveLength(0);
+    await delivery.dispatch(original.ticket);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message).toContain(original.challenge.rawCode);
   });
 });
