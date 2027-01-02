@@ -7,19 +7,13 @@ import { useAuth } from '../../lib/auth-provider';
 import { setIntendedApp } from '../../lib/intended-app';
 import { marketplaceEntry } from '../features/landing/app-entry';
 import { LangToggle, useLang } from '../i18n/LanguageContext';
-import {
-  LEGAL_PAGE_IDS,
-  LEGAL_PAGE_TITLES,
-  legalPath,
-} from '../features/legal/copy/legal-navigation.copy';
+import { LandingFooter } from '../features/landing/footer/LandingFooter';
 import { AppAccess } from '../features/landing/AppAccess';
 import { ServiceDiscovery } from '../features/landing/ServiceDiscovery';
 import { PublicProfessionals } from '../features/landing/PublicProfessionals';
 import { JournalSection } from '../features/landing/JournalSection';
 import { JourneyGuide } from '../features/landing/JourneyGuide';
 import '../features/landing/landing.css';
-
-import { storeLinks } from '../features/landing/app-destinations';
 
 export function AppSelector() {
   const { lang, dir } = useLang();
@@ -32,7 +26,6 @@ export function AppSelector() {
   const { customer, professional, canApply } = marketplaceEntry(user);
   const blocked = !!user && !customer;
   const showProfessional = !user || professional || canApply;
-  const stores = storeLinks(professional && !customer ? 'provider' : 'seeker');
   const access =
     nativeRuntime && isLoading ? (
       <p className="bm-wrap bm-section" role="status">
@@ -166,111 +159,7 @@ export function AppSelector() {
         <JournalSection />
         <JourneyGuide />
       </main>
-      <footer className="market-footer" data-testid="app-cards-secondary">
-        <div className="bm-wrap">
-          <div className="market-links">
-            <section>
-              <h3>{ar ? 'عن بأمرك' : 'About BAmrak'}</h3>
-              <Link to="/about">{ar ? 'من نحن' : 'About us'}</Link>
-              <Link to="/press">{ar ? 'المركز الإعلامي' : 'Press room'}</Link>
-              <a href="#how">{ar ? 'كيف يعمل؟' : 'How it works'}</a>
-              <a href="#apps">{ar ? 'حسابك' : 'Your account'}</a>
-              {!nativeRuntime && (
-                <>
-                  <Link
-                    data-testid="app-card-admin"
-                    to="/admin"
-                    onClick={() => setIntendedApp('admin')}
-                  >
-                    {ar ? 'الإدارة' : 'Administration'}
-                  </Link>
-                  <Link to="/staff">{ar ? 'دخول الموظفين' : 'Staff sign-in'}</Link>
-                  <Link to="/technical/login">
-                    {ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}
-                  </Link>
-                </>
-              )}
-            </section>
-            <section>
-              <h3>{ar ? 'الموارد' : 'Resources'}</h3>
-              <Link to="/tools">{ar ? 'أدوات مفيدة' : 'Useful tools'}</Link>
-              <Link to="/cities">{ar ? 'دليل المدن' : 'City guides'}</Link>
-              <Link to="/guides">{ar ? 'المدوّنة والأدلة' : 'Blog and guides'}</Link>
-              <Link to="/faq">{ar ? 'الأسئلة الشائعة' : 'FAQ'}</Link>
-            </section>
-            {showProfessional && (
-              <section>
-                <h3>{ar ? 'للمهنيين' : 'For professionals'}</h3>
-                <Link to="/explore/pro">
-                  {nativeRuntime
-                    ? ar
-                      ? 'مزايا العمل'
-                      : 'Professional benefits'
-                    : ar
-                      ? 'مزايا العمل والباقات'
-                      : 'Benefits and plans'}
-                </Link>
-                <Link
-                  to={user ? '/provider' : '/explore/pro'}
-                  onClick={() => setIntendedApp('provider')}
-                >
-                  {ar ? 'قسم المهني' : 'Professional area'}
-                </Link>
-              </section>
-            )}
-            <section>
-              <h3>{ar ? 'لأصحاب المنازل' : 'For homeowners'}</h3>
-              <a href="#services">{ar ? 'تصفّح الخدمات' : 'Browse services'}</a>
-              <a href="#professionals">{ar ? 'دليل المهنيين' : 'Find professionals'}</a>
-              {!blocked && (
-                <Link to={user ? '/home' : '/explore'} onClick={() => setIntendedApp('seeker')}>
-                  {ar ? 'قسم العميل' : 'Customer area'}
-                </Link>
-              )}
-            </section>
-            {!nativeRuntime && (
-              <section className="market-app-links">
-                <h3>{ar ? 'احصل على التطبيق' : 'Get the app'}</h3>
-                <Link to="/apps/customer">{ar ? 'دليل العميل' : 'Customer guide'}</Link>
-                <Link to="/apps/professional">{ar ? 'دليل المهني' : 'Professional guide'}</Link>
-                {stores.length ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {stores.map(({ url, label, onClick }) => (
-                      <a key={url} className="market-badge" href={url} onClick={onClick}>
-                        {label}
-                      </a>
-                    ))}
-                  </div>
-                ) : (
-                  <a href="#apps">{ar ? 'استخدم الويب' : 'Use the web'}</a>
-                )}
-              </section>
-            )}
-          </div>
-          <div className="market-legal">
-            <a href="#start" className="inline-flex items-center gap-2 text-xl font-black">
-              <img src="/bamrak/mark.svg" width="56" height="56" alt="" />
-              {ar ? 'بأمرك' : 'BAmrak'}
-            </a>
-            <div>
-              <nav
-                className="flex flex-wrap gap-x-4"
-                aria-label={ar ? 'المعلومات القانونية والتواصل' : 'Legal and contact'}
-              >
-                {LEGAL_PAGE_IDS.map((id) => (
-                  <Link key={id} to={legalPath(id)}>
-                    {LEGAL_PAGE_TITLES[id][lang]}
-                  </Link>
-                ))}
-              </nav>
-              <small>
-                © {new Date().getFullYear()}{' '}
-                {ar ? 'جميع الحقوق محفوظة لتطبيق بأمرك' : 'BAmrak. All rights reserved.'}
-              </small>
-            </div>
-          </div>
-        </div>
-      </footer>
+      <LandingFooter user={user} loading={isLoading} />
     </div>
   );
 }
