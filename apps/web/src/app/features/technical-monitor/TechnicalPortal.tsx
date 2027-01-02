@@ -9,8 +9,7 @@ import {
   useParams,
 } from 'react-router';
 import { isStaffSession } from '../../../lib/staff-access';
-import { LoginScreen } from '../../components/auth/AuthScreens';
-import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
+import { TeamSignIn } from '../../components/auth/TeamSignIn';
 import { Activity, LogOut, Radio, ShieldCheck } from 'lucide-react';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useAuth } from '../../../lib/auth-provider';
@@ -40,8 +39,7 @@ export function TechnicalLoginPage() {
 function TechnicalLogin() {
   const { lang, dir } = useLang();
   const ar = lang === 'ar';
-  const { user, isLoading, isAuthenticated, login, verifyOtp, resendOtp, logout, logoutState } =
-    useAuth();
+  const { user, isLoading, isAuthenticated, logout, logoutState } = useAuth();
   const location = useLocation();
   const returnTo = safeTechnicalTarget((location.state as { returnTo?: unknown } | null)?.returnTo);
   if (isLoading)
@@ -68,8 +66,8 @@ function TechnicalLogin() {
           </h1>
           <p className="tm-muted">
             {ar
-              ? 'استخدم البريد الإلكتروني المخصص للفريق لتلقّي رمز تحقق.'
-              : 'Use your team email to receive a verification code.'}
+              ? 'استخدم وسيلة الاتصال المرتبطة بحساب الفريق لتلقّي رمز التحقق.'
+              : 'Use the contact linked to your team account to receive a verification code.'}
           </p>
         </div>
         {isAuthenticated ? (
@@ -85,16 +83,7 @@ function TechnicalLogin() {
           </div>
         ) : (
           <div className="tm-stack">
-            <LoginScreen
-              embedded
-              technical
-              channel="email"
-              configuration={{ status: 'ready' }}
-              experience={AUTH_EXPERIENCES.admin}
-              onLogin={(email) => login({ email })}
-              onOtpVerify={verifyOtp}
-              onOtpResend={resendOtp}
-            />
+            <TeamSignIn portal="technical" />
             {logoutState === 'unconfirmed' && (
               <p className="tm-warning">
                 {ar

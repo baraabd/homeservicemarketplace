@@ -343,6 +343,7 @@ const enabled = process.env.RUN_WHATSAPP_BROWSER === '1';
         'all-role-phone-only-sessions',
         'expiry-and-fresh-code',
         'admin-policy-switch',
+        'admin-both-methods-and-keyboard-switch',
         'saved-admin-email-honored-after-config-recovery',
         'credential-draft-survives-policy-refresh',
         'email-method-isolated',

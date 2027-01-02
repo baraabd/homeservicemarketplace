@@ -142,6 +142,7 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
 
   it('advertises readiness, queues a sealed challenge, sends its code and consumes it only once', async () => {
     await expect(channels.getPublicConfig()).resolves.toEqual({
+      loginMode: 'both',
       otpChannel: 'whatsapp',
       whatsappAvailable: true,
     });

@@ -45,7 +45,7 @@ import { AuditService } from '../../audit/audit.service';
 import { isDedicatedTechnicalAccount } from '../../authorization/technical-role';
 import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { isInGoodStanding } from '../helpers/account-standing';
-import { WHATSAPP_LOGIN_CHALLENGE_PREFIX } from '../helpers/otp-codec';
+import { isWhatsAppLoginChallenge, WHATSAPP_LOGIN_CHALLENGE_PREFIX } from '../helpers/otp-codec';
 import { LoginAttemptService } from './login-attempt.service';
 import {
   OTP_CODE_LENGTH,
@@ -139,7 +139,6 @@ export class AuthenticationService {
     ctx: ClientContext,
     signup?: Signup,
   ): Promise<OtpChallengeIssuance> {
-    if (contact.channel === 'whatsapp') this.channels.assertWhatsAppReady();
     const startedAt = Date.now();
     const neutral = fakeOtpEnvelope(
       contact,
@@ -150,6 +149,8 @@ export class AuthenticationService {
       const result = await retryPublicCodeCollision(
         () =>
           this.tx.run(async (trx) => {
+            await this.channels.assertAllowed(contact.channel, trx);
+            if (contact.channel === 'whatsapp') this.channels.assertWhatsAppReady();
             let user = await this.findByContact(contact, trx);
             if (user) {
               const accountId = user.id;
@@ -253,6 +254,18 @@ export class AuthenticationService {
     return null;
   }
 
+  /** Check the public namespace before token lookup so real and decoy IDs have
+   * the same policy response. Both login and signup use LOGIN_OTP preparation.
+   * The stored delivery binding must independently match this namespace. */
+  private async requireChallengeChannel(
+    challengeId: string,
+    tx: PrismaTx,
+  ): Promise<OtpDeliveryBinding['channel']> {
+    const channel = isWhatsAppLoginChallenge(challengeId) ? 'whatsapp' : 'email';
+    await this.channels.assertAllowed(channel, tx);
+    return channel;
+  }
+
   async verifyOtp(
     challengeId: string,
     rawCode: string,
@@ -262,10 +275,11 @@ export class AuthenticationService {
     // Successful consumption, activation, policy acceptance, session issuance
     // and audit share one commit. Wrong guesses commit as rejection verdicts.
     const result = await this.tx.run(async (trx) => {
+      const channel = await this.requireChallengeChannel(challengeId, trx);
       const verdict = await this.otp.verifyForLogin(challengeId, rawCode, trx);
       if ('rejection' in verdict) return verdict;
       const { consumed } = verdict;
-      const contact = boundContact(consumed);
+      const contact = boundContact(consumed, channel);
       let user = await this.users.findById(consumed.userId, trx);
       if (!user || (await this.signInPurpose(user, contact, trx)) !== consumed.purpose)
         throw invalidOtp();
@@ -352,8 +366,9 @@ export class AuthenticationService {
     const startedAt = Date.now();
     try {
       const result = await this.tx.run(async (trx) => {
+        const channel = await this.requireChallengeChannel(challengeId, trx);
         const challenge = await this.otp.resend(challengeId, trx);
-        const contact = boundContact(challenge);
+        const contact = boundContact(challenge, channel);
         const user = await this.users.findById(challenge.userId, trx);
         if (!user || (await this.signInPurpose(user, contact, trx)) !== challenge.purpose)
           throw invalidOtp();
@@ -737,8 +752,11 @@ function verifiedContactData(contact: OtpDeliveryBinding) {
     : { emailVerifiedAt: new Date() };
 }
 
-function boundContact(challenge: Pick<ConsumedOtp, 'channel' | 'destination'>): OtpDeliveryBinding {
-  if (!challenge.channel || !challenge.destination) throw invalidOtp();
+function boundContact(
+  challenge: Pick<ConsumedOtp, 'channel' | 'destination'>,
+  expected: OtpDeliveryBinding['channel'],
+): OtpDeliveryBinding {
+  if (challenge.channel !== expected || !challenge.destination) throw invalidOtp();
   return { channel: challenge.channel, destination: challenge.destination };
 }
 

@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import type { Role, User } from '@homeservicemarketplace/database';
 
 import { AuthChannelService } from '../../../../infrastructure/auth-channel/auth-channel.service';
@@ -9,7 +10,7 @@ import type { UserRepository } from '../../../../infrastructure/persistence/iam/
 import type { TransactionRunner } from '../../../../infrastructure/prisma/transaction.runner';
 import type { SecurityEventsBus } from '../../../../shared/security-events/security-events.bus';
 import type { AuditService } from '../../audit/audit.service';
-import { CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
+import { AuthErrorCode, CURRENT_LEGAL_DOCUMENTS } from '@homeservicemarketplace/contracts';
 import { LegalAcceptanceService } from '../../legal/legal-acceptance.service';
 import { AuthenticationService } from './authentication.service';
 import type { LoginAttemptService } from './login-attempt.service';
@@ -160,14 +161,9 @@ function makeHarness() {
   } as unknown as SecurityEventsBus;
 
   const channels = {
-    getChannel: jest.fn().mockResolvedValue('email'),
-    getPublicConfig: jest.fn(),
+    assertAllowed: jest.fn(),
     assertWhatsAppReady: jest.fn(),
   } as unknown as jest.Mocked<AuthChannelService>;
-  channels.getPublicConfig.mockImplementation(async () => ({
-    otpChannel: await channels.getChannel(),
-    whatsappAvailable: true,
-  }));
   const delivery = new OtpDeliveryService(mail, channels);
   jest.spyOn(delivery, 'enqueue');
   jest.spyOn(delivery, 'dispatch');
@@ -216,6 +212,8 @@ const phoneNumber = '+963944123456';
 const profile = { firstName: 'Ada', lastName: 'Lovelace', legalAcceptance };
 const emailContact = { channel: 'email' as const, destination: email };
 const phoneContact = { channel: 'whatsapp' as const, destination: phoneNumber };
+const emailChallenge = 'a'.repeat(32);
+const phoneChallenge = `wa_login_${'b'.repeat(32)}`;
 function pending(overrides: Partial<User> = {}) {
   return makeUser({
     firstName: '',
@@ -227,6 +225,59 @@ function pending(overrides: Partial<User> = {}) {
 }
 
 describe('OTP sign-in', () => {
+  describe.each([
+    { input: { email }, channel: 'email', challengeId: emailChallenge },
+    { input: { phoneNumber }, channel: 'whatsapp', challengeId: phoneChallenge },
+  ] as const)('disabled $channel channel', ({ input, channel, challengeId }) => {
+    const changed = new ConflictException({ code: AuthErrorCode.ChannelChanged });
+
+    it('rejects login and registration before looking up or creating an account', async () => {
+      const h = makeHarness();
+      h.channels.assertAllowed.mockRejectedValue(changed);
+      await expect(h.svc.login(input, ctx)).rejects.toBe(changed);
+      await expect(h.svc.register({ ...input, ...profile }, ctx)).rejects.toBe(changed);
+      expect(h.channels.assertAllowed).toHaveBeenCalledWith(channel, h.fakeTx);
+      expect(h.users.findByEmail).not.toHaveBeenCalled();
+      expect(h.users.findByPhoneNumber).not.toHaveBeenCalled();
+      expect(h.users.create).not.toHaveBeenCalled();
+      expect(h.otp.issue).not.toHaveBeenCalled();
+      expect(h.delivery.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('rejects resend, verification and progressive signup before token lookup', async () => {
+      const h = makeHarness();
+      h.channels.assertAllowed.mockRejectedValue(changed);
+      await expect(h.svc.resendOtp(challengeId, ctx)).rejects.toBe(changed);
+      await expect(h.svc.verifyOtp(challengeId, '123456', ctx)).rejects.toBe(changed);
+      await expect(h.svc.verifyOtp(challengeId, '123456', ctx, profile)).rejects.toBe(changed);
+      expect(h.channels.assertAllowed).toHaveBeenCalledWith(channel, h.fakeTx);
+      expect(h.otp.resend).not.toHaveBeenCalled();
+      expect(h.otp.verifyForLogin).not.toHaveBeenCalled();
+      expect(h.delivery.enqueue).not.toHaveBeenCalled();
+      expect(h.users.assignRole).not.toHaveBeenCalled();
+      expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each([
+    { challengeId: emailChallenge, stored: phoneContact },
+    { challengeId: phoneChallenge, stored: emailContact },
+  ])(
+    'refuses a stored $stored.channel contact outside its public namespace',
+    async ({ challengeId, stored }) => {
+      const h = makeHarness();
+      const consumed = { userId: 'u-1', purpose: 'LOGIN_OTP' as const, ...stored };
+      h.otp.verifyForLogin.mockResolvedValue({ consumed });
+      h.otp.resend.mockResolvedValue({ ...consumed, rawCode: '123456', expiresInSeconds: 300 });
+      const invalid = { response: { code: 'AUTH_OTP_INVALID' } };
+      await expect(h.svc.verifyOtp(challengeId, '123456', ctx)).rejects.toMatchObject(invalid);
+      await expect(h.svc.resendOtp(challengeId, ctx)).rejects.toMatchObject(invalid);
+      expect(h.users.findById).not.toHaveBeenCalled();
+      expect(h.delivery.enqueue).not.toHaveBeenCalled();
+      expect(h.sessions.createForLogin).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     { input: { email: 'Ada@Example.COM' }, contact: emailContact, account: makeUser() },
     {
@@ -494,7 +545,8 @@ describe('OTP sign-in', () => {
           ...(channel === 'email' ? { signupData: profile } : {}),
         },
       });
-      await h.svc.verifyOtp('challenge', '123456', ctx, channel === 'email' ? undefined : profile);
+      const challengeId = channel === 'email' ? emailChallenge : phoneChallenge;
+      await h.svc.verifyOtp(challengeId, '123456', ctx, channel === 'email' ? undefined : profile);
       const data = h.fakeTx.user.updateMany.mock.calls[0][0].data;
       expect(data).toEqual({
         status: 'ACTIVE',
@@ -650,6 +702,7 @@ describe('Contact enrollment', () => {
     expect(h.fakeTx.user.update).not.toHaveBeenCalled();
     h.otp.verifyForEmailEnrollment.mockResolvedValue({ consumed });
     await h.svc.verifyEmailEnrollment('u-1', 'challenge', '123456', sessionId, ctx);
+    expect(h.channels.assertAllowed).not.toHaveBeenCalled();
     expect(h.otp.verifyForEmailEnrollment).toHaveBeenCalledWith('challenge', '123456', h.fakeTx, {
       userId: 'u-1',
       sessionId,
@@ -719,6 +772,7 @@ describe('Contact enrollment', () => {
       consumed: { userId: 'u-1', purpose: 'PHONE_VERIFICATION_OTP', ...phoneContact },
     });
     await h.svc.verifyPhoneEnrollment('u-1', 'challenge', '123456', sessionId, ctx);
+    expect(h.channels.assertAllowed).not.toHaveBeenCalled();
     expect(h.fakeTx.user.update).toHaveBeenCalledWith({
       where: { id: 'u-1' },
       data: { phoneNumber, phoneVerifiedAt: expect.any(Date) },

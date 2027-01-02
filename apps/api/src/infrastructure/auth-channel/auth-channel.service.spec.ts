@@ -21,17 +21,18 @@ function harness(value?: unknown, configured = false, primaryId?: string) {
 
 describe('server-owned OTP channel', () => {
   it.each([false, true])(
-    'defaults to WhatsApp while exposing provider availability separately (%s)',
+    'preserves both methods by default with provider availability (%s)',
     async (configured) => {
       await expect(harness(undefined, configured).service.getPublicConfig()).resolves.toEqual({
-        otpChannel: 'whatsapp',
+        loginMode: 'both',
+        otpChannel: configured ? 'whatsapp' : 'email',
         whatsappAvailable: configured,
       });
     },
   );
 
-  it('requires a configured provider before the default channel can deliver a challenge', async () => {
-    await expect(harness().service.getChannel()).rejects.toMatchObject({ status: 503 });
+  it('starts dual mode on email only when WhatsApp is unavailable', async () => {
+    await expect(harness().service.getChannel()).resolves.toBe('email');
     await expect(harness(undefined, true).service.getChannel()).resolves.toBe('whatsapp');
   });
 
@@ -40,6 +41,7 @@ describe('server-owned OTP channel', () => {
     async (configured) => {
       const { service } = harness('email', configured);
       await expect(service.getPublicConfig()).resolves.toEqual({
+        loginMode: 'email',
         otpChannel: 'email',
         whatsappAvailable: configured,
       });
@@ -50,12 +52,37 @@ describe('server-owned OTP channel', () => {
   it('keeps a valid WhatsApp preference readable during provider outage for email recovery and rollback', async () => {
     const { service } = harness('whatsapp', false);
     await expect(service.getPublicConfig()).resolves.toEqual({
+      loginMode: 'whatsapp',
       otpChannel: 'whatsapp',
       whatsappAvailable: false,
     });
     // A readable policy never authorizes an unavailable delivery transport.
     await expect(service.getChannel()).rejects.toMatchObject({ status: 503 });
   });
+
+  it.each([
+    ['whatsapp', 'whatsapp', true],
+    ['whatsapp', 'email', false],
+    ['email', 'email', true],
+    ['email', 'whatsapp', false],
+    ['both', 'email', true],
+    ['both', 'whatsapp', true],
+  ] as const)(
+    'checks %s policy for %s before issuance or proof',
+    async (mode, channel, allowed) => {
+      const { service, settings } = harness(mode, true);
+      const tx = { $executeRaw: jest.fn() };
+      const attempt = service.assertAllowed(channel, tx as unknown as PrismaTx);
+      if (allowed) await expect(attempt).resolves.toBeUndefined();
+      else
+        await expect(attempt).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'AUTH_CHANNEL_CHANGED' },
+        });
+      expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+      expect(settings.findByKey).toHaveBeenCalledWith('auth.otpChannel', tx);
+    },
+  );
 
   it('still rejects an invalid persisted channel instead of guessing a fallback', async () => {
     await expect(harness('sms', true).service.getPublicConfig()).rejects.toMatchObject({
@@ -74,7 +101,7 @@ describe('server-owned OTP channel', () => {
     await expect(harness(value).service.getChannel()).rejects.toMatchObject({ status: 503 });
   });
 
-  it.each(['whatsapp', 'email'])(
+  it.each(['whatsapp', 'email', 'both'])(
     'refuses a second administrator changing the global channel to %s',
     async (channel) => {
       const { service, whatsapp } = harness('email', true, 'primary');

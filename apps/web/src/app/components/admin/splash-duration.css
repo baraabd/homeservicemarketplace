@@ -1,0 +1,114 @@
+.ar-splash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: clamp(12px, 3vw, 24px);
+  background: var(--ar-bg);
+  overflow-wrap: anywhere;
+}
+.ar-splash > div:first-child {
+  flex-basis: 21rem;
+}
+.ar-splash-stepper {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 12px;
+  margin-block: 10px 18px;
+}
+.ar-splash-stepper .ar-button {
+  padding: 0;
+}
+.ar-splash-stepper input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--ar-accent);
+  cursor: pointer;
+}
+.ar-splash-limits {
+  position: absolute;
+  inset: auto 0 -9px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  pointer-events: none;
+}
+.ar-splash-stepper input:focus-visible {
+  outline: 3px solid var(--ar-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.ar-splash .ar-actions > button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+}
+.ar-splash-preview {
+  display: grid;
+  gap: 10px;
+  flex: 1 1 11rem;
+  max-width: 15rem;
+  min-width: 0;
+  margin-inline: auto;
+}
+.ar-splash-stage {
+  --blue: #0878f8;
+  --shadow: #3488d211;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 190px;
+  overflow: hidden;
+  border: 1px solid var(--ar-border);
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at top right, #ffbd5524, transparent 55%),
+    radial-gradient(ellipse at bottom left, #4cb6ff24, transparent 55%), var(--ar-surface);
+  color: var(--ar-success);
+}
+.ar-splash-stage .startup-brand {
+  width: min(45%, 68px);
+}
+.ar-splash-stage .startup-city {
+  width: min(100%, 120px);
+}
+.ar-splash-stage[data-playing='false'] .startup-mark,
+.ar-splash-stage[data-playing='false'] .startup-dots i {
+  animation: none;
+}
+.ar-splash-stage[data-playing='false'] .startup-mark::before,
+.ar-splash-stage[data-playing='false'] .startup-mark::after {
+  content: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ar-splash-stage > span {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    height: 4px;
+    background: var(--blue);
+    animation: splash-preview-time linear forwards;
+  }
+}
+@keyframes splash-preview-time {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* Keep the existing bulk save and validation feedback within reach on long forms. */
+@media (min-height: 480px) {
+  .ar-settings-actions[data-active='true'] {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .ar-settings-form :is(button, input) {
+    scroll-margin-block-end: 8rem;
+  }
+}

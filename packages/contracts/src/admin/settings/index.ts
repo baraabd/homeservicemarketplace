@@ -13,7 +13,11 @@
 //
 // Mutations write ADMIN_SETTING_UPDATED audit rows with before/after.
 
-import { DEFAULT_AUTH_OTP_CHANNEL } from '../../iam/response/auth-channel.response';
+import {
+  AUTH_LOGIN_MODES,
+  DEFAULT_AUTH_LOGIN_MODE,
+} from '../../iam/response/auth-channel.response';
+import { SPLASH_DURATION } from '../../startup';
 
 // ─── Whitelist of admin-editable settings ───────────────────────
 //
@@ -48,9 +52,15 @@ export const ADMIN_SETTINGS_SCHEMA: readonly AdminSettingFieldSchema[] = [
     key: 'auth.otpChannel',
     type: 'string',
     description:
-      'Default verification channel for sign-in across all three applications and for customer and provider sign-up. Existing accounts retain access through their verified contact method.',
-    default: DEFAULT_AUTH_OTP_CHANNEL,
-    options: ['email', 'whatsapp'],
+      'Allowed sign-in and sign-up methods. A restricted method cannot issue, resend or verify a sign-in code.',
+    default: DEFAULT_AUTH_LOGIN_MODE,
+    options: AUTH_LOGIN_MODES,
+  },
+  {
+    ...SPLASH_DURATION,
+    type: 'integer',
+    description:
+      'Minimum time in seconds to show the logo on startup. Loading counts towards this time. Set to 0 to continue as soon as the app is ready.',
   },
   // ── R17-D: four settings no product code reads ──────────────────────
   // Kept (stored values and history stay readable) but marked inert. Wiring

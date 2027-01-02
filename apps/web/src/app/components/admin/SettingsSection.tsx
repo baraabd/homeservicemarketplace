@@ -2,9 +2,10 @@ import { setupLink } from '../../features/passkeys/passkey-route';
 import { useMemo, useState } from 'react';
 import { Save, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
-import type {
-  AdminSettingFieldSchema,
-  AdminSettingsValues,
+import {
+  isAuthLoginMode,
+  type AdminSettingFieldSchema,
+  type AdminSettingsValues,
 } from '@homeservicemarketplace/contracts';
 
 import { useAdminSettings, useUpdateAdminSettings } from '../../hooks/admin/useAdminSettings';
@@ -12,6 +13,7 @@ import { useAuth } from '../../../lib/auth-provider';
 import { isPrimaryAdmin } from '../../../lib/admin/primary-admin';
 import { extractAuthError } from '../../../lib/auth-errors';
 import { AuthChannelSetting } from './AuthChannelSetting';
+import { SplashDurationSetting } from './SplashDurationSetting';
 import '../../features/admin-verification/components/admin-identity-cases.css';
 import { IdentityScanSettings } from '../../features/admin-verification/scanner/IdentityScanSettings';
 
@@ -36,6 +38,9 @@ export function SettingsSection({ lang }: { lang: string }) {
   const save = useUpdateAdminSettings();
 
   const data = settingsQuery.data;
+  const splash = data?.schema.find(
+    (field) => field.key === 'app.splashDurationSeconds' && field.inEffect !== false,
+  );
   const [changes, setChanges] = useState<AdminSettingsValues>({});
   const draft = useMemo(() => ({ ...data?.values, ...changes }), [data?.values, changes]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -212,7 +217,20 @@ export function SettingsSection({ lang }: { lang: string }) {
           {L.failed}
         </p>
       ) : data ? (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-5 flex flex-col gap-4">
+        <div className="ar-settings-form bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm p-5 flex flex-col gap-4">
+          {splash && (
+            <SplashDurationSetting
+              field={splash}
+              value={draft[splash.key]}
+              savedValue={data.values[splash.key]}
+              lang={lang}
+              disabled={save.isPending}
+              onChange={(seconds) => {
+                setChanges((d) => ({ ...d, [splash.key]: seconds }));
+                setServerError(null);
+              }}
+            />
+          )}
           {data.schema
             .filter((field) => field.key === 'auth.otpChannel')
             .map((field) => (
@@ -240,7 +258,12 @@ export function SettingsSection({ lang }: { lang: string }) {
             </div>
           )}
           {data.schema
-            .filter((field) => field.key !== 'auth.otpChannel' && field.key !== 'default_currency')
+            .filter(
+              (field) =>
+                field !== splash &&
+                field.key !== 'auth.otpChannel' &&
+                field.key !== 'default_currency',
+            )
             .map((field) => (
               <FieldEditor
                 key={field.key}
@@ -253,7 +276,10 @@ export function SettingsSection({ lang }: { lang: string }) {
               />
             ))}
 
-          <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100 dark:border-slate-700">
+          <div
+            className="ar-settings-actions flex flex-wrap items-center gap-3 py-2 border-t border-slate-100 dark:border-slate-700 bg-white dark:bg-slate-800"
+            data-active={isDirty || save.isPending || save.isSuccess}
+          >
             <button
               type="button"
               onClick={onSave}
@@ -302,8 +328,7 @@ function shallowEqual(a: unknown, b: unknown): boolean {
 }
 
 function validateClient(field: AdminSettingFieldSchema, value: unknown): string | null {
-  if (field.key === 'auth.otpChannel' && value !== 'email' && value !== 'whatsapp')
-    return 'Choose email or WhatsApp.';
+  if (field.key === 'auth.otpChannel' && !isAuthLoginMode(value)) return 'Choose a sign-in method.';
   switch (field.type) {
     case 'integer':
       if (typeof value !== 'number' || !Number.isInteger(value)) return 'Must be an integer.';

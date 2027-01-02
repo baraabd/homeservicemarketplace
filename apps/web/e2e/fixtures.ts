@@ -223,6 +223,10 @@ export async function stubApi(page: Page, options: StubOptions = {}): Promise<vo
       if (url.includes(fragment)) return json(body);
     }
 
+    // Ordinary journey fixtures model the admin's zero-delay setting.
+    // The dedicated startup suite exercises real elapsed time.
+    if (new URL(url).pathname === '/v1/app/startup') return json({ splashDurationSeconds: 0 });
+
     if (route.request().method() === 'GET' && new URL(url).pathname === '/v1/auth/config') {
       return json({ otpChannel: 'email', whatsappAvailable: false });
     }

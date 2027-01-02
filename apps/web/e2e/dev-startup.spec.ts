@@ -1,8 +1,11 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-// Only auth HTTP responses are fixtures. Vite, native ESM and the complete
+const startup = '**/v1/app/startup';
+
+// Only API responses are fixtures. Vite, native ESM and the complete
 // application graph are real; this is startup coverage, not API acceptance.
 test.beforeEach(async ({ page }) => {
+  await page.route(startup, (route) => route.fulfill({ json: { splashDurationSeconds: 3 } }));
   await page.route('**/v1/auth/**', (route) => {
     const request = route.request();
     const publicPolicy =
@@ -22,6 +25,50 @@ test.beforeEach(async ({ page }) => {
     });
   });
 });
+
+// Measure in the document so Playwright polling and renderer round trips cannot
+// inflate the duration. Moving the original splash outside #root keeps it live.
+async function observeSplash(page: Page) {
+  await page.addInitScript(() => {
+    let start: number | undefined;
+    let mounted: number | undefined;
+    let shell: Element | null = null;
+    const observer = new MutationObserver(() => {
+      const splash = document.getElementById('startup-loading');
+      if (splash) {
+        start ??= performance.now();
+        shell ??= splash.closest('main');
+      }
+      if (start === undefined) return;
+      // The first React commit replaces the static main. The selector cards
+      // may arrive later because that route is lazy-loaded.
+      const root = document.getElementById('root');
+      if (mounted === undefined && shell && !shell.isConnected && root?.firstElementChild) {
+        mounted = performance.now();
+        if (splash && root.inert) performance.mark('splash-inert');
+      }
+      if (!splash) {
+        performance.measure('splash-duration', { start });
+        if (mounted !== undefined) performance.measure('splash-after-mount', { start: mounted });
+        observer.disconnect();
+      }
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+}
+
+async function splashTiming(page: Page) {
+  await expect(page.locator('#startup-loading')).toHaveCount(0);
+  await expect(page.locator('#root')).toHaveJSProperty('inert', false);
+  await expect(page.getByTestId('app-card-seeker')).toBeVisible();
+  const timing = await page.evaluate(() => ({
+    elapsed: performance.getEntriesByName('splash-duration')[0].duration,
+    afterMount: performance.getEntriesByName('splash-after-mount')[0]?.duration,
+    mountedBehindSplash: performance.getEntriesByName('splash-inert').length > 0,
+  }));
+  expect(timing.afterMount, 'The splash must remain until React commits').toBeDefined();
+  return timing;
+}
 
 test('cold entry renders and all three application choices reach their login', async ({
   page,
@@ -74,7 +121,30 @@ test('cold entry renders and all three application choices reach their login', a
   expect(identityStatuses.every((status) => status === 200)).toBe(true);
 });
 
+test('the configured duration covers first paint and app startup only once per tab', async ({
+  page,
+}) => {
+  const methods: string[] = [];
+  await page.route(startup, (route) => {
+    methods.push(route.request().method());
+    return route.fulfill({ json: { splashDurationSeconds: 5 } });
+  });
+  await observeSplash(page);
+  await page.goto('/select');
+  const cold = await splashTiming(page);
+  expect(cold.mountedBehindSplash).toBe(true);
+  // Allow one frame for the browser timer's rounding.
+  expect(cold.elapsed).toBeGreaterThanOrEqual(5_000 - 16);
+
+  await page.reload();
+  const warm = await splashTiming(page);
+  expect(warm.afterMount).toBeLessThan(1_000);
+  expect(methods).toEqual(['GET']);
+});
+
 test('the branded splash follows system preferences until React mounts', async ({ page }) => {
+  await observeSplash(page);
+  await page.route(startup, (route) => route.fulfill({ json: { splashDurationSeconds: 0 } }));
   let release!: () => void;
   const pending = new Promise<void>((resolve) => {
     release = resolve;
@@ -122,14 +192,16 @@ test('the branded splash follows system preferences until React mounts', async (
   } finally {
     release();
   }
-  await expect(page.getByTestId('app-card-seeker')).toBeVisible();
-  await expect(splash).toHaveCount(0);
+  expect((await splashTiming(page)).afterMount).toBeLessThan(1_000);
 });
 
 for (const modulePath of ['main.tsx', 'bootstrap.tsx', 'app/App.tsx']) {
   test(`failure in ${modulePath} reports once and keyboard Retry loads the application`, async ({
     page,
   }) => {
+    await page.route(startup, (route) => route.fulfill({ json: { splashDurationSeconds: 10 } }), {
+      times: 1,
+    });
     const moduleUrl = '**/src/' + modulePath + '*';
     const reports: unknown[] = [];
     await page.route('**/v1/technical/incidents/startup', (route) => {
@@ -147,7 +219,8 @@ for (const modulePath of ['main.tsx', 'bootstrap.tsx', 'app/App.tsx']) {
         : route.abort(),
     );
     await page.goto('/');
-    await expect(page.locator('#startup-error[data-nosnippet]')).toBeVisible();
+    await expect(page.locator('#startup-error[data-nosnippet]')).toBeVisible({ timeout: 5000 });
+    await expect(page.locator('#root')).toHaveJSProperty('inert', false);
     await expect(page.getByRole('alert')).toContainText('The application could not start');
     await expect(page.getByRole('alert')).toContainText('تعذّر بدء التطبيق');
     await expect(page.locator('#startup-loading')).toBeHidden();
@@ -163,6 +236,8 @@ for (const modulePath of ['main.tsx', 'bootstrap.tsx', 'app/App.tsx']) {
 }
 
 test('the public selector renders when the API is unavailable', async ({ page }) => {
+  await observeSplash(page);
+  await page.route(startup, (route) => route.abort());
   await page.addInitScript(() => window.localStorage.setItem('hsm.lang', 'en'));
   await page.route('**/v1/auth/**', (route) => route.abort());
   const errors: string[] = [];
@@ -176,22 +251,19 @@ test('the public selector renders when the API is unavailable', async ({ page })
       credentialRequests.push(request.url());
   });
   await page.goto('/');
-  await expect(page.getByTestId('app-card-seeker')).toBeVisible();
+  expect((await splashTiming(page)).elapsed).toBeGreaterThanOrEqual(3_000 - 16);
   await expect(page.getByTestId('app-card-provider')).toBeVisible();
   await page.getByTestId('app-signin-seeker').click();
   await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
-  await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
+  await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveText(
     'The sign-in service is temporarily unavailable. Please try again shortly.',
   );
-  const phone = page.locator('input[type="tel"]');
-  await phone.fill('2025550123');
-  await phone.press('Enter');
-  await expect(phone).toHaveValue('2025550123');
-  await expect(page.locator('input[type="email"]')).toHaveCount(0);
+  await expect(page.locator('input[type="tel"],input[type="email"]')).toHaveCount(0);
+  await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Send verification code', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled();
   expect(credentialRequests).toEqual([]);
   expect(errors).toEqual([]);
