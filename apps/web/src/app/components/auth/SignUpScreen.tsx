@@ -120,6 +120,7 @@ export function SignUpScreen({
     termsDoc?.version === CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version &&
     privacyDoc?.version === CURRENT_LEGAL_DOCUMENTS.PRIVACY_NOTICE.version;
   const legalReady = samePolicies && legalDocs?.acceptanceOpen === true;
+  const canAccept = legalReady && !legalQuery.isError && !legalQuery.isFetching;
   const agreed =
     legalReady &&
     acceptance !== null &&
@@ -159,7 +160,30 @@ export function SignUpScreen({
         ? whatsappAvailable && isValidPhoneIdentity(countryCode, localNumber)
         : /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email.trim()))) &&
     agreed &&
-    legalReady;
+    canAccept;
+
+  const returnToDetails = () => {
+    if (configurationReady) configuration.bindChallenge?.();
+    setChallenge(null);
+    setExpiresAt(undefined);
+    setOtpError(undefined);
+    setOtpRecovery(null);
+    setResendNotice(undefined);
+    setSignUpError(undefined);
+    setStep(2);
+  };
+
+  const handleLegalRefusal = (error: unknown) => {
+    const reason = legalRefusalReason(error);
+    if (!reason) return false;
+    // A code issued before a policy change is bound to the old acceptance.
+    // Keep the contact fields, but never resubmit or infer a new choice.
+    if (challenge) returnToDetails();
+    setAcceptance(null);
+    void legalQuery.refetch();
+    setSignUpError(reason === 'LEGAL_VERSION_STALE' ? consentCopy.stale : consentCopy.closed);
+    return true;
+  };
 
   const goNext = async () => {
     if (!configurationReady || requestFlight.current) return;
@@ -205,19 +229,7 @@ export function SignUpScreen({
       } catch (err: unknown) {
         if (track) authFailure(role, false, err);
         if (extractAuthError(err).code === 'AUTH_CHANNEL_CHANGED') return onChannelChanged?.();
-        if (legalRefusalReason(err) === 'LEGAL_VERSION_STALE') {
-          // The policy changed while the form was open: the box is cleared
-          // so the person accepts the version they can now read.
-          setAcceptance(null);
-          void legalQuery.refetch();
-          setSignUpError(consentCopy.stale);
-        } else if (legalRefusalReason(err) === 'LEGAL_ACCEPTANCE_CLOSED') {
-          setAcceptance(null);
-          void legalQuery.refetch();
-          setSignUpError(consentCopy.closed);
-        } else {
-          setSignUpError(registrationErrorMessage(err, lang));
-        }
+        if (!handleLegalRefusal(err)) setSignUpError(registrationErrorMessage(err, lang));
       } finally {
         requestFlight.current = false;
         setIsLoading(false);
@@ -247,6 +259,7 @@ export function SignUpScreen({
       const failure = extractAuthError(err);
       if (track) authFailure(role, true, err);
       if (failure.code === 'AUTH_CHANNEL_CHANGED') return onChannelChanged?.();
+      if (handleLegalRefusal(err)) return;
       setOtpError({ ...failure, kind: 'verify' });
       const recovery = otpRecoveryAction(err, 'verify');
       if (recovery) setOtpRecovery(recovery);
@@ -295,15 +308,7 @@ export function SignUpScreen({
   };
 
   const restartRegistration = () => {
-    if (requestFlight.current) return;
-    if (configurationReady) configuration.bindChallenge?.();
-    setChallenge(null);
-    setExpiresAt(undefined);
-    setOtpError(undefined);
-    setOtpRecovery(null);
-    setResendNotice(undefined);
-    setSignUpError(undefined);
-    setStep(2);
+    if (!requestFlight.current) returnToDetails();
   };
 
   const handleBack = () => {
@@ -519,7 +524,7 @@ export function SignUpScreen({
                     checked={agreed}
                     onChange={(event) =>
                       setAcceptance(
-                        event.target.checked && legalReady && termsDoc && privacyDoc
+                        event.target.checked && canAccept && termsDoc && privacyDoc
                           ? {
                               termsVersion: termsDoc.version,
                               privacyVersion: privacyDoc.version,
@@ -528,7 +533,7 @@ export function SignUpScreen({
                           : null,
                       )
                     }
-                    disabled={!legalReady}
+                    disabled={!canAccept}
                     aria-describedby="signup-consent-links"
                     className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-blue-600 disabled:cursor-not-allowed"
                   />

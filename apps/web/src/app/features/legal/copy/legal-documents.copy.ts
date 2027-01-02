@@ -13,6 +13,8 @@ export {
 //
 // Owner approval for the Arabic and English OTP revisions is recorded in
 // docs/production-readiness/ksa-launch/K02/approvals/HSM-LEGAL-OWNER-2027-01-01-01.md.
+// The Syrian market and currency revision to the Terms of Service is recorded in
+// docs/production-readiness/ksa-launch/K02/approvals/HSM-LEGAL-OWNER-2027-01-02-01.md.
 // Operator, Contact and Subscriptions remain draft informational pages.
 // Outstanding owner inputs remain listed in K02/OWNER_DECISIONS.md.
 //
@@ -42,7 +44,7 @@ export const ACCEPTED_DOCUMENTS: Readonly<Record<'terms' | 'privacy', LegalDocum
 
 /** Published versions shown on the page; must equal the server registry. */
 export const LEGAL_COPY_VERSIONS = {
-  terms: 'ksa-terms-2027-01-01.v1',
+  terms: 'sy-terms-2027-01-02.v1',
   privacy: 'ksa-privacy-2027-01-01.v1',
 } as const;
 
@@ -91,13 +93,13 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
     en: {
       title: LEGAL_PAGE_TITLES.terms.en,
       summary:
-        'The rules for using the marketplace to request home services and to offer them as a provider in Saudi Arabia.',
+        'The rules for using the marketplace to request home services and to offer them as a provider in Syria.',
       sections: [
         {
           heading: 'What the service is',
           paragraphs: [
             'The platform connects customers who post a home-service request with independent providers who send offers. A customer chooses an offer; the booking is an agreement between the customer and the provider.',
-            'The platform does not collect, hold or pay out the price of a booking. Prices shown on bids and bookings are in Saudi riyals (SAR) and are agreed between the customer and the provider.',
+            'The platform does not collect, hold or pay out the price of a booking. Prices shown on bids and bookings are in Syrian pounds (SYP) and are agreed between the customer and the provider.',
           ],
         },
         {
@@ -139,14 +141,13 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
     },
     ar: {
       title: LEGAL_PAGE_TITLES.terms.ar,
-      summary:
-        'قواعد استخدام المنصة لطلب الخدمات المنزلية ولتقديمها كمزوّد خدمة في المملكة العربية السعودية.',
+      summary: 'قواعد استخدام المنصة لطلب الخدمات المنزلية ولتقديمها كمزوّد خدمة في سوريا.',
       sections: [
         {
           heading: 'ما هي الخدمة',
           paragraphs: [
             'تربط المنصة العملاء الذين ينشرون طلب خدمة منزلية بمزوّدي خدمات مستقلين يرسلون عروضهم. يختار العميل عرضاً، ويكون الحجز اتفاقاً بين العميل والمزوّد.',
-            'لا تحصّل المنصة سعر الحجز ولا تحتفظ به ولا تدفعه. الأسعار المعروضة في العروض والحجوزات بالريال السعودي ويتفق عليها العميل والمزوّد.',
+            'لا تحصّل المنصة سعر الحجز ولا تحتفظ به ولا تدفعه. الأسعار المعروضة في العروض والحجوزات بالليرة السورية ويتفق عليها العميل والمزوّد.',
           ],
         },
         {

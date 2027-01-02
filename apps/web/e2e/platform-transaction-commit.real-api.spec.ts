@@ -150,9 +150,15 @@ test.describe('PLATFORM-TX-1 — a rejected COMMIT through the real stack', () =
       await start.click();
       const response = await rejected;
       const body = await response.text();
-      // Not a success, and no database detail on the wire.
+      // Check the whole public envelope. The opaque request ID may contain
+      // "ptx" by chance, so validate its format and origin independently.
       expect(response.status(), body).toBeGreaterThanOrEqual(500);
-      expect(body).not.toMatch(/ptx|trigger|BookingEvent|P0001|prisma/i);
+      const requestId = await response.headerValue('x-request-id');
+      expect(requestId).toMatch(/^req_[A-Za-z0-9_-]{22}$/u);
+      expect(JSON.parse(body)).toEqual({
+        success: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Internal server error', requestId },
+      });
     } finally {
       await withDb(async (db) => {
         await db.query('DROP TRIGGER IF EXISTS ptx_reject_start ON "BookingEvent"');

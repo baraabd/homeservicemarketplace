@@ -225,6 +225,46 @@ describe('K02 signup consent', () => {
     expect(consent.checked).toBe(false);
   });
 
+  it.each([
+    ['LEGAL_VERSION_STALE', /changed while you were signing up/],
+    ['LEGAL_ACCEPTANCE_CLOSED', /Sign-up opens once the terms/],
+  ] as const)('returns to consent if verification reports %s', async (reason, message) => {
+    mock.onPost('/v1/auth/register').reply(202, {
+      otpRequired: true,
+      challengeId: 'original-terms',
+      codeLength: 6,
+      expiresInSeconds: 300,
+    });
+    mock.onPost('/v1/auth/verify-otp').reply(409, {
+      success: false,
+      error: { code: 'CONFLICT', details: { reason } },
+    });
+    renderSignup();
+    const { consent } = await goToStep2();
+    fireEvent.click(consent);
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+    const input = await screen.findByTestId('otp-input');
+    const documentReads = () => mock.history.get.filter((r) => r.url === '/v1/legal/documents');
+    const initialReads = documentReads().length;
+    if (reason === 'LEGAL_ACCEPTANCE_CLOSED') {
+      mock.onGet('/v1/legal/documents').reply(200, { ...DOCS, acceptanceOpen: false });
+    }
+    fireEvent.change(input, { target: { value: '654321' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(documentReads()).toHaveLength(initialReads + 1));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByTestId('otp-input')).toBeNull();
+    expect(mock.history.post.filter((r) => r.url === '/v1/auth/register')).toHaveLength(1);
+    if (reason === 'LEGAL_VERSION_STALE') {
+      expect(screen.getByRole('checkbox')).not.toBeChecked();
+      expect(screen.getByDisplayValue('noura@example.com')).toBeVisible();
+      expect(screen.getByRole('button', { name: /create account/i })).toBeDisabled();
+    } else {
+      await waitFor(() => expect(screen.queryByRole('checkbox')).toBeNull());
+    }
+  });
+
   it('cannot proceed when the server says acceptance is closed (production with draft text)', async () => {
     mock.onGet('/v1/legal/documents').reply(200, { ...DOCS, acceptanceOpen: false });
     renderSignup();

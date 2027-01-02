@@ -62,14 +62,14 @@ function expectGate(target: LegalAcceptanceService, open: boolean) {
 afterEach(() => jest.restoreAllMocks());
 
 describe('legal acceptance gate', () => {
-  it('opens the approved OTP policies in production and rejects superseded or draft versions', () => {
+  it('opens the approved Syrian terms with the existing privacy notice in production and rejects superseded or draft versions', () => {
     const target = service('production', 'prod', false);
     expectGate(target, true);
     expect(target.documents().documents).toEqual([
       expect.objectContaining({
         kind: 'TERMS_OF_SERVICE',
-        version: 'ksa-terms-2027-01-01.v1',
-        approvalReference: 'HSM-LEGAL-OWNER-2027-01-01-01',
+        version: 'sy-terms-2027-01-02.v1',
+        approvalReference: 'HSM-LEGAL-OWNER-2027-01-02-01',
       }),
       expect.objectContaining({
         kind: 'PRIVACY_NOTICE',
@@ -78,6 +78,7 @@ describe('legal acceptance gate', () => {
       }),
     ]);
     for (const previous of [
+      { termsVersion: 'ksa-terms-2027-01-01.v1' },
       { termsVersion: 'ksa-terms-2026-11-29.v1' },
       { privacyVersion: 'ksa-privacy-2026-11-29.v1' },
       { termsVersion: 'ksa-terms-2026-11-03.draft-1' },

@@ -508,7 +508,7 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
     expect((await register({})).status).toBe(400); // consent versions are required
 
     const staleNew = await register({
-      legalAcceptance: { ...current, termsVersion: 'ksa-terms-old', locale: 'ar' },
+      legalAcceptance: { ...current, termsVersion: 'ksa-terms-2027-01-01.v1', locale: 'ar' },
     });
     expect(staleNew.status).toBe(409);
     expect(staleNew.body.error?.details?.reason).toBe('LEGAL_VERSION_STALE');
@@ -558,6 +558,27 @@ const enabled = process.env.RUN_DB_INTEGRATION === '1';
   it('L02 no acceptance is inferred or backfilled for an account created before K02', async () => {
     // The seeker fixture predates K02 semantics: it was inserted directly.
     expect(await h.fixture.db.userLegalAcceptance.count({ where: { userId: S.user } })).toBe(0);
+  });
+
+  it('L03 signing in preserves the previous terms record without accepting the new terms', async () => {
+    const { db } = h.fixture;
+    const previous = await db.userLegalAcceptance.create({
+      data: {
+        userId: P.user,
+        documentKind: 'TERMS_OF_SERVICE',
+        version: 'ksa-terms-2027-01-01.v1',
+        locale: 'ar',
+        source: 'SIGNUP',
+        acceptedAt: new Date('2027-01-01T12:00:00Z'),
+      },
+    });
+    await clearAuthRateBudget(h.app.get(RedisService).getClient(), [`${P.user}@example.test`]);
+    const session = await httpSession(h).login(P.user);
+    const documents = await session.request('/v1/legal/documents');
+    expect(documents.status).toBe(200);
+    expect(await db.userLegalAcceptance.findMany({ where: { userId: P.user } })).toEqual([
+      previous,
+    ]);
   });
 
   it('K01 the Saudi market initializer is audited, idempotent and never overwrites silently', async () => {
