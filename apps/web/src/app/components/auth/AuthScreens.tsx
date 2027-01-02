@@ -240,9 +240,11 @@ export function LoginScreen({
     }
   };
 
+  const deliveryAvailable = challenge?.channel !== 'whatsapp' || whatsappAvailable;
   const handleOtpResend = async () => {
     if (
       !challenge ||
+      !deliveryAvailable ||
       requestFlight.current ||
       otpRecovery !== null ||
       resendCount >= 3 ||
@@ -456,11 +458,9 @@ export function LoginScreen({
               expiresAt={expiresAt}
               codeRevision={codeRevision}
               onVerify={handleOtpVerify}
-              onResend={handleOtpResend}
+              onResend={deliveryAvailable ? handleOtpResend : undefined}
               onRequestNewCode={
-                configurationReady &&
-                selectedChannel === challenge.channel &&
-                (selectedChannel === 'email' || whatsappAvailable)
+                configurationReady && selectedChannel === challenge.channel && deliveryAvailable
                   ? handleRequestNewCode
                   : undefined
               }

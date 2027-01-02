@@ -729,32 +729,57 @@ describe('server-selected authentication channel', () => {
     },
   );
 
-  it('keeps a permitted proof when only delivery readiness changes, then uses email for new requests', async () => {
-    const client = createAuthQueryClient();
-    mock
-      .onGet('/v1/auth/config')
-      .replyOnce(200, { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true });
-    mock
-      .onGet('/v1/auth/config')
-      .reply(200, { loginMode: 'both', otpChannel: 'email', whatsappAvailable: false });
-    mock.onPost('/v1/auth/login').reply(202, challenge);
-    open('/login', 'seeker', client);
-    fireEvent.change(await screen.findByLabelText('WhatsApp phone number'), {
-      target: { value: '+966501234567' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
-    const code = await screen.findByTestId('otp-input');
-    fireEvent.change(code, { target: { value: '123' } });
-    await act(async () => {
-      await client.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
-    });
-    await waitFor(() => expect(screen.queryByTestId('otp-start-signup')).toBeNull());
-    expect(screen.getByTestId('otp-input')).toBe(code);
-    expect(code).toHaveValue('123');
-    fireEvent.click(screen.getByRole('button', { name: 'Start sign-in again' }));
-    await screen.findByTestId('auth-channel-email');
-    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
-  });
+  it.each(['/login', '/signup'] as const)(
+    'keeps verification available but hides resend during a WhatsApp outage on %s',
+    async (path) => {
+      const client = createAuthQueryClient();
+      const issuance = path === '/login' ? '/v1/auth/login' : '/v1/auth/register';
+      mock
+        .onGet('/v1/auth/config')
+        .replyOnce(200, { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true });
+      mock
+        .onGet('/v1/auth/config')
+        .reply(200, { loginMode: 'both', otpChannel: 'email', whatsappAvailable: false });
+      mock.onPost(issuance).reply(202, challenge);
+      mock.onPost('/v1/auth/verify-otp').reply(400, { error: { code: 'AUTH_OTP_INVALID' } });
+      open(path, 'seeker', client);
+      fireEvent.change(await screen.findByLabelText('WhatsApp phone number'), {
+        target: { value: '+966501234567' },
+      });
+      if (path === '/login') {
+        fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+      } else {
+        setInput('input[type="text"]', 'Ada Lovelace');
+        fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+        fireEvent.click(await screen.findByRole('checkbox'));
+        fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+      }
+      const code = await screen.findByTestId('otp-input');
+      expect(screen.getByRole('button', { name: 'Resend code' })).toBeEnabled();
+      fireEvent.change(code, { target: { value: '123' } });
+      await act(async () => {
+        await client.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
+      });
+      expect(await screen.findByText(/WhatsApp resend is temporarily unavailable/)).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Resend code' })).toBeNull();
+      expect(screen.queryByText(/reached the request limit/)).toBeNull();
+      expect(screen.queryByTestId('otp-start-signup')).toBeNull();
+      expect(screen.getByTestId('otp-input')).toBe(code);
+      expect(code).toHaveValue('123');
+      fireEvent.change(code, { target: { value: '123456' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+      await screen.findByRole('alert');
+      expect(mock.history.post.map((request) => request.url)).toEqual([
+        issuance,
+        '/v1/auth/verify-otp',
+      ]);
+      if (path === '/login') {
+        fireEvent.click(screen.getByRole('button', { name: 'Start sign-in again' }));
+        await screen.findByTestId('auth-channel-email');
+        expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+      }
+    },
+  );
 
   it('discards an old signup proof when the server withdraws the selected channel', async () => {
     mock

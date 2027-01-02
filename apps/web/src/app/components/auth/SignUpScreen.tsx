@@ -257,9 +257,11 @@ export function SignUpScreen({
     }
   };
 
+  const deliveryAvailable = challenge?.channel !== 'whatsapp' || whatsappAvailable;
   const handleOtpResend = async () => {
     if (
       !challenge ||
+      !deliveryAvailable ||
       requestFlight.current ||
       otpRecovery !== null ||
       (expiresAt !== undefined && Date.now() >= expiresAt)
@@ -604,8 +606,8 @@ export function SignUpScreen({
               expiresAt={expiresAt}
               codeRevision={codeRevision}
               onVerify={handleOtpVerify}
-              onResend={handleOtpResend}
-              onRequestNewCode={restartRegistration}
+              onResend={deliveryAvailable ? handleOtpResend : undefined}
+              onRequestNewCode={deliveryAvailable ? restartRegistration : undefined}
               isVerifying={isVerifying}
               isResending={isResending}
               verifyError={otpError}

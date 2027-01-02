@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { OtpChannel } from '../../../lib/auth-channel';
 import type { SignupDetails } from '../../../lib/auth-api';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@homeservicemarketplace/contracts';
@@ -33,8 +34,12 @@ export default function GuestCheckout({
   const client = useQueryClient();
   const ar = useLang().lang === 'ar';
 
-  const [signup, setSignup] = useState<{ phone?: string } | null>(null);
-  const backToLogin = () => setSignup(null);
+  const [flow, setFlow] = useState<{
+    form: 'login' | 'signup';
+    choice?: OtpChannel;
+    phone?: string;
+  }>({ form: 'login' });
+  const backToLogin = () => setFlow({ form: 'login', choice: flow.choice });
   const verify = async (challengeId: string, code: string, details?: SignupDetails) => {
     verification(true);
     let ownerId: string | undefined;
@@ -47,9 +52,9 @@ export default function GuestCheckout({
     }
   };
   return (
-    <AuthConfigurationGate>
+    <AuthConfigurationGate key={flow.form} initialChoice={flow.choice}>
       {(channel, whatsappAvailable, configuration) =>
-        signup ? (
+        flow.form === 'signup' ? (
           <DeferredRequestStep
             load={loadSignUp}
             surface={{ kind: 'signup', onBack: backToLogin, saveForReload }}
@@ -58,7 +63,7 @@ export default function GuestCheckout({
               experience,
               channel,
               whatsappAvailable,
-              initialPhoneNumber: signup.phone,
+              initialPhoneNumber: flow.phone,
               checkout: { onBack: backToLogin, onVerify: verify },
               returnTo: null,
             }}
@@ -90,7 +95,7 @@ export default function GuestCheckout({
               </p>
               <button
                 type="button"
-                onClick={() => setSignup({})}
+                onClick={() => setFlow({ form: 'signup', choice: channel })}
                 className="mt-3 min-h-11 w-full rounded-xl border border-amber-200 bg-amber-50 text-sm font-bold text-amber-950"
               >
                 {ar ? 'أول مرة في بأمرك؟ أنشئ حسابًا' : 'New to BAmrak? Create an account'}
@@ -107,7 +112,7 @@ export default function GuestCheckout({
               }
               onOtpVerify={verify}
               onOtpResend={resendOtp}
-              onSignUp={(phone) => setSignup({ phone })}
+              onSignUp={(phone) => setFlow({ form: 'signup', choice: channel, phone })}
             />
           </section>
         )
