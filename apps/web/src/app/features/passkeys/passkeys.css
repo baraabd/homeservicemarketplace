@@ -52,3 +52,33 @@
     font-size: 16px;
   }
 }
+#owner-passkeys .pk-step {
+  gap: 12px;
+}
+.pk-key-label {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  color: var(--st-blue);
+}
+.pk-key-label bdi {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pk-time {
+  border-radius: 12px;
+  background: var(--st-sky);
+  color: var(--st-blue);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 10px;
+}
+.pk-device {
+  display: grid;
+  gap: 6px;
+}
+.pk-device strong {
+  color: var(--st-teal);
+  font-size: 16px;
+}

@@ -5,7 +5,6 @@ import { Fingerprint, KeyRound, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import {
   browserSupportsWebAuthn,
   startRegistration,
-  WebAuthnAbortService,
   type PublicKeyCredentialCreationOptionsJSON,
 } from '@simplewebauthn/browser';
 import { api, getCsrfToken } from '../../../lib/api';
@@ -15,7 +14,12 @@ import { useLang } from '../../i18n/LanguageContext';
 import { useAdminSignOut } from '../../components/admin/useAdminSignOut';
 import { localTime } from '../staff/staff-copy';
 import { passkeyError, reauthenticate, unsupported } from './passkey-copy';
+import { deviceTimeoutMs, runDeviceVerification } from './device-verification';
+import { RegistrationStep } from './RegistrationStep';
 import './passkeys.css';
+
+const REQUEST_MS = 15_000;
+type Phase = 'preparing' | 'device' | 'saving' | 'removing';
 
 interface Passkey {
   id: string;
@@ -36,6 +40,7 @@ interface Registration {
 }
 
 interface PendingRegistration extends Registration {
+  expiresAt: number;
   scope: string;
   csrf: string | undefined;
 }
@@ -48,7 +53,7 @@ function readKeys(id: string) {
     retry: false,
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const { data } = await api.get<KeyStatus>(OWNER_KEYS_PATH, { signal });
+      const { data } = await api.get<KeyStatus>(OWNER_KEYS_PATH, { signal, timeout: REQUEST_MS });
       if (!Array.isArray(data?.keys)) throw new Error('Passkey list unavailable');
       return data;
     },
@@ -74,30 +79,62 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
   const [name, setName] = useState('');
   const [registration, setRegistration] = useState<PendingRegistration>();
   const [result, setResult] = useState<{ ok: boolean; message: string }>();
-  const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>();
+  const busy = phase !== undefined;
   const active = useRef<AbortController | null>(null);
-  const enrolling = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
   const first = status.keys.length === 0;
   const valid = /^[\p{L}\p{M}\p{N} ._()-]{1,64}$/u.test(name.trim());
   const supported = window.isSecureContext && browserSupportsWebAuthn();
-  const confirm = useRef<HTMLButtonElement>(null);
 
-  useEffect(
-    () => () => {
-      active.current?.abort();
-      if (enrolling.current) WebAuthnAbortService.cancelCeremony();
-    },
-    [],
-  );
   useEffect(() => {
-    if (registration) confirm.current?.focus();
-  }, [registration]);
+    function discard() {
+      active.current?.abort();
+      active.current = null;
+    }
+    function onPageHide() {
+      discard();
+      setRegistration(undefined);
+      setPhase(undefined);
+    }
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      discard();
+    };
+  }, []);
 
-  async function run(operation: (signal: AbortSignal) => Promise<string | void>) {
+  useEffect(() => {
+    if (!registration || busy) return;
+    const timer = window.setTimeout(
+      () => {
+        if (active.current) return;
+        setRegistration(undefined);
+        setResult({ ok: false, message: passkeyError(new DOMException('', 'TimeoutError'), ar) });
+      },
+      Math.max(0, registration.expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [registration, ar, busy]);
+
+  function cancelRegistration() {
+    if (busy && phase !== 'device') return;
+    active.current?.abort();
+    active.current = null;
+    setRegistration(undefined);
+    setPhase(undefined);
+    setResult(undefined);
+    window.requestAnimationFrame(() => input.current?.focus());
+  }
+
+  async function run(
+    step: Exclude<Phase, 'saving'>,
+    operation: (signal: AbortSignal) => Promise<string | void>,
+  ) {
     if (active.current) return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setPhase(step);
     setResult(undefined);
     try {
       const message = await operation(controller.signal);
@@ -112,33 +149,41 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
         refresh();
       }
     } finally {
-      active.current = null;
-      setBusy(false);
+      if (active.current === controller) {
+        active.current = null;
+        setPhase(undefined);
+      }
     }
   }
 
   function prepare(event: FormEvent) {
     event.preventDefault();
     if (!valid || registration) return;
-    void run(async (signal) => {
+    void run('preparing', async (signal) => {
       const scope = authRequestScope();
       const csrf = getCsrfToken();
       const { data } = await api.post<Registration>(
         OWNER_KEYS_PATH + '/register/options',
         { name: name.trim() },
-        { signal },
+        { signal, timeout: REQUEST_MS },
       );
       if (
+        signal.aborted ||
         !data?.challengeId ||
         data.options?.authenticatorSelection?.userVerification !== 'required'
       )
         throw new ApprovalCancelled();
-      setRegistration({ ...data, scope, csrf });
+      setRegistration({
+        ...data,
+        expiresAt: Date.now() + deviceTimeoutMs(data.options.timeout),
+        scope,
+        csrf,
+      });
     });
   }
 
   function create(request: PendingRegistration) {
-    void run(async (signal) => {
+    void run('device', async (signal) => {
       function check() {
         if (
           signal.aborted ||
@@ -148,17 +193,19 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
           throw new ApprovalCancelled();
       }
       check();
-      enrolling.current = true;
-      // A fresh user gesture is important after approving a second key.
-      const credential = await startRegistration({ optionsJSON: request.options }).finally(() => {
-        enrolling.current = false;
-      });
+      const credential = await runDeviceVerification(
+        () => startRegistration({ optionsJSON: request.options }),
+        signal,
+        request.expiresAt - Date.now(),
+      );
       check();
+      setPhase('saving');
       const { data } = await api.post<{ ok: boolean }>(
         OWNER_KEYS_PATH + '/register/verify',
         { challengeId: request.challengeId, response: credential },
-        { signal, timeout: 15_000 },
+        { signal, timeout: REQUEST_MS },
       );
+      if (signal.aborted) return;
       if (!data?.ok) throw new Error('Registration unconfirmed');
       setName('');
       setRegistration(undefined);
@@ -170,11 +217,11 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
 
   function remove(key: Passkey) {
     if (status.keys.length <= 1 || registration) return;
-    void run(async (signal) => {
+    void run('removing', async (signal) => {
       const { data } = await api.post<{ ok: boolean }>(
         OWNER_KEYS_PATH + '/' + encodeURIComponent(key.id) + '/remove',
         {},
-        { signal },
+        { signal, timeout: REQUEST_MS },
       );
       if (!data?.ok) throw new Error('Removal unconfirmed');
       return ar ? 'أُزيل المفتاح من حسابك.' : 'Passkey removed from your account.';
@@ -259,40 +306,23 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
       )}
       {!supported ? (
         <p>{unsupported(ar)}</p>
+      ) : registration ? (
+        <RegistrationStep
+          ar={ar}
+          name={name.trim()}
+          expiresAt={registration.expiresAt}
+          phase={phase === 'saving' || phase === 'device' ? phase : 'ready'}
+          create={() => create(registration)}
+          cancel={cancelRegistration}
+        />
       ) : first && !status.canRegisterFirst ? (
         <NewLogin />
-      ) : registration ? (
-        <div className="st-inset st-stack">
-          <p>
-            {ar ? 'أنشئ مفتاح المرور باسم' : 'Create the passkey named'}{' '}
-            <strong dir="auto">{name.trim()}</strong>
-          </p>
-          <div className="st-line pk-actions">
-            <button
-              type="button"
-              disabled={busy}
-              className="st-btn"
-              onClick={() => setRegistration(undefined)}
-            >
-              {ar ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="button"
-              ref={confirm}
-              disabled={busy}
-              className="st-btn st-main"
-              onClick={() => create(registration)}
-            >
-              <Fingerprint size={18} aria-hidden />
-              {ar ? 'إنشاء مفتاح المرور' : 'Create passkey'}
-            </button>
-          </div>
-        </div>
       ) : status.keys.length < 5 ? (
         <form onSubmit={prepare} className="st-line pk-register">
           <label className="st-field st-fill">
             {ar ? 'اسم مفتاح المرور' : 'Passkey name'}
             <input
+              ref={input}
               required
               maxLength={64}
               disabled={busy}
@@ -319,7 +349,16 @@ function ManageKeys({ status, refresh }: { status: KeyStatus; refresh: () => voi
       ) : (
         <p>{ar ? 'وصلت إلى حدّ خمسة مفاتيح.' : 'You have reached the five-key limit.'}</p>
       )}
-      {busy && <p role="status">{ar ? 'بانتظار التأكيد…' : 'Waiting for confirmation…'}</p>}
+      {phase === 'preparing' && (
+        <p role="status">
+          {ar ? 'جارٍ تجهيز طلب إنشاء المفتاح…' : 'Preparing your passkey request…'}
+        </p>
+      )}
+      {phase === 'removing' && (
+        <p role="status">
+          {ar ? 'جارٍ معالجة طلب إزالة المفتاح…' : 'Processing your removal request…'}
+        </p>
+      )}
       {result && (
         <div
           role={result.ok ? 'status' : 'alert'}
@@ -362,7 +401,7 @@ export function OwnerPasskeys({ id }: { id: string }) {
           </button>
         </div>
       ) : (
-        <ManageKeys status={query.data} refresh={() => void query.refetch()} />
+        <ManageKeys key={id} status={query.data} refresh={() => void query.refetch()} />
       )}
     </section>
   );
