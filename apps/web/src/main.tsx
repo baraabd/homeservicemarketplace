@@ -1,3 +1,4 @@
+import { prepareSplash } from './lib/startup-splash';
 import { nativeRuntime } from './runtime/environment';
 import { canonicalProductionDestination } from './lib/canonical-web-origin';
 
@@ -15,6 +16,11 @@ export async function start(onRenderFailure: () => void) {
       .register('/sw.js', { updateViaCache: 'none' })
       .catch(() => undefined);
   }
+  const splash = prepareSplash(nativeRuntime);
   const { mountApp } = await import('./bootstrap');
-  mountApp(onRenderFailure);
+  splash?.hold();
+  mountApp(() => {
+    splash?.cancel();
+    onRenderFailure();
+  }, splash?.ready);
 }
