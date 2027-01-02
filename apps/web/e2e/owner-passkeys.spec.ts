@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { expectNoHorizontalPageOverflow, seedLanguage, signedInAdmin, stubApi } from './fixtures';
 
 const key = (name: string) => ({
@@ -9,8 +9,147 @@ const key = (name: string) => ({
   lastUsedAt: null,
 });
 
+function registrationOptions(rpId: string, challengeId: string) {
+  return {
+    challengeId,
+    options: {
+      challenge: randomBytes(32).toString('base64url'),
+      timeout: 120_000,
+      rp: { id: rpId, name: 'Owner UI test' },
+      user: { id: 'b3duZXI', name: 'owner', displayName: 'Owner' },
+      pubKeyCredParams: [
+        { type: 'public-key', alg: -7 },
+        { type: 'public-key', alg: -257 },
+      ],
+      authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    },
+  };
+}
+
+async function setupOwner(
+  page: Page,
+  baseURL: string | undefined,
+  lang: 'ar' | 'en',
+  automaticPresenceSimulation: boolean,
+) {
+  // WebAuthn requires a domain for the relying party. Use the same preview
+  // listener as the other UI tests, reached by its loopback name.
+  const team = new URL('/admin/team#owner-passkeys', baseURL);
+  if (team.hostname === '127.0.0.1') team.hostname = 'localhost';
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'usb',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation,
+    },
+  });
+  await seedLanguage(page, lang);
+  const csrf = 'synthetic-owner-csrf';
+  await page.context().addCookies([{ url: team.origin, name: 'hsm_csrf', value: csrf }]);
+  await stubApi(page, {
+    me: { ...signedInAdmin(), isPrimaryAdmin: true },
+    extra: { '/admin/team': { members: [], audit: [] } },
+  });
+  return { team, csrf, cdp, authenticatorId };
+}
+
 for (const lang of ['ar', 'en'] as const) {
   const ar = lang === 'ar';
+  test(`owner can cancel a pending device prompt and register with a fresh challenge in ${lang}`, async ({
+    page,
+    baseURL,
+  }, testInfo) => {
+    // Reproduce the narrow viewport from the report in desktop Chrome too.
+    if (testInfo.project.name === 'chromium-desktop')
+      await page.setViewportSize({ width: 412, height: 968 });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.name));
+    page.on('console', (message) => {
+      if (
+        message.type() === 'error' ||
+        (message.type() === 'warning' && /webauthn|publickey|passkey/i.test(message.text()))
+      ) {
+        errors.push(message.type() + ' at ' + message.location().url.split('?')[0]);
+      }
+    });
+    const { team, cdp, authenticatorId } = await setupOwner(page, baseURL, lang, false);
+    const attempts: string[] = [];
+    const verified: string[] = [];
+    await page.route(/\/v1\/admin\/passkeys(?:\/|$)/, async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === '/v1/admin/passkeys') {
+        return route.fulfill({
+          json: {
+            required: true,
+            canRegisterFirst: !verified.length,
+            keys: verified.length ? [key('Laptop')] : [],
+          },
+        });
+      }
+      if (path.endsWith('/register/options')) {
+        const options = registrationOptions(team.hostname, 'attempt-' + (attempts.length + 1));
+        attempts.push(options.options.challenge);
+        return route.fulfill({ json: options });
+      }
+      if (path.endsWith('/register/verify')) {
+        const { challengeId, response } = request.postDataJSON();
+        const client = JSON.parse(
+          Buffer.from(response.response.clientDataJSON, 'base64url').toString(),
+        );
+        expect(client).toMatchObject({
+          type: 'webauthn.create',
+          origin: team.origin,
+          challenge: attempts[1],
+        });
+        verified.push(challengeId);
+        return route.fulfill({ json: { ok: true } });
+      }
+      return route.fallback();
+    });
+    await page.goto(team.href);
+    const section = page.locator('#owner-passkeys');
+    const name = section.getByLabel(ar ? 'اسم مفتاح المرور' : 'Passkey name');
+    const add = section.getByRole('button', { name: ar ? 'إضافة مفتاح مرور' : 'Add passkey' });
+    const create = section.getByRole('button', {
+      name: ar ? 'إنشاء مفتاح المرور' : 'Create passkey',
+    });
+    await name.fill('Laptop');
+    await add.click();
+    await expect(create).toHaveAccessibleDescription(
+      ar ? /لا تحتاج إلى موافقة مسؤول آخر/ : /No other administrator needs to approve/,
+    );
+    await create.click();
+    await expect(section.getByRole('status')).toContainText(
+      ar ? 'أكّد على جهازك' : 'Confirm on your device',
+    );
+    await expect(section.getByRole('timer')).toContainText(ar ? 'الوقت المتبقي' : 'Time left');
+    await expectNoHorizontalPageOverflow(page);
+    const cancel = section.getByRole('button', { name: ar ? 'إلغاء الطلب' : 'Cancel request' });
+    await expect(cancel).toBeEnabled();
+    await cancel.click();
+    await expect(section.getByRole('timer')).toHaveCount(0);
+    await expect(name).toHaveValue('Laptop');
+    await expect(add).toBeEnabled();
+    expect(verified).toHaveLength(0);
+    // Allow the real CTAP2 authenticator to finish only after cancellation.
+    await cdp.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true });
+    await add.click();
+    await create.click();
+    await expect(
+      section.getByRole('button', { name: ar ? 'إزالة Laptop' : 'Remove Laptop' }),
+    ).toBeDisabled();
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).not.toBe(attempts[1]);
+    expect(verified).toEqual(['attempt-2']);
+    expect(errors).toEqual([]);
+  });
+
   test(`owner can cancel a sensitive request in ${lang} without sending a proof or replaying`, async ({
     page,
     baseURL,
@@ -88,29 +227,7 @@ test('enrolls a passkey and retries exactly the reviewed invitation once after v
   page,
   baseURL,
 }) => {
-  // WebAuthn requires a domain for the relying party. Use the same preview
-  // listener as the other UI tests, reached by its loopback name.
-  const team = new URL('/admin/team', baseURL);
-  if (team.hostname === '127.0.0.1') team.hostname = 'localhost';
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator', {
-    options: {
-      protocol: 'ctap2',
-      transport: 'usb',
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  await seedLanguage(page, 'ar');
-  const csrf = 'synthetic-owner-csrf';
-  await page.context().addCookies([{ url: team.origin, name: 'hsm_csrf', value: csrf }]);
-  await stubApi(page, {
-    me: { ...signedInAdmin(), isPrimaryAdmin: true },
-    extra: { '/admin/team': { members: [], audit: [] } },
-  });
+  const { team, csrf } = await setupOwner(page, baseURL, 'ar', true);
 
   const challenge = randomBytes(32).toString('base64url');
   const approval = 'synthetic-single-use-approval';
@@ -138,18 +255,7 @@ test('enrolls a passkey and retries exactly the reviewed invitation once after v
     const body = request.postDataJSON();
     if (path === 'passkeys/register/options') {
       expect(body).toEqual({ name: 'Laptop' });
-      return route.fulfill({
-        json: {
-          challengeId: 'registration',
-          options: {
-            challenge: randomBytes(32).toString('base64url'),
-            rp: { id: team.hostname, name: 'Owner UI test' },
-            user: { id: 'b3duZXI', name: 'owner', displayName: 'Owner' },
-            pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
-            authenticatorSelection: { userVerification: 'required' },
-          },
-        },
-      });
+      return route.fulfill({ json: registrationOptions(team.hostname, 'registration') });
     }
     if (path === 'passkeys/register/verify') {
       expect(body.challengeId).toBe('registration');

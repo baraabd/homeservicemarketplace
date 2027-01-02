@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -7,6 +7,7 @@ import {
   browserSupportsWebAuthn,
   startAuthentication,
   startRegistration,
+  WebAuthnAbortService,
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/browser';
@@ -55,6 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   mock.restore();
   document.cookie = 'hsm_csrf=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
   vi.clearAllMocks();
@@ -100,6 +102,82 @@ describe('owner passkey management', () => {
       challengeId: 'registration',
       response: credential,
     });
+  });
+
+  async function prepareKey() {
+    mock.onGet(path).reply(200, empty);
+    mock.onPost(path + '/register/options').reply(200, issued);
+    show();
+    fireEvent.change(await screen.findByLabelText('Passkey name'), { target: { value: 'Laptop' } });
+    fireEvent.click(screen.getByText('Add passkey'));
+    return screen.findByText('Create passkey');
+  }
+
+  it('keeps cancel available while the device is waiting and ignores a late credential', async () => {
+    const device = Promise.withResolvers<RegistrationResponseJSON>();
+    vi.mocked(startRegistration).mockReturnValueOnce(device.promise);
+    fireEvent.click(await prepareKey());
+    expect(screen.getByRole('status')).toHaveTextContent('Confirm on your device');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel request' }));
+    expect(WebAuthnAbortService.cancelCeremony).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText('Passkey name')).toHaveValue('Laptop');
+    expect(screen.getByText('Add passkey')).toBeEnabled();
+    await act(async () => device.resolve(credential as RegistrationResponseJSON));
+    expect(mock.history.post.map((request) => request.url)).toEqual([path + '/register/options']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('expires a nonresponsive device even if it ignores abort, including time spent reviewing', async () => {
+    const device = Promise.withResolvers<RegistrationResponseJSON>();
+    vi.mocked(startRegistration).mockReturnValueOnce(device.promise);
+    const create = await prepareKey();
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 115_000);
+    fireEvent.click(create);
+    expect(screen.getByRole('status')).toHaveTextContent('Confirm on your device');
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(WebAuthnAbortService.cancelCeremony).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toHaveTextContent('confirmation expired');
+    expect(screen.getByText('Add passkey')).toBeEnabled();
+    await act(async () => device.reject(new Error('late device error')));
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('does not open a stale prompt after the computer wakes up', async () => {
+    const create = await prepareKey();
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 121_000);
+    await act(async () => fireEvent.click(create));
+    expect(screen.getByRole('alert')).toHaveTextContent('confirmation expired');
+    expect(startRegistration).not.toHaveBeenCalled();
+    expect(mock.history.post).toHaveLength(1);
+  });
+
+  it('does not offer to cancel a verification already submitted to the server', async () => {
+    const saving = Promise.withResolvers<[number, { ok: boolean }]>();
+    mock.onPost(path + '/register/verify').reply(() => saving.promise);
+    fireEvent.click(await prepareKey());
+    expect(await screen.findByText(/Verifying and saving/)).toBeVisible();
+    expect(screen.queryByText('Cancel request')).toBeNull();
+    expect(screen.queryByText('Create passkey')).toBeNull();
+    await act(async () => saving.resolve([200, { ok: true }]));
+    expect(await screen.findByText(/Passkey added/)).toBeVisible();
+    expect(mock.history.post).toHaveLength(2);
+  });
+
+  it.each([
+    ['NotAllowedError', 'Your device did not confirm'],
+    ['NotSupportedError', 'Check your screen lock'],
+    ['ConstraintError', 'Check your screen lock'],
+    ['SecurityError', 'Open the secure site directly'],
+  ])('recovers from %s without exposing device error details', async (name, copy) => {
+    vi.mocked(startRegistration).mockRejectedValueOnce(new DOMException('private data', name));
+    fireEvent.click(await prepareKey());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(copy);
+    expect(alert).not.toHaveTextContent('private data');
+    expect(screen.getByText('Add passkey')).toBeEnabled();
+    expect(mock.history.post).toHaveLength(1);
   });
 
   it('requires a new sign-in when OTP verification is stale', async () => {
