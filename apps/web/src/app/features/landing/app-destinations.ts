@@ -70,6 +70,6 @@ export function storeLinks(app: GuestApp) {
         anchor.href = clean;
       }, 0);
     };
-    return [{ url, onClick, label: store === 'ios' ? 'App Store' : 'Google Play' }];
+    return [{ store, url, onClick, label: store === 'ios' ? 'App Store' : 'Google Play' }];
   });
 }
