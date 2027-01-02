@@ -3,10 +3,11 @@ SET LOCAL lock_timeout = '10s';
 
 -- Publish a new, whole-pound catalogue. Old subscription versions, payments,
 -- ledger entries, approvals and audit snapshots retain their original units.
--- Bump both revisions so a checkout opened before the change must reload.
+-- Bump revisions so an old checkout must reload. Preserve each last
+-- administrative edit timestamp, as the operator did not make this change.
 ALTER TABLE "AnnualPlan" DROP CONSTRAINT "AnnualPlan_invariants";
 UPDATE "AnnualPlan"
-SET version = version + 1, "updatedAt" = CURRENT_TIMESTAMP,
+SET version = version + 1,
     value = (value - 'annualPriceUsd') || jsonb_build_object(
       'version', version + 1,
       'annualPriceSyp', CASE code
@@ -40,7 +41,9 @@ ALTER TABLE "AnnualPlan" ADD CONSTRAINT "AnnualPlan_invariants" CHECK ((
 -- Do not send a seven-digit SYP amount to a URL that used to expect dollars.
 -- Pause ambiguous destinations for review. Keep recipient, QR, and other
 -- destination details intact. Existing audit records contain the old links.
-CREATE FUNCTION pg_temp.syp_destination(config jsonb, revision integer)
+-- The deployment role only has CREATE on the application schema. This
+-- uniquely named helper is created and dropped within the same transaction.
+CREATE FUNCTION migrate_20270102030000_syp_destination(config jsonb, revision integer)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
   next_config jsonb := (config - 'sypPerUsd') || jsonb_build_object('version', revision);
@@ -56,13 +59,13 @@ BEGIN
 END $$;
 
 UPDATE "ShamCashGatewayConfig"
-SET version = version + 1, "updatedAt" = CURRENT_TIMESTAMP,
-    value = pg_temp.syp_destination(value, version + 1);
+SET version = version + 1,
+    value = migrate_20270102030000_syp_destination(value, version + 1);
 UPDATE "AnnualPaymentMethod"
-SET version = version + 1, "updatedAt" = CURRENT_TIMESTAMP,
-    value = pg_temp.syp_destination(value, version + 1),
-    enabled = (pg_temp.syp_destination(value, version + 1)->>'enabled')::boolean;
-DROP FUNCTION pg_temp.syp_destination(jsonb, integer);
+SET version = version + 1,
+    value = migrate_20270102030000_syp_destination(value, version + 1),
+    enabled = (migrate_20270102030000_syp_destination(value, version + 1)->>'enabled')::boolean;
+DROP FUNCTION migrate_20270102030000_syp_destination(jsonb, integer);
 
 ALTER TABLE "ShamCashGatewayConfig" ADD CONSTRAINT "ShamCashGatewayConfig_no_rate"
   CHECK (NOT (value ? 'sypPerUsd'));

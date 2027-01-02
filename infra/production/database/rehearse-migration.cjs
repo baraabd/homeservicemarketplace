@@ -14,7 +14,7 @@
 //   2. the real migrator image deploys all but the last N migrations
 //   3. after-first-migrate.sql, then the synthetic dev seed AS THE RUNTIME ROLE
 //      (representative rows; proves runtime DML grants suffice)
-//   4. upgrade to head; every original row/column value survives, additions allowed
+//   4. compare every original row with the exact expected state after upgrade
 //   5. runtime-role negatives: TRUNCATE, DDL, migration history, SET ROLE,
 //      migrate deploy; ledger append-only triggers still enforced
 //   6. a deliberately failing migration: no automatic rollback, a retry is
@@ -151,9 +151,33 @@ function assertOtpCutover(schema, counts) {
     throw new Error('rehearsal: OTP retirement incomplete');
 }
 
-// Project only the three approved historical labels, on the baseline side.
-// Keep other fields (including nested metadata and decimals) opaque.
-function snapshotColumn(table, column, beforeCutover) {
+// Predict the new values from the seeded catalog, independently of the SQL
+// under test. Never project the upgraded data, operator timestamps, historical
+// receipts, audit entries or ledger amounts. Preserve all unrelated JSON keys.
+function annualBaselineColumn(table, column) {
+  if (!['AnnualPlan', 'ShamCashGatewayConfig', 'AnnualPaymentMethod'].includes(table)) return;
+  if (column === 'version') return '"version" + 1 AS "version"';
+  if (column === 'enabled' && table === 'AnnualPaymentMethod')
+    return `CASE WHEN "id" = 'k03-syp-link' THEN false ELSE "enabled" END AS "enabled"`;
+  if (column !== 'value') return;
+  if (table === 'AnnualPlan')
+    return `("value" - 'annualPriceUsd') || jsonb_build_object(
+      'version', "version" + 1,
+      'annualPriceSyp', ('{"basic":0,"pro":1000000,"pro_plus":1500000,"business":1800000}'::jsonb -> "code"),
+      'maxConcurrentActiveJobs', CASE
+        WHEN "code" IN ('pro', 'pro_plus') AND "version" = 1 AND "value"->>'maxConcurrentActiveJobs' = '1'
+        THEN '3'::jsonb ELSE "value"->'maxConcurrentActiveJobs' END) AS "value"`;
+  const payment = `("value" - 'sypPerUsd') || jsonb_build_object('version', "version" + 1)`;
+  if (table === 'ShamCashGatewayConfig') return `${payment} AS "value"`;
+  return `${payment} || CASE WHEN "id" = 'k03-syp-link'
+    THEN '{"enabled":false,"checkoutUrl":""}'::jsonb ELSE '{}'::jsonb END AS "value"`;
+}
+
+function snapshotColumn(table, column, beforeCutover, beforeAnnualSyp = false) {
+  if (beforeAnnualSyp) {
+    const expected = annualBaselineColumn(table, column);
+    if (expected) return expected;
+  }
   if (beforeCutover && table === 'AuditEvent' && column === 'type')
     return `CASE "type"::text
       WHEN 'PASSWORD_CHANGED' THEN 'CREDENTIAL_CHANGED'
@@ -365,14 +389,14 @@ function main() {
       AND t.table_name <> '_prisma_migrations';`,
       ).stdout.trim(),
     );
-  const snapshot = (schema, beforeCutover = false) => {
+  const snapshot = (schema, beforeCutover = false, beforeAnnualSyp = false) => {
     const identifier = (value) => `"${value.replaceAll('"', '""')}"`;
     const literal = (value) => `'${value.replaceAll("'", "''")}'`;
     const sql = schema
       .map(
         (entry) => `SELECT json_build_object('table', ${literal(entry.table)}, 'rows',
       COALESCE((SELECT json_agg(to_jsonb(state_row)::text ORDER BY to_jsonb(state_row)::text)
-      FROM (SELECT ${entry.columns.map((column) => snapshotColumn(entry.table, column, beforeCutover)).join(',')} FROM public.${identifier(entry.table)}) state_row), '[]'::json));`,
+      FROM (SELECT ${entry.columns.map((column) => snapshotColumn(entry.table, column, beforeCutover, beforeAnnualSyp)).join(',')} FROM public.${identifier(entry.table)}) state_row), '[]'::json));`,
       )
       .join('\n');
     return psql(
@@ -550,9 +574,10 @@ function main() {
       'hsm_api',
       `INSERT INTO "LedgerAccount" ("id","key","ownerType","currency") VALUES ('k03-rehearsal','k03:rehearsal','PLATFORM','SAR');`,
     );
-    const { schema: baselineSchema, cutover } = upgradeProjection(
-      snapshotSchema(),
-      source.migrations.slice(base.applied),
+    const pending = source.migrations.slice(base.applied);
+    const { schema: baselineSchema, cutover } = upgradeProjection(snapshotSchema(), pending);
+    const annualSyp = pending.some(
+      ({ migrationName }) => migrationName === '20270102030000_annual_syp',
     );
     if (cutover) {
       psql(
@@ -561,7 +586,20 @@ function main() {
         VALUES ('k03-credential', 'PASSWORD_CHANGED', '{}'::jsonb);`,
       );
     }
-    const baselineData = snapshot(baselineSchema, cutover);
+    if (annualSyp) {
+      // The old link cannot safely receive a number in different units. Also
+      // verify that the unrelated destination data survives the upgrade.
+      psql(
+        'hsm_api',
+        `INSERT INTO "AnnualPaymentMethod" (id, "countryCode", version, enabled, value)
+        VALUES ('k03-syp-link', 'SY', 4, true, '{
+          "id":"k03-syp-link","countryCode":"SY","version":4,"enabled":true,
+          "kind":"LINK","recipientLabel":"rehearsal","sypPerUsd":13000,
+          "checkoutUrl":"https://example.invalid/pay?amount={amount}"
+        }'::jsonb);`,
+      );
+    }
+    const baselineData = snapshot(baselineSchema, cutover, annualSyp);
     // Add a disposable, unusable proof outside the preserved row set. The
     // cutover must remove it. Any proof from the original seed still fails
     // the comparison, so no seeded data is silently ignored.

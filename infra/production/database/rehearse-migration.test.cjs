@@ -337,3 +337,29 @@ test('OTP upgrade projects historical labels only for the baseline AuditEvent ty
   assert.equal(snapshotColumn('AuditEvent', 'metadata', true), '"metadata"');
   assert.equal(snapshotColumn('Other', 'an"identifier', true), '"an""identifier"');
 });
+
+test('only the SYP baseline predicts exact prices and payment configuration revisions', () => {
+  for (const table of ['AnnualPlan', 'ShamCashGatewayConfig', 'AnnualPaymentMethod']) {
+    assert.equal(snapshotColumn(table, 'version', false, true), '"version" + 1 AS "version"');
+    assert.equal(snapshotColumn(table, 'updatedAt', false, true), '"updatedAt"');
+    for (const column of ['value', 'version']) {
+      assert.equal(snapshotColumn(table, column, true), `"${column}"`);
+      assert.equal(snapshotColumn(table, column, false, false), `"${column}"`);
+    }
+  }
+  const plan = snapshotColumn('AnnualPlan', 'value', false, true);
+  assert.ok(plan.includes('{"basic":0,"pro":1000000,"pro_plus":1500000,"business":1800000}'));
+  assert.match(plan, /"value" - 'annualPriceUsd'/u);
+  assert.match(snapshotColumn('ShamCashGatewayConfig', 'value', false, true), /'sypPerUsd'/u);
+  assert.match(snapshotColumn('AnnualPaymentMethod', 'value', false, true), /k03-syp-link/u);
+  assert.match(snapshotColumn('AnnualPaymentMethod', 'enabled', false, true), /ELSE "enabled"/u);
+  for (const table of [
+    'AnnualPlanAudit',
+    'MoneyPaymentIntent',
+    'ShamCashPaymentSubmission',
+    'LedgerEntry',
+  ]) {
+    for (const column of ['version', 'value', 'currency', 'totalMinor', 'amountMinor'])
+      assert.equal(snapshotColumn(table, column, false, true), `"${column}"`);
+  }
+});

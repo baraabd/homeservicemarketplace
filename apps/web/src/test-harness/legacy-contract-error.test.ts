@@ -10,6 +10,7 @@ describe('legacy contracts CommonJS negative control', () => {
     'DISPUTE_WORKSPACE_STATES',
     'isValidEntityCode',
     'normalizeEntityCode',
+    'MAX_ANNUAL_PRICE_SYP',
   ])('recognizes %s regardless of which Admin import links first', (name) => {
     expect(
       isLegacyContractModuleError(error('/@fs/D:/a/repo/packages/contracts/dist/index.js', name)),

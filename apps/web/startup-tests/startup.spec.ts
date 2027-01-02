@@ -314,6 +314,9 @@ test('commands pin the source config and typechecking emits no shadow config', a
   expect(loadCommonJs('@homeservicemarketplace/contracts').LEGACY_PUBLICATION_ACK_TEXT).toBe(
     'PROVIDER_CONFIRMED_RIGHT_TO_PUBLISH',
   );
+  expect(loadCommonJs('@homeservicemarketplace/contracts').MAX_ANNUAL_PRICE_SYP).toBe(
+    1_000_000_000,
+  );
   expect(loadCommonJs('@homeservicemarketplace/contracts').DISPUTE_WORKSPACE_STATES).toEqual([
     'GATHERING',
     'PROPOSED',
@@ -353,7 +356,7 @@ test('isolates the selector and recovers the affected admin route when an old co
       await route.fulfill({ status: 202, json: { incidentId: 'startup-diagnostic' } });
     });
     await page.goto(server.baseURL);
-    // ReviewDossier, AdminDisputeInbox and request lookup import this CJS
+    // ReviewDossier, AdminDisputeInbox, annual pricing and request lookup import this CJS
     // barrel. Any of them can fail linking first; public entry must remain isolated.
     await expect(page.getByTestId('app-card-seeker')).toBeVisible();
     expect(contractRequests).toEqual([]);
