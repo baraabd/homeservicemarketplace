@@ -94,6 +94,7 @@ function makeBookingRow(
       targetProviderId: null,
       // Sprint 6 — promoted location columns.
       locationCityKey: null,
+      verifiedNeighborhoodId: null,
       locationLat: null,
       locationLng: null,
       status: 'BID_ACCEPTED',

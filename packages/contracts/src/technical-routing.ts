@@ -168,6 +168,8 @@ export const TECHNICAL_ROUTE_SEGMENTS = [
   'mobile',
   'money',
   'my-plan',
+  'neighborhood-pages',
+  'neighborhoods',
   'notes',
   'notifications',
   'offer',

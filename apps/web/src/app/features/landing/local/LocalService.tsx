@@ -1,7 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import type { ServiceCategorySummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
-import { isDedicatedSession } from '../../../../lib/staff-access';
+import { marketplaceEntry } from '../app-entry';
 import { useIdentityState } from '../../../../lib/use-identity-state';
 import { useServiceCategories } from '../../../../lib/use-service-categories';
 import { ServiceArtwork } from '../../../components/home/ServiceArtwork';
@@ -10,22 +10,33 @@ import { PublicProfessionals } from '../PublicProfessionals';
 import { useStartRequest } from '../request-entry';
 import { serviceLabel } from '../service-examples';
 
-type Props = { city: string; catalogCity: string; category?: string };
+type Props = { city: string; category?: string } & (
+  | { catalogCity: string; neighborhood?: never }
+  | { catalogCity?: never; neighborhood: string }
+);
 
 type RequestPanelProps = {
   city: string;
+  neighborhood?: string;
   fixed: boolean;
   services: ServiceCategorySummary[];
   row?: ServiceCategorySummary;
   select: (id: string) => void;
 };
 
-function RequestPanel({ city, fixed, services, row, select }: RequestPanelProps) {
+function RequestPanel({ city, neighborhood, fixed, services, row, select }: RequestPanelProps) {
   const { user, isLoading } = useAuth();
   const ar = useLang().lang === 'ar';
   const start = useStartRequest(Boolean(user));
-  const blocked = user?.customerRoleRevoked || isDedicatedSession(user?.roles);
+  const blocked = !!user && !marketplaceEntry(user).customer;
   const label = row ? serviceLabel(row, ar) : '';
+  // Only an editable hint. The wizard still requires the customer to supply
+  // the actual job location. No trusted neighborhood ID is inferred here.
+  const notes = neighborhood
+    ? ar
+      ? 'الحي: ' + neighborhood + '، ' + city
+      : 'Neighborhood: ' + neighborhood + ', ' + city
+    : '';
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-3xl bg-amber-50 p-5">
       {fixed && row && <ServiceArtwork slug={row.slug} size={52} />}
@@ -35,8 +46,8 @@ function RequestPanel({ city, fixed, services, row, select }: RequestPanelProps)
         ) : (
           <label className="block font-bold">
             {ar
-              ? 'ما الخدمة التي تحتاجها في ' + city + '؟'
-              : 'Which service do you need in ' + city + '?'}
+              ? 'ما الخدمة التي تحتاجها في ' + (neighborhood ?? city) + '؟'
+              : 'Which service do you need in ' + (neighborhood ?? city) + '?'}
             <select
               className="mt-2 block min-h-12 w-full rounded-xl border border-slate-500 bg-white px-3 text-base"
               value={row?.id ?? ''}
@@ -66,16 +77,22 @@ function RequestPanel({ city, fixed, services, row, select }: RequestPanelProps)
         type="button"
         className="bm-button bm-orange disabled:opacity-60"
         disabled={isLoading || blocked || !row}
-        onClick={() => row && start(label, row.id, '')}
+        onClick={() => row && start(label, row.id, notes)}
       >
-        {ar ? 'اطلب الخدمة' : 'Request service'}{' '}
+        {neighborhood
+          ? ar
+            ? 'تابع إلى تفاصيل الطلب'
+            : 'Continue to request details'
+          : ar
+            ? 'اطلب الخدمة'
+            : 'Request service'}{' '}
         <ArrowRight className="bm-arrow" aria-hidden size={18} />
       </button>
     </div>
   );
 }
 
-export function LocalService({ city, catalogCity, category }: Props) {
+export function LocalService({ city, catalogCity, neighborhood, category }: Props) {
   const { user } = useAuth();
   const { lang, t } = useLang();
   const ar = lang === 'ar';
@@ -109,6 +126,7 @@ export function LocalService({ city, catalogCity, category }: Props) {
       ) : available ? (
         <RequestPanel
           city={city}
+          neighborhood={neighborhood}
           row={row}
           services={services}
           select={select}
@@ -121,7 +139,7 @@ export function LocalService({ city, catalogCity, category }: Props) {
             : 'This service is currently unavailable for requests.'}
         </p>
       )}
-      {showDirectory && (
+      {catalogCity && showDirectory && (
         <PublicProfessionals
           categoryId={catalog.isSuccess ? row?.id : undefined}
           lang={lang}
