@@ -271,3 +271,53 @@ test('the mobile journal links to approved articles and filters results in Arabi
     .analyze();
   expect(audit.violations).toEqual([]);
 });
+
+test('all 30 published guides have public links across five reloadable pages', async ({ page }) => {
+  await seedLanguage(page, 'ar');
+  await prepare(page);
+  const items = Array.from({ length: 30 }, (_, i) => ({
+    slug: 'sample-' + (i + 1),
+    title: 'دليل المنزل ' + (i + 1),
+    category: 'decor',
+    summary: 'نصائح للمنزل',
+  }));
+  await page.route('**/v1/editorial/guides?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const size = Number(params.get('limit'));
+    const offset = (Number(params.get('page')) - 1) * size;
+    return route.fulfill({
+      json: {
+        items: items.slice(offset, offset + size),
+        total: items.length,
+        more: offset + size < items.length,
+      },
+    });
+  });
+  await page.goto('/guides');
+  const links = page.locator('#journal-browse article a');
+  const pages = page.locator('.jr-pages');
+  const canonical = page.locator('head link[rel="canonical"]');
+  const seen: string[] = [];
+  for (let n = 1; n <= 5; n++) {
+    const path = n === 1 ? '/guides' : '/guides?page=' + n;
+    await expect(links.first()).toHaveAttribute('href', '/guides/sample-' + ((n - 1) * 7 + 1));
+    await expect(canonical).toHaveAttribute('href', new URL(path, page.url()).href);
+    await expect(page.locator('#journal-browse a[href="/guides-archive"]')).toBeVisible();
+    await expectNoHorizontalPageOverflow(page);
+    seen.push(
+      ...(await links.evaluateAll((elements) =>
+        elements.map((link) => link.getAttribute('href')!),
+      )),
+    );
+    if (n === 5) break;
+    const next = pages.locator('a[rel="next"]');
+    await expect(next).toHaveAttribute('href', '/guides?page=' + (n + 1));
+    await next.click();
+    if (n === 1) await page.reload();
+  }
+  expect(seen).toEqual(items.map((item) => '/guides/' + item.slug));
+  await expect(pages.locator('a[rel="next"]')).toHaveCount(0);
+  await page.goBack();
+  await expect(links.first()).toHaveAttribute('href', '/guides/sample-22');
+  await expect(canonical).toHaveAttribute('href', new URL('/guides?page=4', page.url()).href);
+});

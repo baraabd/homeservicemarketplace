@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
 import { api } from '../../../lib/api';
@@ -105,7 +106,11 @@ describe('Knowledge centre', () => {
   it('links to public HTML, including on an anonymous visit', async () => {
     operator.roles = [];
     mock.onGet('/v1/editorial/guides').reply(200, { items: [guide], more: false });
-    open(<PublishedGuides />);
+    open(
+      <MemoryRouter initialEntries={['/guides']}>
+        <PublishedGuides />
+      </MemoryRouter>,
+    );
     expect(await screen.findByRole('link', { name: guide.title })).toHaveAttribute(
       'href',
       '/guides/budget',

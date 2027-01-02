@@ -81,6 +81,7 @@ run('PostgreSQL article publication', () => {
       category: 'planning',
       publishedAt: expect.any(String),
     });
+    expect((await service.archive()).items).toContainEqual({ slug, title: draft.title });
     expect(await service.sitemap()).toContainEqual(expect.objectContaining({ slug }));
     await expect(approve(publisher)).rejects.toMatchObject({ status: 409 });
     await service.review(publisher, slug, { version: 4, decision: 'withdraw' });
@@ -88,6 +89,7 @@ run('PostgreSQL article publication', () => {
     expect((await service.guides(undefined)).items).not.toContainEqual(
       expect.objectContaining({ slug }),
     );
+    expect((await service.archive()).items).not.toContainEqual(expect.objectContaining({ slug }));
     expect(await service.sitemap()).not.toContainEqual(expect.objectContaining({ slug }));
     expect(await db.editorialChange.count({ where: { slug } })).toBe(5);
     allowed = false;
@@ -154,11 +156,14 @@ run('PostgreSQL article publication', () => {
     expect(approved.related).toContainEqual(expect.objectContaining({ slug: otherSlug }));
     const first = await service.guides('1', { q: prefix, category, limit: '1' });
     const second = await service.guides('2', { q: prefix, category, limit: '1' });
+    expect(first.total).toBe(2);
+    expect(second.total).toBe(2);
     expect(first.more).toBe(true);
     expect(second.more).toBe(false);
     expect([first.items[0].slug, second.items[0].slug].sort()).toEqual(
       [otherSlug, publicSlug].sort(),
     );
+    expect((await service.guide(first.items[0].slug)).older?.slug).toEqual(second.items[0].slug);
     expect(JSON.stringify([first, second])).not.toContain(offered.url);
     expect((await service.guides('1', { q: 'مراجعة معلّقة' })).items).toHaveLength(0);
     expect((await service.guides('1', { q: '%' })).items.map((item) => item.slug)).toEqual([

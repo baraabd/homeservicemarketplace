@@ -35,9 +35,10 @@ export function PublicLayout({ children }: { children: ReactNode }) {
 export function PublicDocument({ page, children }: { page: SearchPage; children?: ReactNode }) {
   const ar = useLang().lang === 'ar';
   usePublicPage(page);
+  const pathname = page.path.split('?')[0];
   useEffect(() => {
     if (!window.location.hash && window.scrollY) window.scrollTo(0, 0);
-  }, [page.path]);
+  }, [pathname]);
   return (
     <>
       <nav className="bm-trail" aria-label={ar ? 'مسار الصفحة' : 'Breadcrumbs'}>
