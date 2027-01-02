@@ -3,6 +3,7 @@ import {
   type AdminSettingFieldSchema,
 } from '@homeservicemarketplace/contracts';
 
+import { salesAllowedIn } from '../../../config/commercial-market';
 import { AppError } from '../../../shared/errors/app-error';
 import { DISPUTE_INTAKE_SETTING, parseIntakePolicy } from '../../disputes/dispute-intake.policy';
 import { WORKSPACE_SETTING, workspacePolicy } from '../../disputes/workspace/workspace.policy';
@@ -38,8 +39,9 @@ export type SettingEntry = ScalarEntry | PolicyEntry;
 
 const acceptsMarkets = (value: unknown): boolean => {
   try {
-    parseSupportedMarkets(value);
-    return true;
+    return parseSupportedMarkets(value).every(
+      (market) => !market.enabled || salesAllowedIn(market.countryCode),
+    );
   } catch {
     return false;
   }

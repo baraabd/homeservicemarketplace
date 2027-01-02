@@ -84,3 +84,66 @@ test('Arabic Finance configures and pauses an approved Saudi checkout link', asy
     },
   ]);
 });
+
+test('Hosted Arabic payments offer only Syrian settings and reject a foreign link', async ({
+  page,
+  baseURL,
+}) => {
+  // Serve the same locally built files under a reserved, non-loopback origin.
+  // This exercises the hosted policy even when local multi-market fixtures are enabled.
+  const origin = 'http://bamrak.test';
+  await page.route(origin + '/**', async (route) => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({ url: new URL(url.pathname + url.search, baseURL).href });
+    return route.fulfill({ response });
+  });
+  await seedLanguage(page, 'ar');
+  await stubApi(page, {
+    me: signedInAdmin(),
+    extra: {
+      '/admin/financials/summary': {
+        byCurrency: [],
+        excluded: [],
+        completedBookingsCount: 0,
+        platformFeeRateBps: null,
+      },
+      '/admin/annual-plans/payments/count': { count: 0 },
+      '/admin/annual-plans/payments': { proofs: [] },
+      '/admin/annual-plans': {
+        paymentMode: 'LIVE',
+        scannerReady: true,
+        plans: [],
+        methods: [],
+        history: [],
+        shamCash: {
+          enabled: false,
+          version: 1,
+          qrImageUrl: '',
+          recipientLabel: '',
+          instructionsAr: '',
+          instructionsEn: '',
+        },
+      } satisfies AnnualCatalog,
+    },
+  });
+  await page.goto(origin + '/admin/financials');
+  const action = (name: string) => page.getByRole('button', { name, exact: true });
+  await action('وسائل الدفع').click();
+  await expect(page.getByRole('heading', { name: 'وسائل الدفع في سوريا' })).toBeVisible();
+  await expect(page.getByText(/يدفع المهني اشتراكه بالليرة السورية/)).toBeVisible();
+  await expect(page.getByLabel('بلد المهني')).toHaveCount(0);
+  await expect(action('مدى')).toHaveCount(0);
+  await expect(action('تعديل شام كاش')).toBeVisible();
+  await expectNoHorizontalPageOverflow(page);
+  await action('بايميرا').click();
+  await page.getByLabel('اسم أو رقم حساب المستلم').fill('حساب اختبار');
+  await page.getByLabel('تفعيل الوسيلة في هذا البلد').check();
+  await page.getByLabel('سبب التعديل').fill('اختبار الأسعار');
+  const checkout = page.getByLabel('رابط الدفع المعتمد');
+  await checkout.fill('https://payments.example.test/{plan}?currency=SAR');
+  await expect(checkout).toHaveAttribute('aria-invalid', 'true');
+  await expect(action('حفظ التغييرات')).toBeDisabled();
+  await expectNoHorizontalPageOverflow(page);
+  await checkout.fill('https://payments.example.test/{plan}?currency=SYP&amount={amountSyp}');
+  await expect(action('حفظ التغييرات')).toBeEnabled();
+});

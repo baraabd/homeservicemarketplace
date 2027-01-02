@@ -37,6 +37,7 @@ import { APPROVED_CURRENCY_SCALES } from '@homeservicemarketplace/contracts';
 import { CertifiedDirectoryService } from './certified-directory.service';
 import { RequestIntakeService } from '../request-intake/request-intake.service';
 import { RequestAvailableAudience } from './outbox/request-available.handler';
+import { isQuotableMarket, requireQuotableMarket } from './service-market';
 import { ResourceChangeService } from '../resource-change.service';
 
 // Default page size when the query carries no explicit limit. Matches
@@ -367,6 +368,7 @@ export class RequestsService {
       if (existing.status !== ServiceRequestStatus.OPEN_FOR_BIDS) {
         throw new AppError('CONFLICT', 'This request is no longer editable.', 409);
       }
+      requireQuotableMarket(existing);
 
       const data: Record<string, unknown> = {};
       const changedFields: string[] = [];
@@ -566,6 +568,7 @@ export class RequestsService {
       if (existing.status !== ServiceRequestStatus.CANCELLED) {
         throw new AppError('CONFLICT', 'Only cancelled requests can be reopened.', 409);
       }
+      requireQuotableMarket(existing);
       if (existing.targetProviderId) {
         await this.requireDirectory().resolveTarget(
           tx,
@@ -912,7 +915,7 @@ function toSummary(row: ServiceRequestWithCategory): ServiceRequestSummary {
 
 function requestMarketPrice(country: string) {
   const pricing = marketPrice(explicitAddressCountry(country));
-  if (!pricing)
+  if (!pricing || !isQuotableMarket(pricing))
     throw new AppError('VALIDATION_ERROR', 'Choose a supported country for this request.', 400, {
       reason: 'REQUEST_COUNTRY_REQUIRED',
     });

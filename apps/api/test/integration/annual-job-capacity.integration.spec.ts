@@ -191,6 +191,41 @@ pg('Annual plans and cash jobs, real PostgreSQL transactions', () => {
     return booking.id;
   }
 
+  it('only books verified SYP offers in the deployed market and leaves old quotes intact', async () => {
+    const old = await quote('asap', primary, {
+      countryCode: 'SA',
+      currency: 'SAR',
+      city: 'Riyadh',
+      lat: 24.7,
+      lng: 46.7,
+    });
+    const current = await quote();
+    const oldBid = await prisma.bid.findFirstOrThrow({
+      where: { providerId: profile, currency: 'SAR' },
+    });
+    const runtime = jest.replaceProperty(process, 'env', {
+      ...process.env,
+      NODE_ENV: 'production',
+      APP_ENV: 'prod',
+    });
+    try {
+      await expect(old()).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'REQUEST_CURRENCY_MISMATCH' },
+      });
+      await expect(bids.listForRequest(customer, oldBid.requestId)).resolves.toMatchObject({
+        items: [],
+      });
+      await expect(current()).resolves.toMatchObject({
+        booking: { currency: 'SYP', amountScale: 2, priceAmount: 12300 },
+      });
+      expect(await prisma.booking.count({ where: { providerId: profile } })).toBe(1);
+      expect(await prisma.bid.findUniqueOrThrow({ where: { id: oldBid.id } })).toEqual(oldBid);
+    } finally {
+      runtime.restore();
+    }
+  });
+
   it('one of two simultaneous Basic acceptances wins, the other bid stays pending', async () => {
     const offers = await Promise.all([quote(), quote()]);
     const results = await Promise.allSettled(offers.map((accept) => accept()));

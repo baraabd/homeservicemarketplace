@@ -1,3 +1,4 @@
+import { visibleBid } from '../../../lib/money/bid-price';
 import { isWriteCapacityError, writeCapacityCopy } from '../../../lib/write-capacity';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, TrendingDown, Star, CheckCircle2, Loader2 } from 'lucide-react';
@@ -102,7 +103,10 @@ export function BidsScreen({
   // possibly empty so the existing empty / loading / error UI is
   // safe by construction.
   const bidsQuery = useBids(lead.id, sortKey);
-  const bids: BidSummary[] = useMemo(() => bidsQuery.data?.items ?? [], [bidsQuery.data]);
+  const bids: BidSummary[] = useMemo(
+    () => bidsQuery.data?.items?.filter(visibleBid) ?? [],
+    [bidsQuery.data],
+  );
   const quotes = useMemo(() => bids.map((bid) => describeQuote(bid, lang)), [bids, lang]);
   const groups = useMemo(() => comparableGroups(quotes), [quotes]);
   const mixed = quotes.length > 1 && groups[0]?.length !== quotes.length;

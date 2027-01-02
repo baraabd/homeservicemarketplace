@@ -1,3 +1,6 @@
+import { isSypPaymentText } from './syp-payment-text';
+export { isSypPaymentText };
+
 /** Annual prices are whole Syrian pounds. Conversion to minor units belongs at the ledger boundary. */
 export const MAX_ANNUAL_PRICE_SYP = 1_000_000_000;
 
@@ -158,11 +161,6 @@ export interface AnnualSandboxView {
   history: AnnualSandboxEvent[];
 }
 
-/** Exclude stale dollar quotes from administrator-authored payment instructions. */
-export function isSypPaymentText(value: string) {
-  return !/(?:دولار|\$|\b(?:USD|dollars?)\b)/iu.test(value);
-}
-
 /** Only render destinations on HTTPS. Template values must stay out of the authority. */
 export function securePaymentUrl(value: string) {
   if (
@@ -197,7 +195,17 @@ export function validAnnualPaymentMethod(method: AnnualPaymentMethod, qrValid = 
     return false;
   if (method.kind !== 'LINK' && method.checkoutUrl) return false;
   if (method.kind !== 'QR' && method.qrImageUrl) return false;
-  if (![method.instructionsAr, method.instructionsEn, method.checkoutUrl].every(isSypPaymentText))
+  if (
+    ![
+      method.nameAr,
+      method.nameEn,
+      method.recipientLabel,
+      method.instructionsAr,
+      method.instructionsEn,
+      method.checkoutUrl,
+      method.officeAddress,
+    ].every(isSypPaymentText)
+  )
     return false;
   if (method.checkoutUrl && !securePaymentUrl(method.checkoutUrl)) return false;
   if (method.officePhotos.some((url) => !securePaymentUrl(url) || url.includes('{'))) return false;

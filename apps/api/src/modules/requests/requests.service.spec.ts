@@ -201,6 +201,65 @@ function makeService(
 }
 
 describe('RequestsService', () => {
+  describe('hosted service market', () => {
+    beforeEach(() => {
+      jest.replaceProperty(process, 'env', {
+        ...process.env,
+        NODE_ENV: 'production',
+        APP_ENV: 'prod',
+      });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['SY', 'Syria', 'Syrian Arab Republic', 'سوريا', 'سورية', 'الجمهورية العربية السورية'])(
+      'stores an explicit %s address in SYP',
+      async (country) => {
+        const m = makeMocks();
+        await makeService(m).create('user-1', {
+          categoryId: 'cat-1',
+          scheduleType: 'ASAP',
+          manualAddress: { line1: 'Main', city: 'Aleppo', country },
+        });
+        expect(m.requests.create).toHaveBeenCalledWith(
+          expect.objectContaining({ countryCode: 'SY', currency: 'SYP' }),
+          TX_SENTINEL,
+        );
+      },
+    );
+
+    it.each([
+      { addressId: 'addr-1' },
+      { manualAddress: { line1: 'Main', city: 'Toronto', country: 'CA' } },
+      { manualAddress: { line1: 'Main', city: 'Aleppo' } },
+    ])('refuses a saved or manual address without a Syrian market (%j)', async (address) => {
+      const m = makeMocks();
+      await expect(
+        makeService(m).create('user-1', {
+          categoryId: 'cat-1',
+          scheduleType: 'ASAP',
+          ...address,
+        }),
+      ).rejects.toMatchObject({ status: 400, details: { reason: 'REQUEST_COUNTRY_REQUIRED' } });
+      expect(m.requests.create).not.toHaveBeenCalled();
+      expect(m.outbox.enqueue).not.toHaveBeenCalled();
+    });
+
+    it('keeps old requests readable but never reopens them under the new terms', async () => {
+      const m = makeMocks();
+      m.requests.findOwned.mockResolvedValue(
+        makeRequest({ status: 'CANCELLED', countryCode: 'SA', currency: 'SAR' }),
+      );
+      const service = makeService(m);
+      await expect(service.detail('user-1', 'req-1')).resolves.toMatchObject({ currency: 'SAR' });
+      await expect(service.reopen('user-1', 'req-1')).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'REQUEST_CURRENCY_MISMATCH' },
+      });
+      expect(m.requests.setStatusOwned).not.toHaveBeenCalled();
+      expect(m.outbox.enqueue).not.toHaveBeenCalled();
+    });
+  });
+
   // ─── create ──────────────────────────────────────────────────────────
   describe('create', () => {
     it('creates a request from an owned addressId and snapshots from the DB row', async () => {

@@ -45,6 +45,8 @@ import {
 } from '../available-requests/available-requests.service';
 import { loadMapAccess, marketCategories } from '../available-requests/marketplace-access';
 import { requestCurrency } from '../../../shared/geo/market-pricing';
+import { enforceSyrianMarket, SYRIAN_SERVICE_MARKET } from '../../../config/commercial-market';
+import { requireQuotableMarket } from '../../requests/service-market';
 import { toProviderProfileSummary } from '../provider-profile.mapper';
 import {
   requestDistance,
@@ -139,6 +141,7 @@ export class ProviderBidsService {
         tx,
       );
       if (!request) throw new AppError('NOT_FOUND', 'Request not found.', 404);
+      requireQuotableMarket(request);
       const summary = toProviderProfileSummary(profile);
       if (summary.pricing?.status !== 'AVAILABLE')
         throw new AppError('CONFLICT', 'Your operating area needs review before quoting.', 409, {
@@ -390,6 +393,12 @@ function parseBidPrice(
   amountDecimal: string,
   currency: string,
 ): ReturnType<typeof parseApprovedBidAmount> {
+  if (enforceSyrianMarket() && currency !== SYRIAN_SERVICE_MARKET.currency) {
+    throw new AppError('VALIDATION_ERROR', 'Quote this service in Syrian pounds.', 400, {
+      reason: 'CURRENCY_NOT_APPROVED',
+      currency: SYRIAN_SERVICE_MARKET.currency,
+    });
+  }
   try {
     return parseApprovedBidAmount(amountDecimal, currency);
   } catch (err) {

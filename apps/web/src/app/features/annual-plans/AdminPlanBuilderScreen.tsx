@@ -15,6 +15,7 @@ import type {
   AnnualPlanAudit,
   ShamCashConfig,
 } from '@homeservicemarketplace/contracts';
+import { acceptsServiceCountry } from '../../../runtime/commercial-market';
 import { useAuth } from '../../../lib/auth-provider';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
@@ -137,7 +138,9 @@ export function AdminPlanBuilderScreen({
   const count = pendingTotal ?? proofs?.filter((p) => p.status === 'pending_review').length;
   const sandboxEnabled =
     catalog.data?.paymentMode === 'SANDBOX' && catalog.data.sandboxEnabled === true;
-  const methods = catalog.data?.methods;
+  const methods = catalog.data?.methods?.filter((method) =>
+    acceptsServiceCountry(method.countryCode),
+  );
   const tabs = [
     ['plans', Layers3, ar ? 'الباقات' : 'Plans'],
     ['sandbox', FlaskConical, ar ? 'اختبار الاشتراكات' : 'Test subscriptions'],
@@ -336,8 +339,8 @@ export function AdminPlanBuilderScreen({
             !methods?.some((method) => method.enabled) && (
               <p className="ap-notice ap-wait">
                 {ar
-                  ? 'الدفع متوقف. اختر البلد وفعّل وسيلة دفع لاستقبال الاشتراكات المدفوعة.'
-                  : 'Payments are paused. Choose a country and enable a payment method to accept subscriptions.'}
+                  ? 'الدفع متوقف. فعّل وسيلة دفع لاستقبال الاشتراكات المدفوعة.'
+                  : 'Payments are paused. Enable a payment method to accept subscriptions.'}
               </p>
             )}
           <div className="ap-plans">{active.map(renderPlan)}</div>

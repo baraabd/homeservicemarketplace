@@ -30,6 +30,13 @@ import {
   type MarketplaceWindow,
 } from '../../../shared/geo/marketplace-window';
 import { marketplaceWindowWhere } from './marketplace-window.query';
+import { enforceSyrianMarket, SYRIAN_SERVICE_MARKET } from '../../../config/commercial-market';
+
+// Scope live work before pagination, including the delayed visibility hint
+// and both stages of notification delivery. Owner history is never filtered.
+function availableMarketScope() {
+  return enforceSyrianMarket() ? SYRIAN_SERVICE_MARKET : {};
+}
 
 // Sprint 7.4 — privacy-safe seeker projection eager-loaded for the
 // provider available-requests feed. ONLY first + last name are
@@ -277,6 +284,7 @@ export class ServiceRequestRepository {
 
     const where: Prisma.ServiceRequestWhereInput = {
       status: 'OPEN_FOR_BIDS' as ServiceRequestStatus,
+      ...availableMarketScope(),
       deletedAt: null,
       ...(args.excludeSeekerUserId ? { seekerUserId: { not: args.excludeSeekerUserId } } : {}),
       categoryId: { in: args.categoryIds },
@@ -429,6 +437,7 @@ export class ServiceRequestRepository {
       where: {
         id: requestId,
         status: 'OPEN_FOR_BIDS' as ServiceRequestStatus,
+        ...availableMarketScope(),
         deletedAt: null,
         ...(args.excludeSeekerUserId ? { seekerUserId: { not: args.excludeSeekerUserId } } : {}),
         categoryId: { in: args.categoryIds },
@@ -555,7 +564,7 @@ export class ServiceRequestRepository {
    * Neither needs media, the description or another category lookup. */
   findForFanout(requestId: string, tx: PrismaTx) {
     return tx.serviceRequest.findFirst({
-      where: { id: requestId, deletedAt: null },
+      where: { id: requestId, deletedAt: null, ...availableMarketScope() },
       select: {
         status: true,
         categoryId: true,

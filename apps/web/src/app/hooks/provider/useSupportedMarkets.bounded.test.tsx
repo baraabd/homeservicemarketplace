@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MockAdapter from 'axios-mock-adapter';
@@ -30,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   mock.restore();
 });
 
@@ -47,6 +48,20 @@ function newClient(): QueryClient {
 }
 
 describe('the supported-markets query, when the answer will not change', () => {
+  it('offers only Syria on hosted builds and retains an older choice for review', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    mock.onGet(MARKETS).reply(200, {
+      markets: [{ countryCode: 'SY' }, { countryCode: 'SA' }],
+      selectedCountryCode: 'SA',
+    });
+    const { result } = renderHook(() => useSupportedMarkets(), { wrapper: wrapper(newClient()) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual({
+      markets: [{ countryCode: 'SY' }],
+      selectedCountryCode: 'SA',
+    });
+  });
+
   it('asks ONCE for a 404 — a missing route does not appear by asking again', async () => {
     mock.onGet(MARKETS).reply(404, { success: false, error: { code: 'NOT_FOUND' } });
     const client = newClient();

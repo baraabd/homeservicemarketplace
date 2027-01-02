@@ -62,6 +62,15 @@ it('only sells matched annual products at the localized store price', async () =
   await restore();
   expect(sdk.restorePurchases).toHaveBeenCalledOnce();
 });
+it('preserves restoration but does not sell through a foreign storefront on a hosted API', async () => {
+  vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+  const session = await connectStore(config, 'SA');
+  expect(session.offers).toEqual([]);
+  expect(sdk.getOfferings).not.toHaveBeenCalled();
+  await session.restore();
+  expect(sdk.restorePurchases).toHaveBeenCalledOnce();
+});
+
 it('hides new sales on a mismatched storefront or an unsupported billing region', async () => {
   sdk.getStorefront.mockResolvedValue({ countryCode: 'SYR' });
   expect((await connectStore(config, 'SA')).offers).toEqual([]);

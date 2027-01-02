@@ -1,3 +1,4 @@
+import { salesAllowedIn } from '../../config/commercial-market';
 import { hasStoreCommitment } from './shamcash.repository';
 import { activeAnnualProvider } from './annual-provider';
 import { AppConfigService } from '../../config/app-config.service';
@@ -183,7 +184,10 @@ export class AnnualCatalogService {
         const countryCode = annualPaymentCountry(provider);
         if (!countryCode) return denied();
         const storeLocked = await hasStoreCommitment(tx, provider.id, new Date());
-        const selling = !storeLocked && annualPaymentMode(this.config) !== 'DISABLED';
+        const selling =
+          salesAllowedIn(countryCode, this.config) &&
+          !storeLocked &&
+          annualPaymentMode(this.config) !== 'DISABLED';
         // Keep the scanner probe outside the transaction. An unavailable receipt
         // route must never expose an unusable transfer destination.
         const availability = await receiptAvailability(
@@ -255,6 +259,7 @@ export class AnnualCatalogService {
     const input = methodChange.safeParse(body);
     if (!input.success) return invalidChange();
     const { method, reason } = input.data;
+    if (!salesAllowedIn(method.countryCode, this.config)) return invalidChange();
     const id = method.id || randomUUID();
     return this.saveDestination(actorId, { ...method, id }, reason, {
       id,

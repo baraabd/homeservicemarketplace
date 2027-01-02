@@ -10,6 +10,7 @@ import {
   Plus,
   QrCode,
 } from 'lucide-react';
+import { localMarketSimulation } from '../../../runtime/commercial-market';
 import { COUNTRY_DIAL_CODES } from '../../../lib/country-dial-codes';
 import { useLang } from '../../i18n/LanguageContext';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
@@ -53,7 +54,7 @@ const icons = { QR: QrCode, TRANSFER: Landmark, OFFICE: Building2, LINK: Link2 }
 export function PaymentMethods({
   shamCash,
   methods,
-  country,
+  country: selectedCountry,
   onCountry,
   onEdit,
 }: {
@@ -65,12 +66,16 @@ export function PaymentMethods({
 }) {
   const { lang } = useLang();
   const ar = lang === 'ar';
-  const countries = new Set([
-    'SY',
-    'SA',
-    ...methods.map((m) => m.countryCode),
-    ...COUNTRY_DIAL_CODES.map(({ iso2 }) => iso2),
-  ]);
+  const simulation = localMarketSimulation();
+  const country = simulation ? selectedCountry : 'SY';
+  const countries = simulation
+    ? new Set([
+        'SY',
+        'SA',
+        ...methods.map((m) => m.countryCode),
+        ...COUNTRY_DIAL_CODES.map(({ iso2 }) => iso2),
+      ])
+    : null;
   const configured = methods.filter((m) => m.countryCode === country);
   const local: ShamCashConfig[] = country === 'SY' ? [shamCash, ...configured] : configured;
   const count = local.filter((m) => m.enabled).length;
@@ -83,25 +88,39 @@ export function PaymentMethods({
       <div className="ap-card ap-stack">
         <div className="ap-row">
           <div>
-            <h3>{ar ? 'وسائل الدفع حسب البلد' : 'Payment methods by country'}</h3>
+            <h3>
+              {simulation
+                ? ar
+                  ? 'وسائل الدفع حسب البلد'
+                  : 'Payment methods by country'
+                : ar
+                  ? 'وسائل الدفع في سوريا'
+                  : 'Payment methods in Syria'}
+            </h3>
             <p className="ap-hint">
-              {ar
-                ? 'تظهر للمهني الوسائل المفعّلة في بلده المسجّل فقط.'
-                : 'Providers see only enabled methods for their registered country.'}
+              {simulation
+                ? ar
+                  ? 'تظهر للمهني الوسائل المفعّلة في بلده المسجّل فقط.'
+                  : 'Providers see only enabled methods for their registered country.'
+                : ar
+                  ? 'يدفع المهني اشتراكه بالليرة السورية عبر الوسائل المفعّلة فقط.'
+                  : 'Providers pay in Syrian pounds (SYP) using enabled methods.'}
             </p>
           </div>
-          <label>
-            <span className="ap-name">
-              <Globe2 size={16} aria-hidden /> {ar ? 'بلد المهني' : 'Provider country'}
-            </span>
-            <select value={country} onChange={(e) => onCountry(e.target.value)}>
-              {Array.from(countries, (code) => (
-                <option key={code} value={code}>
-                  {countryName(code, lang)} · {code}
-                </option>
-              ))}
-            </select>
-          </label>
+          {countries && (
+            <label>
+              <span className="ap-name">
+                <Globe2 size={16} aria-hidden /> {ar ? 'بلد المهني' : 'Provider country'}
+              </span>
+              <select value={country} onChange={(e) => onCountry(e.target.value)}>
+                {Array.from(countries, (code) => (
+                  <option key={code} value={code}>
+                    {countryName(code, lang)} · {code}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <div className="ap-row" aria-live="polite">
           <h4>{countryName(country, lang)}</h4>

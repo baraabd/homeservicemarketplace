@@ -3,6 +3,7 @@ import type { AuthenticatedUser } from '../iam/authentication/types/authenticate
 import { authorizeAction } from '../staff-work/work-policy';
 import { isAnnualReceiptReadable, isManualAnnualReceipt } from './annual-image';
 import { annualSandboxEnabled } from './annual-payment-mode';
+import { salesAllowedIn } from '../../config/commercial-market';
 import { lockDestination } from './annual-methods';
 import { hasPaidMembership } from '../money/entitlements/paid-membership';
 import { activeAnnualProvider } from './annual-provider';
@@ -319,6 +320,7 @@ export async function proofList(
   });
   return rows.map(({ paymentIntent: intent, settlement, ...row }) => {
     const amountSyp = annualAmountSyp(intent);
+    const canSettle = amountSyp !== null && salesAllowedIn(row.countryCode);
     const decision = intent.manualDecisions[0];
     const manualReview =
       !!intent.manualReceipts[0] && isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset);
@@ -346,7 +348,7 @@ export async function proofList(
       ...(reviewerUserId
         ? {
             manualApproval:
-              amountSyp !== null &&
+              canSettle &&
               row.methodId === 'shamcash' &&
               row.status === 'pending_review' &&
               !settlement &&
@@ -367,7 +369,7 @@ export async function proofList(
       adminNote: decision?.providerMessage ?? null,
       settlementRecorded: Boolean(settlement),
       canApprove: Boolean(
-        amountSyp !== null &&
+        canSettle &&
         reviewerUserId &&
         row.status === 'pending_review' &&
         settlement &&

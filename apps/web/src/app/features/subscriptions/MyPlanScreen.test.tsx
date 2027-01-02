@@ -124,6 +124,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   client.clear();
   mock.restore();
@@ -154,6 +155,19 @@ async function refresh() {
 }
 
 describe('server-authoritative My Plan', () => {
+  it('keeps hosted subscription history and refresh without offering a sandbox purchase', async () => {
+    vi.stubEnv('VITE_API_URL', 'https://api.bamrak.com');
+    mock
+      .onGet(CATALOG)
+      .reply(200, { contractVersion: 'hsm.money.v1', items: [version], nextCursor: null });
+    render(tree());
+    await screen.findByTestId('my-plan-status');
+    await refresh();
+    expect(screen.getByText(version.planKey)).toBeVisible();
+    expect(screen.queryByText('Review sandbox purchase')).toBeNull();
+    expect(mock.history.get.some((request) => request.url === CATALOG)).toBe(false);
+  });
+
   it('does not request billing data before fresh access approval and recovers when access is granted', async () => {
     mock.onGet('/v1/money/access').reply(200, { canReadSelf: false, canPurchaseSelf: false });
     render(tree());

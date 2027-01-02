@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 
+import { salesAllowedIn } from '../../../../config/commercial-market';
 import { PlatformSettingRepository } from '../../../../infrastructure/persistence/settings/platform-setting.repository';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../../../shared/errors/app-error';
@@ -69,7 +70,11 @@ export class MarketRegistryService {
 
   /** The markets a provider may actually be placed in, in operator order. */
   async enabled(tx?: PrismaTx): Promise<SupportedMarket[]> {
-    return enabledMarkets(await this.all(tx));
+    const offered = enabledMarkets(await this.all(tx)).filter((market) =>
+      salesAllowedIn(market.countryCode),
+    );
+    if (!offered.length) throw this.misconfigured('MARKET_REGISTRY_NO_ENABLED_MARKET');
+    return offered;
   }
 
   /**

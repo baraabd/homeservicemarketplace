@@ -118,7 +118,7 @@ const instructions = z.string().trim().max(1000).refine(isSypPaymentText);
 const destinationFields = {
   enabled: z.boolean(),
   qrImageUrl: z.string().trim().max(65000).refine(validQrImage),
-  recipientLabel: z.string().trim().max(128),
+  recipientLabel: z.string().trim().max(128).refine(isSypPaymentText),
   instructionsAr: instructions,
   instructionsEn: instructions,
 };
@@ -168,3 +168,25 @@ const storedQr = destinationFields.qrImageUrl.or(
 );
 export const storedGatewaySchema = gatewaySchema.safeExtend({ qrImageUrl: storedQr });
 export const storedMethodSchema = destinationSchema.safeExtend({ qrImageUrl: storedQr });
+
+/** Disable outdated destinations on read without mutating their records, keys
+ * or versions. An admin must correct and explicitly re-enable the draft. */
+export function paymentDraft(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const draft: Record<string, unknown> = { ...value };
+  for (const key of [
+    'instructionsAr',
+    'instructionsEn',
+    'recipientLabel',
+    'nameAr',
+    'nameEn',
+    'checkoutUrl',
+    'officeAddress',
+  ]) {
+    const field = draft[key];
+    if (typeof field !== 'string' || isSypPaymentText(field)) continue;
+    draft.enabled = false;
+    draft[key] = key === 'nameAr' ? 'وسيلة دفع' : key === 'nameEn' ? 'Payment method' : '';
+  }
+  return draft;
+}

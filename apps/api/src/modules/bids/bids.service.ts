@@ -18,7 +18,8 @@ import type {
   BookingSummary,
   ListBidsQuery,
 } from '@homeservicemarketplace/contracts';
-import { ProviderCapability } from '@homeservicemarketplace/contracts';
+import { APPROVED_CURRENCY_SCALES, ProviderCapability } from '@homeservicemarketplace/contracts';
+import { isQuotableMarket } from '../requests/service-market';
 import {
   BookingEventType,
   NotificationResourceType,
@@ -45,16 +46,17 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 
-/** A pending foreign quote cannot become a new Syrian booking.
- * Keep accepted quotes in the original currency of the agreement. */
+/** Only pending quotes can become new bookings. A missing scale cannot
+ * establish a Syrian-pound price. Never re-interpret a past agreement. */
 function isStaleQuote(
   request: { countryCode: string | null; currency: string | null },
-  bid: { status: string; currency: string },
+  bid: { status: string; currency: string; amountScale: number | null },
 ) {
+  if (bid.status !== 'PENDING') return false;
+  if (!isQuotableMarket(request)) return true;
   return (
-    bid.status === 'PENDING' &&
     (request.countryCode === 'SY' || request.currency === 'SYP') &&
-    bid.currency !== 'SYP'
+    (bid.currency !== 'SYP' || bid.amountScale !== APPROVED_CURRENCY_SCALES.SYP)
   );
 }
 

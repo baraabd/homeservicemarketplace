@@ -21,6 +21,7 @@ import { PermissionResolverService } from '../../iam/authorization/services/perm
 import { NotificationsService } from '../../notifications/notifications.service';
 import { moneyCommandDigest } from '../application/money-command.service';
 import {
+  allowsManualPurchase,
   ManualRailConfiguration,
   MANUAL_METHODS,
   manualInstructionsSchema,
@@ -133,7 +134,7 @@ export class ManualReviewService {
     await tx.$queryRaw`SELECT "id" FROM "MoneyPaymentIntent" WHERE "id" = ${manualId(paymentIntentId)} FOR UPDATE`;
   }
 
-  async editable(paymentIntentId: string, tx: PrismaTx, ownerUserId?: string) {
+  async editable(paymentIntentId: string, tx: PrismaTx, ownerUserId?: string, rejectOnly = false) {
     const context = await this.context(paymentIntentId, tx, ownerUserId);
     if (
       !['CREATED', 'AWAITING_PAYMENT'].includes(context.intent.status) ||
@@ -141,6 +142,8 @@ export class ManualReviewService {
     )
       throw manualConflict('OBLIGATION_NOT_EDITABLE');
     const instruction = await this.config.instruction(context.binding, tx);
+    if (!rejectOnly && !allowsManualPurchase(instruction))
+      throw manualConflict('OBLIGATION_NOT_EDITABLE');
     if (context.intent.totalMinor <= 0n || context.intent.totalMinor > instruction.maxAmountMinor)
       throw unavailableMoneyPort('APPROVAL_THRESHOLD_EXCEEDED');
     return { ...context, instruction };
@@ -245,6 +248,7 @@ export class ManualReviewService {
     );
     const configured = await this.config.resolveBinding(binding, tx);
     const instruction = configured ? await this.config.instruction(binding, tx) : null;
+    const purchaseAllowed = instruction !== null && allowsManualPurchase(instruction);
     const review = await tx.moneyManualReview.findUnique({ where: { paymentIntentId } });
     const receipts = await tx.moneyManualReceiptVersion.findMany({
       where: { paymentIntentId },
@@ -264,10 +268,11 @@ export class ManualReviewService {
       current.mediaAsset.uploadCompletedAt !== null &&
       !current.mediaAsset.deletedAt &&
       !current.mediaAsset.erasureStartedAt;
-    const enabled =
+    const configuredAmount =
       instruction !== null &&
       intent.totalMinor > 0n &&
       intent.totalMinor <= instruction.maxAmountMinor;
+    const enabled = configuredAmount && purchaseAllowed;
     const state = review?.state ?? 'RECEIPT_REQUIRED';
     const pendingDecision = decisions.find((decision) => decision.id === review?.pendingDecisionId);
     const canRetry =
@@ -282,12 +287,13 @@ export class ManualReviewService {
       rights.has('money:receipt:review') &&
       rights.has('money:receipt:view');
     const editable =
-      enabled &&
+      configuredAmount &&
       ['CREATED', 'AWAITING_PAYMENT'].includes(intent.status) &&
       intent.expiresAt > new Date();
     const availableActions: ManualPaymentDetailV1['availableActions'] = [];
     if (
       !reviewer &&
+      purchaseAllowed &&
       editable &&
       rights.has('money:purchase:self') &&
       ['RECEIPT_REQUIRED', 'ACTION_REQUIRED'].includes(state)
@@ -308,9 +314,17 @@ export class ManualReviewService {
       currentClean &&
       rights.has('money:receipt:review') &&
       rights.has('money:receipt:view')
+    ) {
+      if (purchaseAllowed) availableActions.push('APPROVE', 'REJECT', 'REQUEST_REPLACEMENT');
+      else availableActions.push('REJECT');
+    }
+    if (
+      reviewer &&
+      purchaseAllowed &&
+      editable &&
+      ownerUserId !== userId &&
+      rights.has('money:receipt:settlement')
     )
-      availableActions.push('APPROVE', 'REJECT', 'REQUEST_REPLACEMENT');
-    if (reviewer && editable && ownerUserId !== userId && rights.has('money:receipt:settlement'))
       availableActions.push('RECORD_SETTLEMENT');
     if (canRetry) availableActions.push('RETRY_CONFIRMATION');
     const detail: ManualPaymentDetailV1 = {
@@ -326,18 +340,20 @@ export class ManualReviewService {
       version: review?.version ?? 0,
       availability: enabled ? 'ENABLED' : 'METHOD_DISABLED',
       disabledReason: enabled ? null : 'METHOD_DISABLED',
-      instructions: instruction
-        ? {
-            version: instruction.configVersion,
-            text: manualInstructionsSchema.parse(instruction.instructions),
-          }
-        : null,
-      uploadPolicy: instruction
-        ? {
-            maxBytes: instruction.receiptMaxBytes,
-            allowedContentTypes: ['image/jpeg', 'image/png', 'application/pdf'],
-          }
-        : null,
+      instructions:
+        purchaseAllowed && instruction
+          ? {
+              version: instruction.configVersion,
+              text: manualInstructionsSchema.parse(instruction.instructions),
+            }
+          : null,
+      uploadPolicy:
+        purchaseAllowed && instruction
+          ? {
+              maxBytes: instruction.receiptMaxBytes,
+              allowedContentTypes: ['image/jpeg', 'image/png', 'application/pdf'],
+            }
+          : null,
       currentReceiptVersionId: review?.currentReceiptId ?? null,
       receipts: receipts.map((receipt) => ({
         id: receipt.id,
@@ -404,6 +420,7 @@ export class ManualReviewService {
         recordedByUserId: settlement.recordedByUserId,
         evidenceSource: settlement.evidenceSource,
         canApprove:
+          purchaseAllowed &&
           settlement.recordedByUserId !== userId &&
           settlement.recordedByUserId !== ownerUserId &&
           !claims.some((claim) => claim.settlementId === settlement.id),
@@ -622,7 +639,12 @@ export class ManualReviewService {
       async (tx) => {
         await this.authorize(userId, 'money:receipt:view', tx);
         await this.lockIntent(paymentIntentId, tx);
-        const context = await this.editable(paymentIntentId, tx);
+        const context = await this.editable(
+          paymentIntentId,
+          tx,
+          undefined,
+          input.action === 'REJECT',
+        );
         if (context.ownerUserId === userId) throw manualConflict('SELF_REVIEW_FORBIDDEN');
         const review = await tx.moneyManualReview.findUnique({ where: { paymentIntentId } });
         if (
@@ -760,6 +782,7 @@ export class ManualReviewService {
         await this.lockIntent(paymentIntentId, tx);
         const context = await this.context(paymentIntentId, tx);
         const instruction = await this.config.instruction(context.binding, tx);
+        if (!allowsManualPurchase(instruction)) throw manualConflict('OBLIGATION_NOT_EDITABLE');
         const state = await tx.moneyManualReview.findUnique({
           where: { paymentIntentId },
           include: {

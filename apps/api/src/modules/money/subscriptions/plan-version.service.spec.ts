@@ -44,6 +44,45 @@ function fixture() {
 }
 
 describe('R31 plan version authority', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('limits hosted catalog pages, cursor lookups and publication to SYP', async () => {
+    jest.replaceProperty(process, 'env', { APP_ENV: 'prod', NODE_ENV: 'production' });
+    const h = fixture();
+    const plans = h.tx.subscriptionPlanVersion;
+    const syrian = { ...row, currency: 'SYP' };
+    plans.findMany.mockResolvedValue([syrian, { ...syrian, id: 'plan_two' }]);
+    const first = await h.service.listForUser('user', { limit: 1 });
+    expect(plans.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { retiredAt: null, publishedAt: { lte: now }, currency: 'SYP' },
+      }),
+    );
+    await expect(
+      h.service.listForUser('user', { cursor: first.nextCursor! }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(plans.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: row.id, publishedAt: { lte: now }, currency: 'SYP' },
+      }),
+    );
+    const input: ApprovedPlanVersionInput = {
+      ...syrian,
+      entitlements: [],
+      approvalReference: 'approved',
+      currency: 'SAR',
+    };
+    const tx = h.tx as unknown as PrismaTx;
+    await expect(h.service.publishApprovedVersion(input, tx)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(plans.create).not.toHaveBeenCalled();
+    plans.create.mockResolvedValue(syrian);
+    await expect(
+      h.service.publishApprovedVersion({ ...input, currency: 'SYP' }, tx),
+    ).resolves.toMatchObject({ price: { currency: 'SYP' } });
+  });
+
   it('preserves bigint amounts in the public wire without a guessed minor-unit scale', () => {
     expect(planVersionWire(row).price).toEqual({
       amountMinor: '9007199254740993',

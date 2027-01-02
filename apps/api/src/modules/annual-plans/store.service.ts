@@ -1,3 +1,4 @@
+import { salesAllowedIn } from '../../config/commercial-market';
 import { Injectable } from '@nestjs/common';
 import { deferOverlappingRewards } from '../programs/paid-overlap';
 import {
@@ -82,6 +83,7 @@ export class StoreService {
 
       const storefront = channel?.countries[owner.countryCode];
       const eligible =
+        salesAllowedIn(owner.countryCode) &&
         channel &&
         storefront &&
         storefront !== 'SYR' &&

@@ -38,6 +38,7 @@ import { SubscriptionActivationService } from '../domain/subscription-activation
 import { LedgerService } from '../ledger/ledger.service';
 import { MoneyQuoteService } from '../money-application';
 import { MoneyDomainError } from '../money-domain';
+import { isPurchaseCurrency } from '../purchase-currency';
 import {
   MONEY_ACTIVATION_PARTICIPANT,
   type MoneyActivationParticipantPort,
@@ -385,7 +386,7 @@ export class MoneyCommandService {
           await tx.moneyPaymentAttempt.findFirst({ where: { paymentIntentId, status: 'STARTED' } })
         )
           throw conflict('MONEY_ATTEMPT_REQUIRES_RESUME');
-        const binding = await this.binding(intent, tx);
+        const binding = await this.collectionBinding(intent, tx);
         await this.requireConfiguredBinding(binding, tx);
         if (!this.collection.isConfigured(binding))
           throw unavailableMoneyPort('MONEY_COLLECTION_UNAVAILABLE');
@@ -444,7 +445,7 @@ export class MoneyCommandService {
         const dispatch = await tx.moneyDispatch.findUnique({ where: { paymentAttemptId } });
         if (!dispatch) throw notFound();
         const intent = await this.ownedIntent(userId, attempt.paymentIntentId, tx);
-        const binding = await this.binding(intent, tx);
+        const binding = await this.collectionBinding(intent, tx);
         await this.requireConfiguredBinding(binding, tx);
         if (!this.collection.isConfigured(binding))
           throw unavailableMoneyPort('MONEY_COLLECTION_UNAVAILABLE');
@@ -529,7 +530,7 @@ export class MoneyCommandService {
           !['CREATED', 'AWAITING_PAYMENT', 'PROCESSING'].includes(intent.status)
         )
           throw conflict('MONEY_RECEIPT_NOT_ACCEPTABLE');
-        const binding = await this.binding(intent, tx);
+        const binding = await this.collectionBinding(intent, tx);
         await this.requireConfiguredBinding(binding, tx);
         if (!this.receipts.isConfigured(binding))
           throw unavailableMoneyPort('MONEY_RECEIPT_UNAVAILABLE');
@@ -1291,7 +1292,7 @@ export class MoneyCommandService {
       binding.quoteTtlSeconds > 86_400
     )
       throw conflict('MONEY_BINDING_MISMATCH');
-    if (!this.collection.isConfigured(binding))
+    if (!isPurchaseCurrency(binding.currency) || !this.collection.isConfigured(binding))
       throw unavailableMoneyPort('MONEY_COLLECTION_UNAVAILABLE');
     const calculated = await new MoneyQuoteService(this.catalog.forTransaction(tx)).quote({
       providerProfileId,
@@ -1327,6 +1328,12 @@ export class MoneyCommandService {
       parse(idSchema, value);
     if (!/^[A-Z]{3}$/u.test(binding.currency) || binding.debitAccountId === binding.creditAccountId)
       throw conflict('MONEY_BINDING_MISMATCH');
+  }
+  // Old intents bypass the current catalog. Check them again before taking
+  // payment or granting a subscription, without changing their refund rights.
+  private async collectionBinding(intent: MoneyPaymentIntent, tx: PrismaTx) {
+    if (!isPurchaseCurrency(intent.currency)) throw conflict('MONEY_INTENT_NOT_COLLECTIBLE');
+    return this.binding(intent, tx);
   }
   private async binding(intent: MoneyPaymentIntent, tx: PrismaTx): Promise<MoneyTransportBinding> {
     const row = await tx.moneyIntentBinding.findUnique({ where: { paymentIntentId: intent.id } });
@@ -1406,7 +1413,7 @@ export class MoneyCommandService {
   private async checkEventBinding(event: NormalizedMoneyExternalEvent, tx: PrismaTx) {
     const intent = await tx.moneyPaymentIntent.findUnique({ where: { id: event.paymentIntentId } });
     if (!intent) throw notFound();
-    const binding = await this.binding(intent, tx);
+    const binding = await this.collectionBinding(intent, tx);
     const amount = money(event.amount);
     if (
       binding.adapterId !== event.adapterId ||
@@ -1554,7 +1561,7 @@ export class MoneyCommandService {
         const intent = await tx.moneyPaymentIntent.findUniqueOrThrow({
           where: { id: row.paymentIntentId },
         });
-        const binding = await this.binding(intent, tx);
+        const binding = await this.collectionBinding(intent, tx);
         await this.requireConfiguredBinding(binding, tx);
         if (!this.collection.isConfigured(binding))
           throw unavailableMoneyPort('MONEY_COLLECTION_UNAVAILABLE');

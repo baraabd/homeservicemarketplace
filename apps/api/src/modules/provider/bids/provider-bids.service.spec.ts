@@ -209,6 +209,51 @@ function makeService(mocks: Mocks, changes?: ResourceChangeService): ProviderBid
 }
 
 describe('ProviderBidsService.submit', () => {
+  describe('hosted service market', () => {
+    beforeEach(() => {
+      jest.replaceProperty(process, 'env', {
+        ...process.env,
+        NODE_ENV: 'production',
+        APP_ENV: 'staging',
+      });
+    });
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(['SAR', 'SEK', 'CAD', 'USD'])('rejects %s before acquiring locks', async (currency) => {
+      const m = makeMocks();
+      await expect(
+        makeService(m).submit('user-provider-1', {
+          requestId: 'req-1',
+          amountDecimal: '250',
+          currency,
+          pricingType: 'FIXED',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        details: { reason: 'CURRENCY_NOT_APPROVED', currency: 'SYP' },
+      });
+      expect(m.requests.lockForLifecycle).not.toHaveBeenCalled();
+      expect(m.bids.createForProvider).not.toHaveBeenCalled();
+    });
+
+    it('does not reprice a legacy request simply because a bid names SYP', async () => {
+      const m = makeMocks({ request: makeRequest({ countryCode: 'SY', currency: null }) });
+      await expect(
+        makeService(m).submit('user-provider-1', {
+          requestId: 'req-1',
+          amountDecimal: '250',
+          currency: 'SYP',
+          pricingType: 'FIXED',
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        details: { reason: 'REQUEST_CURRENCY_MISMATCH' },
+      });
+      expect(m.bids.createForProvider).not.toHaveBeenCalled();
+      expect(m.notifications.createForUser).not.toHaveBeenCalled();
+    });
+  });
+
   it('refuses to create a bid after provider access lapses while waiting', async () => {
     const mocks = makeMocks();
     (mocks.capabilities.canInTransaction as jest.Mock).mockResolvedValue(false);

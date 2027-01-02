@@ -1,4 +1,6 @@
 import { annualPaymentCountry, type AnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import { getShamCashConfig } from './annual-plan-resolver';
+import type { PrismaTx } from '@homeservicemarketplace/database';
 import { methodSchema } from './annual-plan-policy';
 import { paymentRail, readDestination } from './annual-methods';
 import { decisionInput, proofInput } from './shamcash.policy';
@@ -50,6 +52,20 @@ describe('annual checkout destinations', () => {
     { checkoutUrl: 'https://example.test/pay?amount={amount}' },
     { sypPerUsd: 12000 },
     { instructionsAr: 'حوّل ٨٠ دولار' },
+    { instructionsAr: 'ادفع ١٠٠ رِيـال سعودي' },
+    { instructionsAr: 'حوّل ٥٠ ر.س' },
+    { instructionsEn: 'Pay SAR50' },
+    { instructionsEn: 'Pay 100 SEK' },
+    { instructionsEn: 'Pay ₹100' },
+    { instructionsEn: 'Pay 100 JPY' },
+    { instructionsEn: 'Pay TRY 100' },
+    { nameEn: 'Pay in euros' },
+    { recipientLabel: 'USD account' },
+    { checkoutUrl: 'https://example.test/pay?currency=SAR' },
+    { checkoutUrl: 'https://example.test/pay?currency=SYP&currency=XXX' },
+    { checkoutUrl: 'https://example.test/pay?ccy=TRY' },
+    { checkoutUrl: 'https://example.test/pay?currency=%2553AR' },
+    { checkoutUrl: 'https://example.test/pay/%45%55%52' },
     { instructionsEn: 'Pay USD 80' },
     { checkoutUrl: 'https://example.test/pay?currency=USD' },
     { checkoutUrl: 'https://example.test/pay?customer={email}' },
@@ -71,6 +87,47 @@ describe('annual checkout destinations', () => {
     { secret: 'ignored' },
   ])('refuses incomplete or invalid destinations %j', (patch) => {
     expect(methodSchema.safeParse({ ...method, ...patch }).success).toBe(false);
+  });
+
+  it('keeps SYP instructions usable and quarantines an old link without rewriting history', () => {
+    const local = {
+      ...method,
+      countryCode: 'SY',
+      instructionsAr: 'حوّل ١٠٠ ل.س بالليرة السورية',
+      instructionsEn: 'Pay 100 Syrian pounds (SYP)',
+      checkoutUrl: 'https://example.test/pay?currency=SYP&total={amountSyp}',
+    };
+    expect(methodSchema.parse(local)).toEqual(local);
+    const value = { ...local, checkoutUrl: 'https://example.test/pay?currency=SAR' };
+    expect(readDestination({ ...value, value })).toEqual({
+      ...local,
+      enabled: false,
+      checkoutUrl: '',
+    });
+    expect(value.enabled).toBe(true);
+    expect(value.checkoutUrl).toContain('SAR');
+    expect(() => readDestination({ ...value, value, enabled: false })).toThrow();
+  });
+
+  it('turns obsolete gateway instructions into an editable, unpublished draft', async () => {
+    const value = {
+      version: 3,
+      enabled: true,
+      recipientLabel: 'Test',
+      qrImageUrl: 'https://example.test/qr.png',
+      instructionsEn: 'Pay 100 SAR',
+      instructionsAr: 'حوّل ١٠٠ ريال',
+    };
+    const db = {
+      shamCashGatewayConfig: { findUnique: async () => ({ value, version: 3 }) },
+    } as unknown as PrismaTx;
+    await expect(getShamCashConfig(db)).resolves.toEqual({
+      ...value,
+      enabled: false,
+      instructionsEn: '',
+      instructionsAr: '',
+    });
+    expect(value.enabled).toBe(true);
   });
 
   it('accepts a direct SYP placeholder without a rate, validates the stored revision and country, and preserves the office rail', () => {

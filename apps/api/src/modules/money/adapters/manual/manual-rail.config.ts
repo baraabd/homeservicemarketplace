@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import type { MoneyManualInstructionVersion, PrismaTx } from '@homeservicemarketplace/database';
-import type { PaymentMethod } from '@homeservicemarketplace/contracts';
+import {
+  isSypPaymentText,
+  LAUNCH_CURRENCY_SCALE,
+  type PaymentMethod,
+} from '@homeservicemarketplace/contracts';
 import { z } from 'zod';
+import { enforceSyrianMarket, SYRIAN_SERVICE_MARKET } from '../../../../config/commercial-market';
 import {
   unavailableMoneyPort,
   type MoneyBindingConfiguration,
@@ -17,6 +22,21 @@ export const manualInstructionsSchema = z
     en: z.string().trim().min(1).max(4000),
   })
   .strict();
+
+/** Apply current commercial policy to sales only. The same pinned instruction
+ * is also needed to refund or reject an older obligation in its own units. */
+export function allowsManualPurchase(row: MoneyManualInstructionVersion): boolean {
+  if (!enforceSyrianMarket()) return true;
+  const text = manualInstructionsSchema.safeParse(row.instructions);
+  return (
+    row.market === SYRIAN_SERVICE_MARKET.countryCode &&
+    row.currency === SYRIAN_SERVICE_MARKET.currency &&
+    row.minorUnitScale === LAUNCH_CURRENCY_SCALE &&
+    text.success &&
+    isSypPaymentText(text.data.ar) &&
+    isSypPaymentText(text.data.en)
+  );
+}
 
 export function isManualBinding(binding: MoneyTransportBinding): boolean {
   return (
@@ -69,7 +89,7 @@ export class ManualRailConfiguration implements MoneyConfigurationPort {
       take: 50,
     });
     const row = rows.find((candidate) => usableInstruction(candidate));
-    return row ? this.binding(row) : null;
+    return row && allowsManualPurchase(row) ? this.binding(row) : null;
   }
 
   async resolveBinding(

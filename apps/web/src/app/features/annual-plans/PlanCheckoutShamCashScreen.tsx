@@ -34,6 +34,7 @@ import {
 import { SubscriptionHistory, SubscriptionPeriod } from './SubscriptionActivity';
 import { PlanCheckoutForm } from './PlanCheckoutForm';
 import { methodName } from './payment-settings';
+import { acceptsServiceCountry } from '../../../runtime/commercial-market';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import './annual-plans.css';
 
@@ -67,7 +68,12 @@ function SubscriptionView({
       ? 'تعذّر تحديث حالة الاشتراك. حدّث الصفحة قبل المتابعة.'
       : 'Unable to refresh your subscription. Refresh before continuing.'
     : planHold(account, lang);
-  const paymentHold = hold ?? collectionHold(payments, lang);
+  const marketHold = acceptsServiceCountry(countryCode)
+    ? undefined
+    : ar
+      ? 'الاشتراكات المدفوعة متاحة في سوريا فقط. تحقّق من بلد منطقة عملك قبل الدفع.'
+      : 'Paid subscriptions are available only in Syria. Check your work area before paying.';
+  const paymentHold = hold ?? marketHold ?? collectionHold(payments, lang);
   const shamCashHold = payments.manualReviewBlocked ? manualReviewHold(lang) : undefined;
   const blocked =
     paymentHold ??
@@ -83,6 +89,7 @@ function SubscriptionView({
   };
   const retryPlan =
     latest?.status === 'rejected' &&
+    acceptsServiceCountry(latest.countryCode) &&
     plans.find(
       (plan) =>
         plan.isActive &&
@@ -218,9 +225,13 @@ function SubscriptionView({
           ) : latest?.status === 'rejected' && message !== 'basic' ? (
             <div className="ap-stack">
               <p className="ap-notice ap-bad">
-                {ar
-                  ? 'رُفض الإيصال. يمكنك إعادة تقديمه بعد التصحيح.'
-                  : 'Receipt rejected. Correct the details and resubmit.'}{' '}
+                {retryPlan && acceptsServiceCountry(countryCode)
+                  ? ar
+                    ? 'رُفض الإيصال. يمكنك إعادة تقديمه بعد التصحيح.'
+                    : 'Receipt rejected. Correct the details and resubmit.'
+                  : ar
+                    ? 'رُفض الإيصال.'
+                    : 'Receipt rejected.'}{' '}
                 <bdi>{latest.adminNote}</bdi>
               </p>
               {retryPlan && !blockFor(retryPlan) && retryMethod && (

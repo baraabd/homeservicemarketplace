@@ -187,7 +187,7 @@ export function bookingStatusLabel(
 /**
  * A stored offer in its own currency and unit (K02, hsm.amount-unit.v1).
  * Verified amounts (`amountScale` non-null) are exact currency text —
- * 10025 at scale 2 in SAR is "SAR 100.25". A pre-K02 amount (null scale)
+ * 10025 at scale 2 in SYP is "SYP 100.25". A pre-K02 amount (null scale)
  * is printed as stored and labelled unverified; it is never divided by 100.
  * `basis` says whether the figure is a whole-job price or an hourly rate.
  */
@@ -206,7 +206,7 @@ export function formatOffer(
 
 /** A server timestamp in the reader's language. */
 export function formatBookingTime(iso: string, lang: 'en' | 'ar'): string {
-  // K02 — always in the launch market's zone (Asia/Riyadh).
+  // K02 — always in the launch market's zone (Asia/Damascus).
   return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', {
     dateStyle: 'medium',
     timeStyle: 'short',

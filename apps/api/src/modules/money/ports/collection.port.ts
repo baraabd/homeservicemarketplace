@@ -7,6 +7,7 @@ import type {
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../../shared/errors/app-error';
 import type { MoneyCatalogPort } from '../money-application';
+import { purchaseCurrencyWhere } from '../purchase-currency';
 
 export const MONEY_CONFIGURATION = Symbol('MONEY_CONFIGURATION');
 export const MONEY_CATALOG = Symbol('MONEY_CATALOG');
@@ -52,7 +53,12 @@ export class PrismaMoneyCatalogFactory implements MoneyCatalogFactory {
     return {
       async findPublishedPlanVersion(id) {
         const row = await tx.subscriptionPlanVersion.findFirst({
-          where: { id, retiredAt: null, publishedAt: { lte: new Date() } },
+          where: {
+            id,
+            ...purchaseCurrencyWhere(),
+            retiredAt: null,
+            publishedAt: { lte: new Date() },
+          },
         });
         return row
           ? {

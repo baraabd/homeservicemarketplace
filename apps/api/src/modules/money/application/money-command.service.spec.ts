@@ -225,7 +225,70 @@ function harness() {
   };
 }
 
+afterEach(() => jest.restoreAllMocks());
+
 describe('R24 money command boundary (contract components)', () => {
+  it('limits new hosted purchases to SYP even with directly supplied plan IDs', async () => {
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'prod' });
+    const tx = { subscriptionPlanVersion: { findFirst: jest.fn().mockResolvedValue(null) } };
+    const catalog = new PrismaMoneyCatalogFactory().forTransaction(tx as never);
+    expect(await catalog.findPublishedPlanVersion('foreign-plan')).toBeNull();
+    expect(tx.subscriptionPlanVersion.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'foreign-plan',
+        currency: 'SYP',
+        retiredAt: null,
+        publishedAt: { lte: expect.any(Date) },
+      },
+    });
+    const h = harness();
+    h.configuration.resolve.mockResolvedValue({ ...BINDING, currency: 'SAR' });
+    await expect(h.service.createIntent('user-a', KEY, REQUEST)).rejects.toMatchObject({
+      details: { reason: 'MONEY_COLLECTION_UNAVAILABLE' },
+    });
+    expect(h.db.moneyPaymentIntent.create).not.toHaveBeenCalled();
+    h.configuration.resolve.mockResolvedValue({ ...BINDING, currency: 'SYP' });
+    h.catalog.findPublishedPlanVersion.mockResolvedValue({
+      ...(await h.catalog.findPublishedPlanVersion()),
+      currency: 'SYP',
+    });
+    await expect(h.service.createIntent('user-a', KEY, REQUEST)).resolves.toMatchObject({
+      total: { currency: 'SYP' },
+    });
+  });
+
+  it('blocks pre-rollout collection while allowing cancellation in the original currency', async () => {
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'staging' });
+    const h = harness();
+    const pending = {
+      id: 'intent-a',
+      publicCode: 'T279Q5H7D',
+      providerProfileId: 'provider-user-a',
+      planVersionId: BINDING.planVersionId,
+      method: 'STRIPE',
+      currency: 'USD',
+      subtotalMinor: 100n,
+      totalMinor: 100n,
+      discountMinor: 0n,
+      expiresAt: new Date(Date.now() + 60_000),
+      createdAt: new Date(),
+      status: 'CREATED',
+    };
+    h.db.moneyPaymentIntent.findFirst.mockResolvedValue(pending);
+    h.db.moneyIntentBinding.findUnique.mockResolvedValue({ ...BINDING, currency: 'USD' });
+    await expect(h.service.startCollection('user-a', KEY, pending.id)).rejects.toMatchObject({
+      details: { reason: 'MONEY_INTENT_NOT_COLLECTIBLE' },
+    });
+    expect(h.db.moneyPaymentAttempt.create).not.toHaveBeenCalled();
+    h.db.moneyPaymentIntent.update.mockResolvedValue({ ...pending, status: 'CANCELLED' });
+    await expect(
+      h.service.cancelIntent('user-a', KEY + '_cancel', pending.id),
+    ).resolves.toMatchObject({
+      status: 'CANCELLED',
+      total: { currency: 'USD', amountMinor: '100' },
+    });
+  });
+
   it.each(['r24_event_', 'r24_process_', 'r24_refund_result_', 'r31_'])(
     'reserves the exact internal command namespace %s before transaction access',
     async (prefix) => {
@@ -647,6 +710,15 @@ describe('R24 evidence recovery (contract components)', () => {
     h.activation.confirmAndActivate.mockResolvedValue(result);
     return h;
   }
+
+  it('rejects a pending foreign-currency event before activating a hosted subscription', async () => {
+    jest.replaceProperty(process, 'env', { NODE_ENV: 'production', APP_ENV: 'prod' });
+    const h = eventHarness();
+    await expect(h.service.processExternalEvent(event.id)).rejects.toMatchObject({
+      details: { reason: 'MONEY_INTENT_NOT_COLLECTIBLE' },
+    });
+    expect(h.activation.confirmAndActivate).not.toHaveBeenCalled();
+  });
 
   it('reconciles the scoped confirmation actually produced by external-event processing', async () => {
     const h = eventHarness();

@@ -5,7 +5,12 @@ import {
 } from '@homeservicemarketplace/contracts';
 import type { PrismaTx } from '@homeservicemarketplace/database';
 import { AppError } from '../../shared/errors/app-error';
-import { storedMethodSchema } from './annual-plan-policy';
+import {
+  enforceSyrianMarket,
+  salesAllowedIn,
+  SYRIAN_SERVICE_MARKET,
+} from '../../config/commercial-market';
+import { storedMethodSchema, paymentDraft } from './annual-plan-policy';
 import { getShamCashConfig } from './annual-plan-resolver';
 import { conflict } from './shamcash.policy';
 
@@ -30,11 +35,17 @@ export function readDestination(row: {
   version: number;
   value: unknown;
 }) {
-  const result = storedMethodSchema.safeParse(row.value);
+  const value = paymentDraft(row.value);
+  const result = storedMethodSchema.safeParse(value);
   if (
     !result.success ||
     result.data.id !== row.id ||
-    result.data.enabled !== row.enabled ||
+    !(
+      row.value &&
+      typeof row.value === 'object' &&
+      'enabled' in row.value &&
+      row.value.enabled === row.enabled
+    ) ||
     result.data.countryCode !== row.countryCode ||
     result.data.version !== row.version
   ) {
@@ -44,8 +55,10 @@ export function readDestination(row: {
 }
 
 export async function listDestinations(tx: PrismaTx, countryCode?: string) {
+  if (countryCode && !salesAllowedIn(countryCode)) return [];
+  const market = enforceSyrianMarket() ? { countryCode: SYRIAN_SERVICE_MARKET.countryCode } : {};
   const rows = await tx.annualPaymentMethod.findMany({
-    where: countryCode ? { countryCode, enabled: true } : {},
+    where: countryCode ? { countryCode, enabled: true } : market,
     orderBy: [{ countryCode: 'asc' }, { id: 'asc' }],
   });
   const methods = rows.map(readDestination);
@@ -56,6 +69,7 @@ export async function listDestinations(tx: PrismaTx, countryCode?: string) {
 
 /** Called both before scanning and again under the profile lock before binding evidence. */
 export async function lockDestination(tx: PrismaTx, id: string, countryCode: string) {
+  if (!salesAllowedIn(countryCode)) throw conflict('STALE_TERMS');
   if (id === 'shamcash') {
     if (countryCode !== 'SY') throw conflict('STALE_TERMS');
     await tx.$queryRaw`SELECT id FROM "ShamCashGatewayConfig" WHERE id='shamcash' FOR SHARE`;

@@ -1,3 +1,5 @@
+import { canQuote } from '../../../../lib/money/bid-price';
+import { acceptsServiceCountry } from '../../../../runtime/commercial-market';
 import { nativeRuntime } from '../../../../runtime/environment';
 // Extracted from ProviderApp.tsx (Mode B, workspace routing IA).
 //
@@ -49,7 +51,12 @@ export function WalletScreen() {
   const profile = profileQuery.data?.profile;
   const annualCountry = profile?.status === 'ACTIVE' && annualPaymentCountry(profile);
   const pricing = profile?.pricing;
-  const approvedPricing = pricing?.status === 'AVAILABLE' ? pricing : null;
+  const approvedPricing =
+    pricing?.status === 'AVAILABLE' &&
+    acceptsServiceCountry(pricing.countryCode) &&
+    canQuote(pricing)
+      ? pricing
+      : null;
 
   // Sprint 5.6 (refined): canonical /v1/provider/earnings/* read model.
   // Withdrawals are intentionally out of scope; the CTA stays disabled

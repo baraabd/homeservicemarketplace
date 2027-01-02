@@ -4,6 +4,7 @@ import type {
 } from '@homeservicemarketplace/contracts';
 
 import type { ProviderProfileWithCategories } from '../../infrastructure/persistence/bids/provider-profile.repository';
+import { isQuotableMarket } from '../requests/service-market';
 import {
   canonicalCountryName,
   marketPrice,
@@ -69,7 +70,7 @@ export function toProviderProfileSummary(
       ? { status: 'UNAVAILABLE', reason: 'OPERATING_COUNTRY_REQUIRED' }
       : !verified
         ? { status: 'UNAVAILABLE', reason: 'WORK_AREA_REVIEW_REQUIRED' }
-        : price
+        : price && isQuotableMarket(price)
           ? { status: 'AVAILABLE', ...price }
           : { status: 'UNAVAILABLE', reason: 'MARKET_PRICING_UNAVAILABLE' },
     serviceAreaCountry: canonicalCountryName(country) ?? row.serviceAreaCountry,

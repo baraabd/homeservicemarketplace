@@ -7,6 +7,7 @@ import { AppConfigService } from '../../../config/app-config.service';
 import { AppError } from '../../../shared/errors/app-error';
 import { PermissionResolverService } from '../../iam/authorization/services/permission-resolver.service';
 import { MoneyQueryService } from '../application/money-query.service';
+import { isPurchaseCurrency } from '../purchase-currency';
 import { StripeBindings, validatePayment } from '../adapters/stripe/stripe-bindings';
 import { StripeSdk } from '../adapters/stripe/stripe-sdk';
 import { StripeSandboxConfiguration, stripeError } from '../adapters/stripe/stripe-sandbox.config';
@@ -37,6 +38,7 @@ export class StripeSessionService {
     if (intent.status === 'SUCCEEDED') return { ...result, state: 'CONFIRMED' };
     if (
       intent.status !== 'PROCESSING' ||
+      !isPurchaseCurrency(intent.total.currency, this.config) ||
       attempt.status !== 'STARTED' ||
       new Date(intent.expiresAt).getTime() <= Date.now()
     )
@@ -62,6 +64,7 @@ export class StripeSessionService {
     if (fresh.status === 'SUCCEEDED') return { ...result, state: 'CONFIRMED' };
     if (
       fresh.status !== 'PROCESSING' ||
+      !isPurchaseCurrency(fresh.total.currency, this.config) ||
       freshAttempt.status !== 'STARTED' ||
       new Date(fresh.expiresAt).getTime() <= Date.now()
     )
