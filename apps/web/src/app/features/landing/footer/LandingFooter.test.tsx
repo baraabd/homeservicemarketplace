@@ -45,6 +45,11 @@ describe('BAmrak landing footer', () => {
     expect(screen.getByRole('heading', { name: 'راحة البيت تبدأ باتفاق واضح' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'اطلب خدمة منزلية' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'انضم كمهني' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'دخول الموظفين' })).toHaveAttribute('href', '/staff');
+    expect(screen.getByRole('link', { name: 'دخول الفريق التقني' })).toHaveAttribute(
+      'href',
+      '/technical/login',
+    );
     const social = within(screen.getByRole('navigation', { name: 'حسابات بأمرك الاجتماعية' }));
     for (const { label, href } of socialProfiles) {
       const link = social.getByRole('link', { name: label });
@@ -157,7 +162,11 @@ describe('BAmrak landing footer', () => {
     vi.stubEnv('VITE_BAMRAK_ANDROID_URL', play);
     renderFooter();
     expect(screen.queryByRole('heading', { name: 'BAmrak app' })).toBeNull();
-    expect(screen.queryByRole('link', { name: /App Store|Google Play|Administration/ })).toBeNull();
+    expect(
+      screen.queryByRole('link', {
+        name: /App Store|Google Play|Administration|Staff sign-in|Technical team sign-in/,
+      }),
+    ).toBeNull();
     expect(screen.queryByRole('button', { name: /App Store|Google Play|QR/ })).toBeNull();
     expect(screen.getByRole('link', { name: 'Professional benefits' })).toHaveAttribute(
       'href',

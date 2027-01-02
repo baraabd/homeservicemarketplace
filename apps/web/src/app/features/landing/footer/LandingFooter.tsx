@@ -223,9 +223,19 @@ export function LandingFooter({
             </Link>
           ))}
           {!nativeRuntime && (
-            <Link to="/admin" data-testid="app-card-admin" onClick={() => setIntendedApp('admin')}>
-              {ar ? 'الإدارة' : 'Administration'}
-            </Link>
+            <>
+              <Link
+                to="/admin"
+                data-testid="app-card-admin"
+                onClick={() => setIntendedApp('admin')}
+              >
+                {ar ? 'الإدارة' : 'Administration'}
+              </Link>
+              <Link to="/staff">{ar ? 'دخول الموظفين' : 'Staff sign-in'}</Link>
+              <Link to="/technical/login">
+                {ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}
+              </Link>
+            </>
           )}
           <button type="button" aria-haspopup="dialog" onClick={() => setPanel('more')}>
             {ar ? 'روابط أخرى' : 'More links'}

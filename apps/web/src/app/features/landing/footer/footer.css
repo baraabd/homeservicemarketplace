@@ -353,6 +353,14 @@ html:has(.market-panel[open]) {
   overflow: hidden;
 }
 
+@container (max-width: 1340px) {
+  .market-legal {
+    flex-direction: column-reverse;
+  }
+  .market-legal nav {
+    justify-content: center;
+  }
+}
 @container (max-width: 1120px) {
   .market-message {
     width: 57%;
@@ -364,12 +372,6 @@ html:has(.market-panel[open]) {
   }
   .market-links {
     gap: 2.5cqw;
-  }
-  .market-legal {
-    flex-direction: column-reverse;
-  }
-  .market-legal nav {
-    justify-content: center;
   }
 }
 @container (max-width:1020px) {

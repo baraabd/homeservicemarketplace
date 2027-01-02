@@ -59,8 +59,6 @@ function MoreLinks({ access }: { access: FooterAccess }) {
               </Link>
             </>
           )}
-          <Link to="/staff">{ar ? 'دخول الموظفين' : 'Staff sign-in'}</Link>
-          <Link to="/technical/login">{ar ? 'دخول الفريق التقني' : 'Technical team sign-in'}</Link>
         </>
       )}
       <a href="#how">{ar ? 'كيف يعمل؟' : 'How it works'}</a>
