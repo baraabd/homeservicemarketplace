@@ -104,6 +104,13 @@ describe('technical incident privacy and deferral policy', () => {
     ],
     ['/v1/admin/providers/stats/counts', '/v1/admin/providers/stats/counts'],
     ['/v1/admin/tracking/search-console', '/v1/admin/tracking/search-console'],
+    ['/v1/neighborhood-pages/sitemap', '/v1/neighborhood-pages/sitemap'],
+    [
+      '/v1/neighborhood-pages/cities/aleppo/hamdaniya/electrical',
+      '/v1/neighborhood-pages/cities/:id/:id/:id',
+    ],
+    ['/v1/neighborhoods/aleppo/hamdaniya', '/v1/neighborhoods/:id/:id'],
+    ['/v1/admin/neighborhoods/private-page/decision', '/v1/admin/neighborhoods/:id/decision'],
   ])('keeps static operations and redacts identifiers in %s', (route, expected) => {
     expect(sanitizeIncidentRoute(route + '?query=private#hidden')).toBe(expected);
     expect(sanitizeIncidentRoute(expected)).toBe(expected);
