@@ -170,3 +170,80 @@
     opacity: 1;
   }
 }
+
+/* A missing entry script must not leave the public article behind an overlay.
+   The delayed control is also available on the bundled, offline app shell. */
+#root > article:first-child + main #startup-loading {
+  animation: startup-uncover 0s 4s forwards;
+}
+
+.startup-delayed {
+  position: fixed;
+  inset-inline: 0;
+  bottom: max(2rem, env(safe-area-inset-bottom));
+  visibility: hidden;
+  animation: startup-offer-reload 0s 10s forwards;
+  pointer-events: none;
+}
+
+.startup-delayed a,
+#startup-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  min-width: 48px;
+  border: none;
+  border-radius: 1rem;
+  background: #174e97;
+  color: #fff;
+  pointer-events: auto;
+  font:
+    700 1rem/1.5 system-ui,
+    sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.startup-delayed a {
+  font-size: 1.65rem;
+}
+#startup-retry {
+  padding: 0.6rem 1.45rem;
+}
+#startup-retry:focus-visible,
+.startup-delayed a:focus-visible {
+  outline: 3px solid #bd5600;
+  outline-offset: 4px;
+}
+
+#startup-error {
+  max-width: 34rem;
+  margin: max(2rem, env(safe-area-inset-top)) auto 1rem;
+  padding: 1.4rem;
+  border-radius: 1.25rem;
+  color: #102e4c;
+  background: #f1f7ff;
+  font:
+    500 1rem/1.7 system-ui,
+    sans-serif;
+  text-align: center;
+}
+
+#startup-error p {
+  margin: 0 0 0.75rem;
+}
+#startup-error p[lang='en'] {
+  color: #44566c;
+  font-size: 0.9rem;
+}
+@keyframes startup-uncover {
+  to {
+    visibility: hidden;
+  }
+}
+@keyframes startup-offer-reload {
+  to {
+    visibility: visible;
+  }
+}
