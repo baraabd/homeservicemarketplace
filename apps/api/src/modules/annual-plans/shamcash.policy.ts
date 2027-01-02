@@ -1,7 +1,7 @@
 import type { AnnualPlanCode } from '@homeservicemarketplace/contracts';
 import { z } from 'zod';
 import { annualLedgerMode } from './annual-payment-mode';
-import { billingKeys as ANNUAL_KEYS, planCodes } from './annual-plan-policy';
+import { annualPrice, billingKeys as ANNUAL_KEYS, planCodes } from './annual-plan-policy';
 import { AppError } from '../../shared/errors/app-error';
 
 export const SHAMCASH_ADAPTER = 'hsm.shamcash.annual';
@@ -65,7 +65,7 @@ export const proofInput = z
 export const settlementInput = z
   .object({
     transactionRef: reference,
-    amountUsd: z.number().positive().max(100000).multipleOf(0.01),
+    amountSyp: annualPrice.positive(),
   })
   .strict();
 export const statementInput = z.strictObject({

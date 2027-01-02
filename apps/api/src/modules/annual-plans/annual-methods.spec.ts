@@ -11,14 +11,13 @@ const method: AnnualPaymentMethod = {
   nameEn: 'Transfer',
   countryCode: 'SA',
   kind: 'LINK',
-  checkoutUrl: 'https://merchant.example.test/plans/{plan}?price={amount}',
+  checkoutUrl: 'https://merchant.example.test/plans/{plan}?price={amountSyp}',
   qrImageUrl: '',
   officeAddress: '',
   officePhotos: [],
   recipientLabel: 'Test merchant',
   instructionsAr: '',
   instructionsEn: '',
-  sypPerUsd: null,
 };
 
 describe('annual checkout destinations', () => {
@@ -48,7 +47,11 @@ describe('annual checkout destinations', () => {
 
   it.each([
     { checkoutUrl: 'https://{plan}.example.test/pay' },
-    { checkoutUrl: 'https://example.test/pay?amount={amountSyp}' },
+    { checkoutUrl: 'https://example.test/pay?amount={amount}' },
+    { sypPerUsd: 12000 },
+    { instructionsAr: 'حوّل ٨٠ دولار' },
+    { instructionsEn: 'Pay USD 80' },
+    { checkoutUrl: 'https://example.test/pay?currency=USD' },
     { checkoutUrl: 'https://example.test/pay?customer={email}' },
     { checkoutUrl: 'https://user:pass@example.test' },
     { checkoutUrl: 'https://checkout.stripe.com/pay' },
@@ -70,11 +73,10 @@ describe('annual checkout destinations', () => {
     expect(methodSchema.safeParse({ ...method, ...patch }).success).toBe(false);
   });
 
-  it('accepts a configured currency placeholder, validates the stored revision and country, and preserves the office rail', () => {
+  it('accepts a direct SYP placeholder without a rate, validates the stored revision and country, and preserves the office rail', () => {
     const link = {
       ...method,
       countryCode: 'SY',
-      sypPerUsd: 100,
       checkoutUrl: 'https://example.test/pay?amount={amountSyp}',
     };
     const row = { ...link, value: link };

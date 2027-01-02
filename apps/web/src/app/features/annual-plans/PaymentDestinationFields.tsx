@@ -1,5 +1,6 @@
 import { Plus, X } from 'lucide-react';
 import {
+  isSypPaymentText,
   isReservedAnnualGateway,
   isApplePay,
   type AnnualPaymentMethod,
@@ -16,6 +17,7 @@ type Props = {
 export function MethodFields({ method, patch }: Props) {
   const { lang } = useLang();
   const ar = lang === 'ar';
+  const sypUrl = isSypPaymentText(method.checkoutUrl) && !method.checkoutUrl.includes('{amount}');
   return (
     <>
       <div className="ap-grid">
@@ -65,23 +67,24 @@ export function MethodFields({ method, patch }: Props) {
               pattern="https://.+"
               placeholder="https://…"
               maxLength={2048}
+              aria-invalid={!sypUrl}
               value={method.checkoutUrl}
               onChange={(e) => patch({ checkoutUrl: e.target.value.trim() })}
             />
           </label>
           <p className="ap-hint">
             {ar
-              ? 'استخدم رابطًا عامًا دون مفاتيح سرية. يمكن إدراج {amount} للمبلغ بالدولار و{plan} لرمز الباقة في المسار أو الاستعلام.'
-              : 'Use a public link with no secrets. The path or query may include {amount} for USD and {plan} for the plan code.'}
+              ? 'استخدم رابطًا عامًا دون مفاتيح سرية. يمكن إدراج {amountSyp} للمبلغ بالليرة السورية و{plan} لرمز الباقة في المسار أو الاستعلام.'
+              : 'Use a public link with no secrets. The path or query may include {amountSyp} for the SYP amount and {plan} for the plan code.'}
           </p>
-          {method.countryCode === 'SY' && (
-            <p className="ap-hint">
+          {!sypUrl && (
+            <p className="ap-notice ap-bad" role="alert">
               {ar
-                ? 'للدفع بالليرة السورية استخدم {amountSyp} وأدخل سعر الصرف أدناه.'
-                : 'To request Syrian pounds, use {amountSyp} and enter the exchange rate below.'}
+                ? 'استخدم رابط دفع بالليرة السورية فقط وأدرج {amountSyp} لمبلغ الباقة.'
+                : 'Use a payment link in SYP only and {amountSyp} for the plan price.'}
             </p>
           )}
-          {method.checkoutUrl && !securePaymentUrl(method.checkoutUrl) && (
+          {sypUrl && method.checkoutUrl && !securePaymentUrl(method.checkoutUrl) && (
             <p className="ap-notice ap-bad" role="alert">
               {ar ? 'تحقّق من رابط HTTPS واسم النطاق.' : 'Check the HTTPS URL and domain.'}
             </p>
@@ -100,13 +103,6 @@ export function MethodFields({ method, patch }: Props) {
           {ar
             ? 'Stripe غير متاح حاليًا. اختر اسمًا ورابطًا لوسيلة أخرى.'
             : 'Stripe is unavailable. Use another method and destination.'}
-        </p>
-      )}
-      {method.checkoutUrl.includes('{amountSyp}') && !method.sypPerUsd && (
-        <p className="ap-notice ap-bad" role="alert">
-          {ar
-            ? 'يتطلب هذا الرابط سعر صرف لليرة السورية.'
-            : 'This link needs a Syrian pound exchange rate.'}
         </p>
       )}
       {method.kind === 'OFFICE' && <OfficeFields method={method} patch={patch} />}

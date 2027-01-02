@@ -1,9 +1,10 @@
+import { formatSyp } from './pricing';
 import type { ReactNode } from 'react';
 import { Award, BadgeCheck, Building2, Crown, Leaf, ShieldCheck } from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
 import { useLang } from '../../i18n/LanguageContext';
-import { dateLabel, planName, usd, directoryLabels } from './display';
+import { dateLabel, planName, directoryLabels } from './display';
 import { planBenefits, portfolioLimit } from './plan-benefits';
 import type { Proof } from './annual-plans.api';
 
@@ -86,14 +87,6 @@ export function TransferDetails({ proof }: { proof: Proof }) {
             <bdi>{proof.recipient}</bdi>
           </dd>
         </div>
-        {proof.indicativeSypShown !== null && (
-          <div>
-            <dt>{ar ? 'القيمة التقريبية' : 'Indicative amount'}</dt>
-            <dd>
-              {proof.indicativeSypShown.toLocaleString(lang)} {ar ? 'ل.س' : 'SYP'}
-            </dd>
-          </div>
-        )}
         {proof.paidAt && (
           <div>
             <dt>{ar ? 'تاريخ الدفع ووقته' : 'Payment date and time'}</dt>
@@ -182,9 +175,7 @@ export function PlanCard({
       </div>
       <p className="ap-price">
         <strong>
-          <bdi dir="ltr">
-            {Number.isFinite(plan.annualPriceUsd) ? usd(plan.annualPriceUsd) : '—'}
-          </bdi>
+          <bdi>{formatSyp(plan.annualPriceSyp, lang)}</bdi>
         </strong>{' '}
         {ar ? 'سنويًا' : 'per year'}
       </p>

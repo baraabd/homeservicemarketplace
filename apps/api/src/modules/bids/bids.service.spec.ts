@@ -413,6 +413,30 @@ describe('BidsService', () => {
     });
   });
 
+  it('omits stale foreign offers on Syrian requests without changing past agreements', async () => {
+    const pending = makeBid({ currency: 'USD' });
+    const current = makeBid({ id: 'current', currency: 'SYP', amountScale: 2 });
+    const booked = makeBid({ id: 'booked', currency: 'USD', status: 'ACCEPTED' });
+    const m = makeMocks({
+      bids: {
+        findOwnedRequestStatus: jest
+          .fn()
+          .mockResolvedValue(makeRequest({ countryCode: 'SY', currency: 'SYP' })),
+        listForRequest: jest.fn().mockResolvedValue([pending, current, booked]),
+        findSeekerBid: jest.fn().mockResolvedValue(pending),
+      },
+    });
+    const service = makeService(m);
+    const { items } = await service.listForRequest('user-1', 'req-1');
+    expect(items.map(({ id, currency }) => [id, currency])).toEqual([
+      ['current', 'SYP'],
+      ['booked', 'USD'],
+    ]);
+    await expect(service.detail('user-1', 'req-1', pending.id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
   it('does not publish external contact information in legacy quotes', async () => {
     const row = makeBid(
       { note: 'WhatsApp +46 70 123 45 67' },
@@ -492,6 +516,19 @@ describe('BidsService', () => {
       const post = makeBid({ status: 'ACCEPTED' as BidStatus, ...over }, bidder);
       return jest.fn().mockResolvedValueOnce(pre).mockResolvedValueOnce(post);
     }
+
+    it('blocks a stale foreign bid on a Syrian request inside the acceptance lock', async () => {
+      const m = makeMocks({
+        requests: { findOwned: ownedRequest({ countryCode: 'SY', currency: 'SYP' }) },
+        bids: { findOwned: pendingBid({ currency: 'USD' }) },
+      });
+      await expect(makeService(m).accept('user-1', 'req-1', 'bid-1')).rejects.toMatchObject({
+        status: 409,
+        code: 'CONFLICT',
+      });
+      expect(m.bids.setStatusIf).not.toHaveBeenCalled();
+      expect(m.bookings.create).not.toHaveBeenCalled();
+    });
 
     it('happy path: flips bid → ACCEPTED, rejects siblings, flips request, creates booking + event', async () => {
       const m = makeMocks({

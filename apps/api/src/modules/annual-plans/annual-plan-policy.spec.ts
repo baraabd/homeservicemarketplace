@@ -2,7 +2,13 @@ import { isAnnualMarket, type AnnualPlan } from '@homeservicemarketplace/contrac
 import type { AppConfigService } from '../../config/app-config.service';
 import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AnnualCatalogService } from './annual-catalog.service';
-import { annualPlanSchema, gatewaySchema, planCodes } from './annual-plan-policy';
+import {
+  annualAmountSyp,
+  annualPlanSchema,
+  annualPriceMinor,
+  gatewaySchema,
+  planCodes,
+} from './annual-plan-policy';
 
 const plan: AnnualPlan = {
   code: 'pro',
@@ -10,7 +16,7 @@ const plan: AnnualPlan = {
   nameAr: 'الفضية',
   nameEn: 'Silver',
   isActive: true,
-  annualPriceUsd: 80,
+  annualPriceSyp: 1_000_000,
   serviceCommissionSyp: 0,
   maxSpecialties: 3,
   specialtyApprovalMode: 'ai_auto',
@@ -35,7 +41,6 @@ const gateway = {
   qrImageUrl: 'https://example.org/qr.png',
   instructionsAr: '',
   instructionsEn: '',
-  sypPerUsd: 12000,
 };
 const reason = 'Annual price review';
 
@@ -68,6 +73,17 @@ function harness() {
 }
 
 describe('annual price and entitlement controls', () => {
+  it.each([1_000_000, 1_500_000, 1_800_000, 1_000_000_000])(
+    'keeps %i SYP exact across checkout and review without assigning old payments a new currency',
+    (price) => {
+      const totalMinor = annualPriceMinor(price);
+      expect(totalMinor).toBe(BigInt(price) * 100n);
+      expect(annualAmountSyp({ currency: 'SYP', totalMinor })).toBe(price);
+      expect(annualAmountSyp({ currency: 'USD', totalMinor })).toBeNull();
+      expect(annualAmountSyp({ currency: 'SYP', totalMinor: totalMinor - 1n })).toBeNull();
+    },
+  );
+
   it('limits public previews to active plan comparisons without payment or internal fields', async () => {
     const { catalog, tx } = harness();
     tx.annualPlan.findMany.mockResolvedValue(
@@ -78,7 +94,7 @@ describe('annual price and entitlement controls', () => {
           ...plan,
           code,
           isActive: code !== 'business',
-          annualPriceUsd: code === 'basic' ? 0 : plan.annualPriceUsd,
+          annualPriceSyp: code === 'basic' ? 0 : plan.annualPriceSyp,
         },
       })),
     );
@@ -88,7 +104,7 @@ describe('annual price and entitlement controls', () => {
       code: 'pro',
       nameAr: plan.nameAr,
       nameEn: plan.nameEn,
-      annualPriceUsd: 80,
+      annualPriceSyp: 1_000_000,
       maxSpecialties: 3,
       maxRadiusKm: 10,
       mapDelayMinutes: 0,
@@ -110,8 +126,11 @@ describe('annual price and entitlement controls', () => {
     expect(isAnnualMarket({})).toBe(false);
   });
   it.each([
-    { annualPriceUsd: 9.999 },
-    { annualPriceUsd: -1 },
+    { annualPriceSyp: 9.99 },
+    { annualPriceSyp: 1_000_000_001 },
+    { annualPriceSyp: 0 },
+    { annualPriceUsd: 80 },
+    { annualPriceSyp: -1 },
     { maxConcurrentActiveJobs: 0 },
     { maxScheduledJobs: 0 },
     { code: 'basic' },
@@ -137,10 +156,10 @@ describe('annual price and entitlement controls', () => {
   it('versions price changes and keeps both snapshots and the real actor', async () => {
     const { catalog, tx } = harness();
     const next = await catalog.updatePlan('alice', 'pro', {
-      plan: { ...plan, annualPriceUsd: 10.99 },
+      plan: { ...plan, annualPriceSyp: 1_100_000 },
       reason,
     });
-    expect(next).toMatchObject({ version: 8, annualPriceUsd: 10.99 });
+    expect(next).toMatchObject({ version: 8, annualPriceSyp: 1_100_000 });
     expect(tx.annualPlanAudit.create).toHaveBeenCalledWith({
       data: { key: 'pro', previous: plan, next, version: 8, changedByAdminId: 'alice', reason },
     });
@@ -164,7 +183,7 @@ describe('annual price and entitlement controls', () => {
   it('writes a revision for payment details too', async () => {
     const { catalog, tx } = harness();
     const next = await catalog.updateGateway('alice', {
-      config: { ...gateway, sypPerUsd: null },
+      config: { ...gateway, recipientLabel: 'Marketplace office' },
       reason,
     });
     expect(tx.annualPlanAudit.create).toHaveBeenCalledWith({

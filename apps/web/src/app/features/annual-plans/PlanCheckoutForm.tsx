@@ -1,9 +1,10 @@
+import { formatSyp } from './pricing';
 import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import type { AnnualPaymentMethod, AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { submitProof, switchToBasic, type Payments } from './annual-plans.api';
-import { dateLabel, describeError, errorReason, planName, usd } from './display';
+import { dateLabel, describeError, errorReason, planName } from './display';
 import { rank, receiptIssue, type Account, type Choice } from './checkout-methods';
 import { PaymentInstructions, MethodPicker } from './PaymentInstructions';
 import { ReceiptRecovery } from './ReceiptRecovery';
@@ -112,7 +113,13 @@ export function PlanCheckoutForm({
   const stale =
     !!blocked ||
     payments.current?.subscriptionId !== subscriptionId ||
-    !account.plans.some((p) => p.isActive && p.code === plan.code && p.version === plan.version) ||
+    !account.plans.some(
+      (p) =>
+        p.isActive &&
+        p.code === plan.code &&
+        p.version === plan.version &&
+        p.annualPriceSyp === plan.annualPriceSyp,
+    ) ||
     (!basic &&
       (choice.paymentMode !== payments.paymentMode ||
         choice.countryCode !== account.countryCode ||
@@ -164,7 +171,7 @@ export function PlanCheckoutForm({
     >
       <div className="ap-row">
         <h2>
-          {planName(plan, lang)} · <bdi dir="ltr">{usd(plan.annualPriceUsd)}</bdi>
+          {planName(plan, lang)} · <bdi>{formatSyp(plan.annualPriceSyp, lang)}</bdi>
         </h2>
         <button
           type="button"
@@ -292,16 +299,9 @@ export function PlanCheckoutForm({
                       <p className="ap-row">
                         {ar ? 'المبلغ المطلوب' : 'Amount due'}{' '}
                         <strong>
-                          <bdi dir="ltr">{usd(plan.annualPriceUsd)}</bdi>
+                          <bdi>{formatSyp(plan.annualPriceSyp, lang)}</bdi>
                         </strong>
                       </p>
-                      {method.sypPerUsd !== null && (
-                        <p className="ap-hint">
-                          {ar ? 'ما يعادل تقريبًا' : 'Approximately'}{' '}
-                          {Math.round(plan.annualPriceUsd * method.sypPerUsd).toLocaleString(lang)}{' '}
-                          {ar ? 'ليرة سورية' : 'SYP'}
-                        </p>
-                      )}
                     </div>
                     <ReceiptFields
                       reference={reference}

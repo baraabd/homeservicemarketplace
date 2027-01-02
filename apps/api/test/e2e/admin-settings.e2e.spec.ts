@@ -112,13 +112,13 @@ async function bootApp(): Promise<INestApplication> {
 const BULK_FIXTURE = {
   values: {
     platform_fee_bps: 1000,
-    default_currency: 'USD',
+    default_currency: 'SYP',
     support_email: 'support@example.com',
     feature_show_hourly_rate: false,
   },
   defaults: {
     platform_fee_bps: 1000,
-    default_currency: 'USD',
+    default_currency: 'SYP',
     support_email: 'support@homeservicemarketplace.local',
     feature_show_hourly_rate: false,
   },

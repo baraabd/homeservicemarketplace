@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   annualPaymentCountry,
+  isSypPaymentText,
   type AnnualCatalog,
   type AnnualPlan,
   type PublicAnnualPlan,
@@ -54,9 +55,25 @@ function stale(): never {
 }
 
 function auditSnapshot<T extends AnnualPlan | ShamCashConfig | null>(value: T): T {
-  if (value && 'qrImageUrl' in value && /^(?:(?:s3|b2)-annual-qr|data):/u.test(value.qrImageUrl))
-    return { ...value, qrImageUrl: '' };
-  return value;
+  if (!value) return value;
+  // Project legacy revisions without rewriting their immutable audit evidence.
+  const snapshot = { ...value };
+  Reflect.deleteProperty(snapshot, 'annualPriceUsd');
+  Reflect.deleteProperty(snapshot, 'sypPerUsd');
+  if ('qrImageUrl' in snapshot) {
+    if (/^(?:(?:s3|b2)-annual-qr|data):/u.test(snapshot.qrImageUrl)) snapshot.qrImageUrl = '';
+    for (const key of ['instructionsAr', 'instructionsEn'] as const) {
+      if (snapshot[key] && !isSypPaymentText(snapshot[key])) snapshot[key] = '';
+    }
+    if (
+      'checkoutUrl' in snapshot &&
+      typeof snapshot.checkoutUrl === 'string' &&
+      (!isSypPaymentText(snapshot.checkoutUrl) || snapshot.checkoutUrl.includes('{amount}'))
+    ) {
+      snapshot.checkoutUrl = '';
+    }
+  }
+  return snapshot;
 }
 
 async function audit(
@@ -110,7 +127,7 @@ export class AnnualCatalogService {
         code: plan.code,
         nameAr: plan.nameAr,
         nameEn: plan.nameEn,
-        annualPriceUsd: plan.annualPriceUsd,
+        annualPriceSyp: plan.annualPriceSyp,
         maxSpecialties: plan.maxSpecialties,
         maxRadiusKm: plan.maxRadiusKm,
         mapDelayMinutes: plan.mapDelayMinutes,
@@ -195,7 +212,6 @@ export class AnnualCatalogService {
                 enabled: false,
                 qrImageUrl: '',
                 recipientLabel: '',
-                sypPerUsd: null,
                 instructionsAr: '',
                 instructionsEn: '',
               };

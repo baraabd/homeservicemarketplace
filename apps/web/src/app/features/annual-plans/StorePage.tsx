@@ -105,7 +105,9 @@ function Subscription({ userId }: { userId: string }) {
         });
         if (
           data.store?.appUserId !== catalog?.store?.appUserId ||
-          !data.store?.products.some((p) => p.productId === offer.productId)
+          !data.store?.products.some(
+            (p) => p.productId === offer.productId && p.annualPriceSyp === offer.annualPriceSyp,
+          )
         )
           throw new Error('Subscription changed');
         await offer.purchase();

@@ -33,13 +33,14 @@ function Worksheet({ paint }: { paint: boolean }) {
             ? 'استخدم معدل التغطية على عبوة الدهان.'
             : 'Use the coverage printed on the paint can.'
           : ar
-            ? 'أدخل المبالغ بالعملة نفسها واكتب صفرًا للتكاليف غير الموجودة.'
-            : 'Use the same currency throughout. Enter zero for costs that do not apply.'}
+            ? 'أدخل المبالغ بالليرة السورية واكتب صفرًا للتكاليف غير الموجودة.'
+            : 'Enter all amounts in Syrian pounds (SYP). Enter zero for costs that do not apply.'}
       </p>
       <div className="bm-fields">
         {labels.map((label, i) => (
           <label key={label}>
             {label}
+            {!paint && (ar ? ' (ل.س)' : ' (SYP)')}
             <input
               inputMode="decimal"
               dir="ltr"
@@ -62,7 +63,8 @@ function Worksheet({ paint }: { paint: boolean }) {
               : ar
                 ? 'الصافي التقديري'
                 : 'Estimated net amount'}{' '}
-            <bdi>{result.toLocaleString(ar ? 'ar' : 'en')}</bdi>
+            <bdi>{result.toLocaleString('en-US')}</bdi>
+            {!paint && (ar ? ' ليرة سورية' : ' SYP')}
           </>
         ) : values.every(Boolean) ? (
           ar ? (

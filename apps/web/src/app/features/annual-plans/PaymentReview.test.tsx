@@ -30,9 +30,8 @@ const proof: Proof = {
   methodNameAr: 'سيرياتل كاش',
   planCode: 'pro',
   planVersion: 4,
-  amountUsd: 80,
+  amountSyp: 1_000_000,
   transactionRef: 'TX-147',
-  indicativeSypShown: null,
   status: 'pending_review',
   adminNote: null,
   createdAt: '2026-12-01T10:00:00Z',
@@ -87,6 +86,32 @@ describe('Plan purchases in Finance', () => {
     manualReview: true,
   };
 
+  it.each([false, true])(
+    'limits old receipts without SYP to inspected rejection, even if settled=%s',
+    async (settlementRecorded) => {
+      mock.onPost(request + '/decision').reply(200, { status: 'rejected' });
+      await inspect({ ...proof, amountSyp: null, settlementRecorded, canApprove: true });
+      expect(screen.getByText(/no verified SYP amount/)).toBeVisible();
+      expect(
+        screen.queryByRole('button', {
+          name: /Approve payment|Record received transfer|Read numbers/,
+        }),
+      ).toBeNull();
+      expect(screen.queryByLabelText('Amount received in SYP')).toBeNull();
+      fireEvent.click(screen.getByRole('checkbox', { name: /Reject this receipt/ }));
+      fireEvent.change(screen.getByLabelText('Reason shown to the provider'), {
+        target: { value: 'Contact support before paying again' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm rejection' }));
+      await screen.findByText('Review action recorded.');
+      expect(mock.history.post.map((req) => req.url)).toEqual([request + '/decision']);
+      expect(JSON.parse(mock.history.post[0].data)).toEqual({
+        decision: 'reject',
+        adminNote: 'Contact support before paying again',
+      });
+    },
+  );
+
   it('requires an exact company statement match and explicit confirmation before submitting the statement for independent approval', async () => {
     mock.onPost(request + '/settlement').reply(201, { settlementRecorded: true });
     mount(manual);
@@ -101,15 +126,15 @@ describe('Plan purchases in Finance', () => {
     const settle = screen.getByRole('button', {
       name: 'Record received transfer',
     });
-    const amount = screen.getByLabelText('Amount received in USD');
+    const amount = screen.getByLabelText('Amount received in SYP');
     const time = screen.getByLabelText(/Payment date and time/);
     const ref = screen.getByLabelText('Incoming transfer reference');
     fireEvent.change(ref, { target: { value: 'TX-147' } });
-    fireEvent.change(amount, { target: { value: '79' } });
+    fireEvent.change(amount, { target: { value: '999999' } });
     fireEvent.change(time, { target: { value: '2026-11-30T12:23:54' } });
     fireEvent.click(verify);
     expect(settle).toBeDisabled();
-    fireEvent.change(amount, { target: { value: '80' } });
+    fireEvent.change(amount, { target: { value: '1000000' } });
     expect(verify).not.toBeChecked();
     fireEvent.change(ref, { target: { value: 'TX-146' } });
     fireEvent.click(verify);
@@ -132,7 +157,7 @@ describe('Plan purchases in Finance', () => {
     expect(mock.history.post[0].url).toBe(request + '/settlement');
     expect(JSON.parse(mock.history.post[0].data)).toEqual({
       transactionRef: 'TX-147',
-      amountUsd: 80,
+      amountSyp: 1_000_000,
       paidAt: new Date('2026-11-30T12:23:54').toISOString(),
       companyAccountVerified: true,
     });
@@ -240,14 +265,14 @@ describe('Plan purchases in Finance', () => {
     expect(screen.queryByText('Read numbers from receipt')).toBeNull();
     expect(screen.getByText(/Another administrator will approve/)).toBeVisible();
     const ref = screen.getByLabelText('Incoming transfer reference');
-    const amount = screen.getByLabelText('Amount received in USD');
+    const amount = screen.getByLabelText('Amount received in SYP');
     const confirm = screen.getByRole('checkbox', { name: /I checked the receipt/ });
     const settle = screen.getByRole('button', { name: 'Record received transfer' });
     fireEvent.change(ref, { target: { value: proof.transactionRef } });
-    fireEvent.change(amount, { target: { value: '81' } });
+    fireEvent.change(amount, { target: { value: '1000001' } });
     fireEvent.click(confirm);
     expect(settle).toBeDisabled();
-    fireEvent.change(amount, { target: { value: '80' } });
+    fireEvent.change(amount, { target: { value: '1000000' } });
     expect(confirm).not.toBeChecked();
     fireEvent.click(confirm);
     fireEvent.submit(settle.closest('form')!);
@@ -256,7 +281,9 @@ describe('Plan purchases in Finance', () => {
   });
 
   it('prefills editable suggestions, blocks mismatches and requires independent verification', async () => {
-    mock.onPost(request + '/analyze').reply(200, { transactionRef: 'TX-147', amountUsd: 81 });
+    mock
+      .onPost(request + '/analyze')
+      .reply(200, { transactionRef: 'TX-147', amountSyp: 1_000_001 });
     mock.onPost(request + '/settlement').reply(200, { settlementRecorded: true });
     await inspect();
     const confirm = screen.getByRole('checkbox', { name: /I checked the receipt/ });
@@ -265,13 +292,13 @@ describe('Plan purchases in Finance', () => {
     await screen.findByText(/suggested values/);
     expect(confirm).not.toBeChecked();
     expect(screen.getByLabelText('Incoming transfer reference')).toHaveValue('TX-147');
-    const amount = screen.getByLabelText('Amount received in USD');
-    expect(amount).toHaveValue(81);
+    const amount = screen.getByLabelText('Amount received in SYP');
+    expect(amount).toHaveValue(1_000_001);
     expect(mock.history.post).toHaveLength(1);
     fireEvent.click(confirm);
     const settle = screen.getByRole('button', { name: 'Record received transfer' });
     expect(settle).toBeDisabled();
-    fireEvent.change(amount, { target: { value: '80' } });
+    fireEvent.change(amount, { target: { value: '1000000' } });
     expect(settle).toBeEnabled();
     fireEvent.submit(settle.closest('form')!);
     await screen.findByText('Review action recorded.');
@@ -281,7 +308,7 @@ describe('Plan purchases in Finance', () => {
     ]);
     expect(JSON.parse(mock.history.post[1].data)).toEqual({
       transactionRef: 'TX-147',
-      amountUsd: 80,
+      amountSyp: 1_000_000,
     });
   });
 
@@ -293,7 +320,9 @@ describe('Plan purchases in Finance', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Read numbers from receipt' }));
     await screen.findByText(/Enter the details manually/);
     expect(reference).toHaveValue('TX-147');
-    fireEvent.change(screen.getByLabelText('Amount received in USD'), { target: { value: '80' } });
+    fireEvent.change(screen.getByLabelText('Amount received in SYP'), {
+      target: { value: '1000000' },
+    });
     fireEvent.click(screen.getByRole('checkbox', { name: /I checked the receipt/ }));
     expect(screen.getByRole('button', { name: 'Record received transfer' })).toBeEnabled();
   });

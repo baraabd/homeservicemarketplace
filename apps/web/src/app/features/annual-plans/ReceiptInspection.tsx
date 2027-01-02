@@ -1,3 +1,5 @@
+import { MAX_ANNUAL_PRICE_SYP } from '@homeservicemarketplace/contracts';
+import { validPaymentAmount } from './pricing';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ScanText, ShieldCheck } from 'lucide-react';
@@ -76,7 +78,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
       const suggestion = await analyzeReceipt(proof.id, request.signal);
       if (request.signal.aborted) return;
       const ref = !reference.trim() && suggestion.transactionRef;
-      const total = !amount && suggestion.amountUsd;
+      const total = !amount && suggestion.amountSyp;
       if (ref) setReference(ref);
       if (total) setAmount(String(total));
       setAnalysis(ref || total ? 'filled' : 'empty');
@@ -99,7 +101,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
         ...(lastDay ? { expiresAt: exclusiveEnd(lastDay) } : {}),
       });
     }
-    const transfer = { transactionRef: reference.trim(), amountUsd: Number(amount) };
+    const transfer = { transactionRef: reference.trim(), amountSyp: Number(amount) };
     if (!manual) return reviewProof(proof.id, transfer);
     return reviewProof(proof.id, {
       ...transfer,
@@ -131,12 +133,13 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     return ar ? 'تسجيل الدفعة المستلمة' : 'Record received transfer';
   }
 
-  const enterTransfer = !reject && !proof.settlementRecorded;
-  const canApprove = !proof.settlementRecorded || proof.canApprove;
+  const priced = validPaymentAmount(proof.amountSyp);
+  const enterTransfer = priced && !reject && !proof.settlementRecorded;
+  const canApprove = priced && (!proof.settlementRecorded || proof.canApprove);
   const mismatch =
     !proof.settlementRecorded &&
     ((!!reference.trim() && reference.trim().toUpperCase() !== proof.transactionRef) ||
-      (!!amount && Number(amount) !== proof.amountUsd));
+      (!!amount && Number(amount) !== proof.amountSyp));
   const busy = review.isPending || analysis === 'reading' || !inspected;
   const valid = reject
     ? Boolean(note.trim())
@@ -155,7 +158,7 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
     >
       <fieldset disabled={busy} className="ap-stack">
         <legend>{ar ? 'مراجعة الدفعة' : 'Payment review'}</legend>
-        {manual && !reject && (
+        {manual && enterTransfer && (
           <div className="ap-company-check">
             <ShieldCheck aria-hidden size={20} />
             <p>
@@ -178,7 +181,14 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
           />
           {ar ? 'طلب إيصال جديد مع توضيح السبب' : 'Reject this receipt and request a replacement'}
         </label>
-        {!reject && !canApprove && (
+        {!priced && (
+          <p className="ap-notice ap-wait">
+            {ar
+              ? 'لا يوجد مبلغ معتمد بالليرة السورية لهذا الإيصال القديم. يمكن مراجعة الإيصال أو رفضه فقط.'
+              : 'This older receipt has no verified SYP amount. You can inspect or reject it only.'}
+          </p>
+        )}
+        {priced && !reject && !canApprove && (
           <p className="ap-notice ap-wait">
             {ar
               ? 'سجّلتَ الدفعة. يجب أن يعتمدها مسؤول آخر.'
@@ -265,12 +275,14 @@ function ReviewForm({ proof, userId, onSaved, inspected }: ReviewProps & { inspe
               />
             </label>
             <label>
-              {ar ? 'المبلغ المستلم بالدولار' : 'Amount received in USD'}
+              {ar ? 'المبلغ المستلم بالليرة السورية' : 'Amount received in SYP'}
               <input
                 dir="ltr"
                 type="number"
-                step="0.01"
-                min="0.01"
+                inputMode="numeric"
+                step="1"
+                min="1"
+                max={MAX_ANNUAL_PRICE_SYP}
                 required
                 value={amount}
                 onChange={(e) => {

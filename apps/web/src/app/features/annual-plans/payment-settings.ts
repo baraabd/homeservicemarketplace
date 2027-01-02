@@ -1,6 +1,10 @@
 import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
 import type { Lang } from './display';
-import { acceptsAccountMethod, validAnnualPaymentMethod } from '@homeservicemarketplace/contracts';
+import {
+  acceptsAccountMethod,
+  isSypPaymentText,
+  validAnnualPaymentMethod,
+} from '@homeservicemarketplace/contracts';
 
 export type PaymentKind = AnnualPaymentMethod['kind'];
 
@@ -54,14 +58,18 @@ export function newMethod(
     enabled: false,
     instructionsAr: '',
     instructionsEn: '',
-    sypPerUsd: null,
     recipientLabel: '',
   };
+}
+
+export function validInstructions(config: ShamCashConfig) {
+  return isSypPaymentText(config.instructionsAr) && isSypPaymentText(config.instructionsEn);
 }
 
 export function validDestination(config: ShamCashConfig, qrValid: boolean) {
   return isCountryMethod(config)
     ? validAnnualPaymentMethod(config, qrValid) &&
         (!config.enabled || acceptsAccountMethod(config, config.countryCode))
-    : !config.enabled || Boolean(config.recipientLabel.trim() && qrValid);
+    : validInstructions(config) &&
+        (!config.enabled || Boolean(config.recipientLabel.trim() && qrValid));
 }

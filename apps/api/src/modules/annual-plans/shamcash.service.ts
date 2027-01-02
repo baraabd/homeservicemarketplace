@@ -1,3 +1,4 @@
+import { annualAmountSyp } from './annual-plan-policy';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { randomUUID } from 'node:crypto';
 import { deferOverlappingRewards } from '../programs/paid-overlap';
@@ -69,6 +70,20 @@ function otherProviders(userId: string) {
 }
 const LIMITS = { maxWait: 10000, timeout: 20000 };
 type Review = Awaited<ReturnType<typeof pendingProof>>;
+
+// A pending transfer predating SYP pricing can still be inspected and rejected.
+// Never settle or approve it against a different currency or catalog amount.
+function reviewAmount({ intent, binding }: Review) {
+  const amount = annualAmountSyp(intent);
+  if (
+    amount === null ||
+    binding.currency !== intent.currency ||
+    intent.planVersion.currency !== intent.currency ||
+    intent.planVersion.priceMinor !== intent.totalMinor
+  )
+    throw conflict('PAYMENT_MISMATCH');
+  return amount;
+}
 
 @Injectable()
 export class ShamCashService {
@@ -204,7 +219,7 @@ export class ShamCashService {
         const providerProfileId = owner.id;
         if (manualReview && !(await schemaReady(tx))) throw reviewUnavailable(shamCash);
         await canChange(tx, providerProfileId, request, shamCash && allowFallback);
-        const { gateway, plan, amountMinor, indicativeSypShown } = await terms(tx, owner, request);
+        const { gateway, plan, amountMinor } = await terms(tx, owner, request);
         const duplicate = await tx.shamCashPaymentSubmission.findFirst({
           where: {
             status: { not: 'rejected' },
@@ -226,7 +241,7 @@ export class ShamCashService {
             planVersionId,
             method: paymentRail(gateway),
             status: 'PROCESSING',
-            currency: 'USD',
+            currency: 'SYP',
             subtotalMinor: amountMinor,
             discountMinor: 0n,
             totalMinor: amountMinor,
@@ -250,7 +265,6 @@ export class ShamCashService {
             methodNameEn: gateway.nameEn,
             countryCode: gateway.countryCode,
             recipient: gateway.recipientLabel,
-            indicativeSypShown,
           },
         });
         return { id, status: row.status, manualReview };
@@ -274,15 +288,15 @@ export class ShamCashService {
       if (!current) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
       const { account } = await this.ledger.openAccount(
         { kind: 'SYSTEM', system: legacy ? 'annual.shamcash' : 'annual.manual' },
-        { key, ownerType: 'PLATFORM', currency: 'USD' },
+        { key, ownerType: 'PLATFORM', currency: 'SYP' },
         tx,
       );
       return account.id;
     };
     return {
-      debitAccountId: await open('annual:' + id + ':usd'),
-      creditAccountId: await open('annual:subscription:usd'),
-      currency: 'USD',
+      debitAccountId: await open('annual:' + id + ':syp'),
+      creditAccountId: await open('annual:subscription:syp'),
+      currency: 'SYP',
       mode: this.requireMode(),
       adapterId: legacy ? SHAMCASH_ADAPTER : COUNTRY_ADAPTER,
       accountReference: digest(legacy ? recipient : [id, recipient]),
@@ -323,7 +337,7 @@ export class ShamCashService {
         tx,
         worker.id,
         review,
-        { transactionRef: received.transactionRef, amountUsd: received.amountUsd },
+        { transactionRef: received.transactionRef, amountSyp: received.amountSyp },
         new Date(received.paidAt),
       );
     }, LIMITS);
@@ -354,14 +368,15 @@ export class ShamCashService {
   private async recordSettlement(
     tx: PrismaTx,
     userId: string,
-    { intent, proof, binding, manual }: Review,
-    received: { transactionRef: string; amountUsd: number },
+    review: Review,
+    received: { transactionRef: string; amountSyp: number },
     paidAt?: Date,
   ) {
+    const { intent, proof, binding, manual } = review;
     const id = proof.id;
     if (
       received.transactionRef !== proof.transactionRef ||
-      BigInt(Math.round(received.amountUsd * 100)) !== intent.totalMinor
+      received.amountSyp !== reviewAmount(review)
     ) {
       throw conflict('PAYMENT_MISMATCH');
     }
@@ -455,13 +470,18 @@ export class ShamCashService {
       const { proof, receipt, ownerUserId } = review;
       if (review.manual && !(await shamCashSchemaReady(tx))) throw reviewUnavailable();
       const approve = request.decision === 'approve';
-      if (approve) this.requireMode(review.binding);
+      if (approve) {
+        this.requireMode(review.binding);
+        reviewAmount(review);
+      }
       const inspection = await receiptInspection(tx, userId, review);
       const settlementId = proof.settlementId;
       if (
         approve &&
         (!settlementId ||
           !proof.settlement ||
+          proof.settlement.currency !== review.intent.currency ||
+          proof.settlement.amountMinor !== review.intent.totalMinor ||
           proof.settlement.recordedByUserId === userId ||
           (review.manual &&
             (proof.settlement.evidenceSource !== STATEMENT_SOURCE ||

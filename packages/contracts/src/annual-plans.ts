@@ -1,3 +1,6 @@
+/** Annual prices are whole Syrian pounds. Conversion to minor units belongs at the ledger boundary. */
+export const MAX_ANNUAL_PRICE_SYP = 1_000_000_000;
+
 export type AnnualPlanCode = 'basic' | 'pro' | 'pro_plus' | 'business';
 export interface AnnualPlan {
   code: AnnualPlanCode;
@@ -5,7 +8,7 @@ export interface AnnualPlan {
   nameAr: string;
   nameEn: string;
   isActive: boolean;
-  annualPriceUsd: number;
+  annualPriceSyp: number;
   serviceCommissionSyp: 0;
   maxSpecialties: number | null;
   specialtyApprovalMode: 'admin_low_priority' | 'ai_auto';
@@ -30,7 +33,7 @@ export type PublicAnnualPlan = Pick<
   | 'code'
   | 'nameAr'
   | 'nameEn'
-  | 'annualPriceUsd'
+  | 'annualPriceSyp'
   | 'maxSpecialties'
   | 'maxRadiusKm'
   | 'mapDelayMinutes'
@@ -41,8 +44,8 @@ export type PublicAnnualPlan = Pick<
 >;
 
 /** Describes the catalog benefit. The server verifies the active term and job separately. */
-export function includesPreBidChat(plan: Pick<AnnualPlan, 'code' | 'annualPriceUsd'>): boolean {
-  return plan.code !== 'basic' && plan.annualPriceUsd > 0;
+export function includesPreBidChat(plan: Pick<AnnualPlan, 'code' | 'annualPriceSyp'>): boolean {
+  return plan.code !== 'basic' && plan.annualPriceSyp > 0;
 }
 
 export interface ShamCashConfig {
@@ -52,7 +55,6 @@ export interface ShamCashConfig {
   recipientLabel: string;
   instructionsAr: string;
   instructionsEn: string;
-  sypPerUsd: number | null;
 }
 /** Public checkout instructions only. Gateway secrets never belong in the catalogue. */
 export interface AnnualPaymentMethod extends ShamCashConfig {
@@ -156,6 +158,11 @@ export interface AnnualSandboxView {
   history: AnnualSandboxEvent[];
 }
 
+/** Exclude stale dollar quotes from administrator-authored payment instructions. */
+export function isSypPaymentText(value: string) {
+  return !/(?:دولار|\$|\b(?:USD|dollars?)\b)/iu.test(value);
+}
+
 /** Only render destinations on HTTPS. Template values must stay out of the authority. */
 export function securePaymentUrl(value: string) {
   if (
@@ -163,7 +170,7 @@ export function securePaymentUrl(value: string) {
     value.length > 2048 ||
     !/^https:\/\/[^@/?#{}]+(?:[/?#]|$)/i.test(value) ||
     /[\s\\]/u.test(value) ||
-    /[{}]/u.test(value.replace(/\{(?:amount|amountSyp|plan)\}/gu, ''))
+    /[{}]/u.test(value.replace(/\{(?:amountSyp|plan)\}/gu, ''))
   )
     return false;
   try {
@@ -190,8 +197,9 @@ export function validAnnualPaymentMethod(method: AnnualPaymentMethod, qrValid = 
     return false;
   if (method.kind !== 'LINK' && method.checkoutUrl) return false;
   if (method.kind !== 'QR' && method.qrImageUrl) return false;
+  if (![method.instructionsAr, method.instructionsEn, method.checkoutUrl].every(isSypPaymentText))
+    return false;
   if (method.checkoutUrl && !securePaymentUrl(method.checkoutUrl)) return false;
-  if (method.checkoutUrl.includes('{amountSyp}') && !method.sypPerUsd) return false;
   if (method.officePhotos.some((url) => !securePaymentUrl(url) || url.includes('{'))) return false;
   if (!method.enabled) return true;
   if (!method.recipientLabel.trim()) return false;

@@ -1,5 +1,6 @@
 import type { StaffArea, StaffWorkItem, StaffAction } from '@homeservicemarketplace/contracts';
 import { Prisma, type PrismaTx } from '@homeservicemarketplace/database';
+import { annualAmountSyp } from '../annual-plans/annual-plan-policy';
 import { annualBindingScope } from '../annual-plans/shamcash.policy';
 import type { SupportService } from '../support/support.service';
 import { fields, item } from './work-policy';
@@ -256,12 +257,13 @@ export async function queue(
           status: true,
           methodNameAr: true,
           transactionRef: true,
-          paymentIntent: { select: { totalMinor: true } },
+          paymentIntent: { select: { totalMinor: true, currency: true } },
           settlement: { select: { recordedByUserId: true, occurredAt: true } },
         },
       });
       return rows.map((t) => {
-        const pending = t.status === 'pending_review';
+        const amountSyp = annualAmountSyp(t.paymentIntent);
+        const pending = amountSyp !== null && t.status === 'pending_review';
         const review =
           pending &&
           !!t.settlement &&
@@ -279,7 +281,7 @@ export async function queue(
           t.status,
           t.createdAt,
           fields({
-            amountUsd: (Number(t.paymentIntent.totalMinor) / 100).toFixed(2),
+            amountSyp: amountSyp?.toString(),
             paidAt: t.settlement?.occurredAt,
             transactionRef: review ? t.transactionRef : null,
           }),

@@ -70,7 +70,12 @@ export function acceptsAccountMethod(method: AnnualPaymentMethod, country: strin
 
 export type StoreProduct = Pick<
   AnnualPlan,
-  'nameAr' | 'nameEn' | 'maxConcurrentActiveJobs' | 'maxSpecialties' | 'maxRadiusKm'
+  | 'nameAr'
+  | 'nameEn'
+  | 'annualPriceSyp'
+  | 'maxConcurrentActiveJobs'
+  | 'maxSpecialties'
+  | 'maxRadiusKm'
 > & {
   code: PaidPlan;
   productId: string;

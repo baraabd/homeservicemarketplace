@@ -1,4 +1,7 @@
 import {
+  APPROVED_CURRENCY_SCALES,
+  MAX_ANNUAL_PRICE_SYP,
+  isSypPaymentText,
   validAnnualPaymentMethod,
   acceptsAccountMethod,
   type AnnualPaymentMethod,
@@ -26,6 +29,29 @@ const version = z.int().positive().max(2147483646);
 const name = z.string().trim().min(1).max(64);
 const limit = z.int().min(1).max(100);
 
+export const annualPrice = z.int().min(0).max(MAX_ANNUAL_PRICE_SYP);
+
+// The annual catalog, statements and receipts use whole Syrian pounds.
+// Only the immutable billing and ledger tables use integer minor units.
+const minorPerPound = 10n ** BigInt(APPROVED_CURRENCY_SCALES.SYP);
+
+export function annualPriceMinor(amountSyp: number): bigint {
+  return BigInt(amountSyp) * minorPerPound;
+}
+
+/** Never relabel a historical payment or round an invalid amount for review. */
+export function annualAmountSyp({
+  currency,
+  totalMinor,
+}: {
+  currency: string;
+  totalMinor: bigint;
+}): number | null {
+  if (currency !== 'SYP' || totalMinor % minorPerPound !== 0n) return null;
+  const amount = Number(totalMinor / minorPerPound);
+  return amount > 0 && amount <= MAX_ANNUAL_PRICE_SYP ? amount : null;
+}
+
 export const annualPlanSchema: z.ZodType<AnnualPlan> = z
   .strictObject({
     code: z.enum(planCodes),
@@ -33,7 +59,7 @@ export const annualPlanSchema: z.ZodType<AnnualPlan> = z
     nameAr: name,
     nameEn: name,
     isActive: z.boolean(),
-    annualPriceUsd: z.number().min(0).max(100000).multipleOf(0.01),
+    annualPriceSyp: annualPrice,
     serviceCommissionSyp: z.literal(0),
     maxSpecialties: limit.nullable(),
     specialtyApprovalMode: z.enum(['admin_low_priority', 'ai_auto']),
@@ -57,7 +83,7 @@ export const annualPlanSchema: z.ZodType<AnnualPlan> = z
     qrCardEnabled: z.boolean(),
   })
   .refine(
-    (p) => (p.code === 'basic' ? p.isActive && p.annualPriceUsd === 0 : p.annualPriceUsd > 0),
+    (p) => (p.code === 'basic' ? p.isActive && p.annualPriceSyp === 0 : p.annualPriceSyp > 0),
     'The fallback plan is always free and available. Paid plans require a positive price.',
   )
   .refine(
@@ -88,13 +114,13 @@ export function validQrImage(value: string) {
   return url.protocol === 'https:' && !url.username && !url.password;
 }
 
+const instructions = z.string().trim().max(1000).refine(isSypPaymentText);
 const destinationFields = {
   enabled: z.boolean(),
   qrImageUrl: z.string().trim().max(65000).refine(validQrImage),
   recipientLabel: z.string().trim().max(128),
-  instructionsAr: z.string().trim().max(1000),
-  instructionsEn: z.string().trim().max(1000),
-  sypPerUsd: z.number().positive().max(10000000).nullable(),
+  instructionsAr: instructions,
+  instructionsEn: instructions,
 };
 export const gatewaySchema = z
   .strictObject({ version, ...destinationFields })

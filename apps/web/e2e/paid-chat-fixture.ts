@@ -48,7 +48,7 @@ export async function grantPaidChat(
   expect(catalog.status).toBe(200);
   expect(catalog.body.sandboxEnabled).toBe(true);
   const plan = catalog.body.plans.find((candidate) => candidate.code === planCode);
-  if (!plan?.isActive || plan.annualPriceUsd <= 0)
+  if (!plan?.isActive || plan.annualPriceSyp <= 0)
     throw new Error('Missing paid chat fixture plan.');
   const result = await call<AnnualSandboxView>(
     path + '/sandbox/' + encodeURIComponent(provider.profileId),

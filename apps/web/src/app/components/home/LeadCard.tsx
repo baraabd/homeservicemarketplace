@@ -15,14 +15,12 @@ export interface LeadCardProps {
   proName?: string;
   proInitials?: string;
   postedAt: string;
-  price?: number;
   bids?: number;
   // Sprint 7.14 — the live booking id when this request has progressed
   // past bid-accept. Lets the lead tap open the BOOKING detail (with the
   // real lifecycle timeline) instead of the request-only detail.
   activeBookingId?: string | null;
   onClick?: () => void;
-  showPrice?: boolean; // admin-controlled
 }
 
 // Sprint 7.12 — dynamic Pending Bids label, localised. Replaces the
@@ -94,10 +92,8 @@ export function LeadCard({
   proName,
   proInitials,
   postedAt,
-  price,
   bids,
   onClick,
-  showPrice = true,
 }: LeadCardProps) {
   const { lang } = useLang();
   const langKey: 'en' | 'ar' = lang === 'ar' ? 'ar' : 'en';
@@ -169,19 +165,6 @@ export function LeadCard({
               {proName}
             </span>
           </div>
-        )}
-
-        {/* Price — hidden when admin disables hourly rate */}
-        {showPrice && price && (
-          <p
-            className="text-slate-900 mb-2"
-            style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.1 }}
-          >
-            ${price}
-            <span className="text-slate-400 ms-1" style={{ fontSize: '11px', fontWeight: 400 }}>
-              /hr
-            </span>
-          </p>
         )}
 
         {/* Time + action */}

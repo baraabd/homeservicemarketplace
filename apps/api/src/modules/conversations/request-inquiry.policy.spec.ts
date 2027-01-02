@@ -84,13 +84,13 @@ function fixture() {
     .mockResolvedValue(new Set<string>());
   const access = jest.spyOn(market, 'loadMapAccess');
   const messaging = jest.spyOn(market, 'canMessageOnPlan');
-  function setPlan(annualPriceUsd: number) {
-    messaging.mockResolvedValue(annualPriceUsd > 0);
-    const plan = { code: annualPriceUsd > 0 ? 'pro' : 'basic', annualPriceUsd, maxSpecialties: 1 };
+  function setPlan(annualPriceSyp: number) {
+    messaging.mockResolvedValue(annualPriceSyp > 0);
+    const plan = { code: annualPriceSyp > 0 ? 'pro' : 'basic', annualPriceSyp, maxSpecialties: 1 };
     const window = { providerId: 'p' };
     access.mockResolvedValue(new Map([['p', { plan, window } as market.MarketplaceAccess]]));
   }
-  setPlan(80);
+  setPlan(1_000_000);
   return {
     policy,
     requests,
@@ -255,7 +255,7 @@ describe('RequestInquiryPolicy', () => {
         inquiry: { canReply: false, serviceName: 'Plumbing', serviceNameAr: 'السباكة' },
       });
       // A renewed plan never grants access to a request no longer visible.
-      setPlan(100);
+      setPlan(1_000_000);
       requests.findAvailableForProvider.mockResolvedValue(null);
       await expect(policy.inspect(participant, 'r', 'write', tx)).rejects.toMatchObject({
         status: 403,

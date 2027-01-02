@@ -17,7 +17,6 @@ test('Arabic Finance configures and pauses an approved Saudi checkout link', asy
       recipientLabel: '',
       instructionsAr: '',
       instructionsEn: '',
-      sypPerUsd: null,
     },
   };
   await seedLanguage(page, 'ar');
@@ -60,7 +59,7 @@ test('Arabic Finance configures and pauses an approved Saudi checkout link', asy
   await action('تحديث بيانات الاشتراك').click();
   await expect(page.getByText('المراجعة اليدوية مفعّلة تلقائيًا')).toHaveCount(0);
   await action('مدى').click();
-  const url = 'https://test.example.org/{plan}?usd={amount}';
+  const url = 'https://test.example.org/{plan}?syp={amountSyp}';
   await page.getByLabel('رابط الدفع المعتمد').fill(url);
   await page.getByLabel('اسم أو رقم حساب المستلم').fill('حساب اختبار');
   await page.getByLabel('تفعيل الوسيلة في هذا البلد').check();

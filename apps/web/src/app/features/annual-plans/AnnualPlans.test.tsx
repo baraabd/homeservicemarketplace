@@ -29,7 +29,7 @@ const basic: AnnualPlan = {
   isActive: true,
   nameAr: 'المجانية',
   nameEn: 'Free',
-  annualPriceUsd: 0,
+  annualPriceSyp: 0,
   serviceCommissionSyp: 0,
   maxSpecialties: 1,
   specialtyApprovalMode: 'admin_low_priority',
@@ -53,7 +53,7 @@ const silver: AnnualPlan = {
   version: 3,
   nameEn: 'Silver',
   nameAr: 'الفضية',
-  annualPriceUsd: 80,
+  annualPriceSyp: 1_000_000,
   maxSpecialties: 3,
   maxConcurrentActiveJobs: 3,
   specialtyApprovalMode: 'ai_auto',
@@ -68,7 +68,7 @@ const gold: AnnualPlan = {
   code: 'pro_plus',
   nameEn: 'Gold',
   nameAr: 'الذهبية',
-  annualPriceUsd: 100,
+  annualPriceSyp: 1_500_000,
   directBookingEnabled: true,
 };
 const business: AnnualPlan = {
@@ -76,6 +76,7 @@ const business: AnnualPlan = {
   code: 'business',
   nameEn: 'Workshops',
   nameAr: 'الورش',
+  annualPriceSyp: 1_800_000,
   isActive: false,
 };
 const plans = [basic, silver, gold];
@@ -86,7 +87,6 @@ const shamCash: ShamCashConfig = {
   qrImageUrl: 'https://example.test/qr.png',
   instructionsAr: 'امسح الرمز',
   instructionsEn: 'Scan here',
-  sypPerUsd: 100,
 };
 const account: Payments = {
   paymentMode: 'LIVE',
@@ -107,8 +107,7 @@ const proof: Proof = {
   recipient: 'Workshop',
   planCode: 'pro',
   planVersion: 3,
-  amountUsd: 80,
-  indicativeSypShown: 8000,
+  amountSyp: 1_000_000,
   transactionRef: 'ABC-001',
   adminNote: null,
   status: 'pending_review',
@@ -154,11 +153,21 @@ function mount(isAdmin = false) {
 }
 
 describe('Annual plan management', () => {
+  it('omits historical prices and rates in other currencies without relabeling them', () => {
+    const historical = { ...shamCash, sypPerUsd: 200, annualPriceUsd: 80 };
+    expect(changedFields(shamCash, historical, 'ar')).toEqual([]);
+  });
   it('localizes audit field names and values while keeping QR bytes out of the history', () => {
-    expect(changedFields(silver, { ...silver, annualPriceUsd: 15, isActive: false }, 'ar')).toEqual(
+    expect(
+      changedFields(silver, { ...silver, annualPriceSyp: 950_000, isActive: false }, 'ar'),
+    ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: 'متاحة للاشتراك', previous: 'نعم', next: 'لا' }),
-        expect.objectContaining({ label: 'السعر السنوي', previous: '$80', next: '$15' }),
+        expect.objectContaining({
+          label: 'السعر السنوي',
+          previous: '1,000,000 ليرة سورية',
+          next: '950,000 ليرة سورية',
+        }),
       ]),
     );
     expect(
@@ -168,22 +177,27 @@ describe('Annual plan management', () => {
     ]);
   });
   it('previews prices, guards the reason and submits the selected version without changing the commission', async () => {
-    mock.onPut(admin + '/pro').reply(200, { ...silver, version: 4, annualPriceUsd: 10 });
+    mock.onPut(admin + '/pro').reply(200, { ...silver, version: 4, annualPriceSyp: 1_250_000 });
     mount(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Silver' }));
-    fireEvent.change(screen.getByLabelText('Annual price in USD'), { target: { value: '10' } });
-    expect(screen.getByText('$10')).toBeVisible();
+    const price = screen.getByLabelText('Annual price in SYP');
+    fireEvent.change(price, { target: { value: '1250000' } });
+    expect(screen.getByText('1,250,000 SYP')).toBeVisible();
     const save = screen.getByRole('button', { name: 'Save changes' });
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Reason for change'), {
       target: { value: 'New offer' },
     });
     expect(save).toBeEnabled();
-    // Happy DOM applies floating-point remainder to decimal step constraints.
+    for (const invalid of ['0', '1250000.5', '1000000001']) {
+      fireEvent.change(price, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+    }
+    fireEvent.change(price, { target: { value: '1250000' } });
     fireEvent.submit(save.closest('form')!);
     await screen.findByText('Changes saved and new version recorded.');
     expect(JSON.parse(mock.history.put[0].data)).toEqual({
-      plan: { ...silver, annualPriceUsd: 10 },
+      plan: { ...silver, annualPriceSyp: 1_250_000 },
       reason: 'New offer',
     });
   });
@@ -192,7 +206,7 @@ describe('Annual plan management', () => {
     mount(true);
     await screen.findByText(/Closed to new subscriptions/);
     fireEvent.click(screen.getByRole('button', { name: 'Edit Free' }));
-    expect(screen.getByLabelText('Annual price in USD')).toBeDisabled();
+    expect(screen.getByLabelText('Annual price in SYP')).toBeDisabled();
     expect(screen.getByLabelText('Open for subscription')).toBeDisabled();
     fireEvent.change(screen.getByLabelText('Reason for change'), { target: { value: 'Trial' } });
     fireEvent.change(screen.getByLabelText('Radius in km'), { target: { value: '5' } });
@@ -275,17 +289,25 @@ describe('Annual plan management', () => {
     await screen.findByRole('button', { name: 'Edit Gold' });
     fireEvent.click(screen.getByRole('button', { name: 'ShamCash' }));
     fireEvent.change(screen.getByLabelText('Reason for change'), {
-      target: { value: 'FX revision' },
+      target: { value: 'Clarify instructions' },
     });
-    fireEvent.change(screen.getByLabelText('SYP per USD (optional)'), { target: { value: '125' } });
+    expect(screen.queryByLabelText(/exchange rate|per USD/i)).toBeNull();
+    fireEvent.change(screen.getByLabelText('English instructions'), {
+      target: { value: 'Transfer in SYP' },
+    });
     const save = screen.getByRole('button', { name: 'Save changes' });
     expect(save).toBeDisabled();
     fireEvent.load(screen.getByAltText('ShamCash transfer QR code'));
+    const arabic = screen.getByLabelText('Arabic instructions');
+    fireEvent.change(arabic, { target: { value: 'حوّل 80 دولارًا' } });
+    expect(save).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('instructions in SYP only');
+    fireEvent.change(arabic, { target: { value: shamCash.instructionsAr } });
     fireEvent.click(save);
     await screen.findByText('Changes saved and new version recorded.');
     expect(JSON.parse(mock.history.put[0].data)).toEqual({
-      config: { ...shamCash, sypPerUsd: 125 },
-      reason: 'FX revision',
+      config: { ...shamCash, instructionsEn: 'Transfer in SYP' },
+      reason: 'Clarify instructions',
     });
   });
   it.each(['settle', 'approve', 'reject'] as const)(
@@ -322,8 +344,8 @@ describe('Annual plan management', () => {
           fireEvent.change(screen.getByLabelText('Incoming transfer reference'), {
             target: { value: proof.transactionRef },
           });
-          fireEvent.change(screen.getByLabelText('Amount received in USD'), {
-            target: { value: '80' },
+          fireEvent.change(screen.getByLabelText('Amount received in SYP'), {
+            target: { value: '1000000' },
           });
         }
         const submit = screen.getByRole('button', {
@@ -336,7 +358,7 @@ describe('Annual plan management', () => {
       await screen.findByText('Review action recorded.');
       expect(JSON.parse(mock.history.post[0].data)).toEqual(
         action === 'settle'
-          ? { transactionRef: proof.transactionRef, amountUsd: 80 }
+          ? { transactionRef: proof.transactionRef, amountSyp: 1_000_000 }
           : { decision: action, adminNote: action === 'reject' ? 'Blurry receipt' : '' },
       );
       expect(revoke).toHaveBeenCalledWith('blob:annual-receipt');
@@ -378,6 +400,8 @@ describe('Provider annual checkout', () => {
       'قبل العرض وبعده',
     ]);
     fireEvent.click(upgrade);
+    expect(screen.getAllByText('1,000,000 ليرة سورية')).toHaveLength(2);
+    expect(screen.queryByText(/تقريبًا|دولار|USD|\$/)).toBeNull();
     expect(screen.getByAltText('رمز التحويل عبر شام كاش')).toHaveAttribute(
       'src',
       shamCash.qrImageUrl,
@@ -397,7 +421,7 @@ describe('Provider annual checkout', () => {
     expect(data.get('planCode')).toBe('pro');
     expect(data.get('planVersion')).toBe('3');
     expect(data.get('gatewayVersion')).toBe('5');
-    expect(data.get('amountUsd')).toBeNull();
+    expect(data.get('amountSyp')).toBeNull();
     expect(data.get('transactionRef')).toBe('ABC-001');
     expect((data.get('receipt') as File).name).toBe('proof.png');
     expect(await screen.findByRole('button', { name: 'ترقية إلى الفضية' })).toBeDisabled();
@@ -540,7 +564,6 @@ describe('Provider country payments', () => {
     nameEn: 'Bank transfer',
     nameAr: 'تحويل بنكي',
     instructionsEn: 'Include the reference',
-    sypPerUsd: null,
   };
   const paymera: AnnualPaymentMethod = {
     ...mobile,
@@ -548,7 +571,7 @@ describe('Provider country payments', () => {
     kind: 'LINK',
     nameEn: 'Paymera',
     nameAr: 'بايميرا',
-    checkoutUrl: 'https://payments.example.test/{plan}?usd={amount}&syp={amountSyp}',
+    checkoutUrl: 'https://payments.example.test/{plan}?syp={amountSyp}',
     qrImageUrl: '',
   };
   const office: AnnualPaymentMethod = {
@@ -857,7 +880,7 @@ describe('Provider country payments', () => {
     expect(body.get('simulationEndsAt')).toBe(simulation.endsAt);
     expect(body.get('planCode')).toBe(gold.code);
     expect(body.get('transactionRef')).toBe('SH-0123');
-    expect(body.get('amountUsd')).toBeNull();
+    expect(body.get('amountSyp')).toBeNull();
     expect(body.get('paidAt')).toBeNull();
   });
 
@@ -918,7 +941,7 @@ describe('Provider country payments', () => {
       methodNameAr: 'شام كاش',
       countryCode: 'SY',
       planCode: gold.code,
-      amountUsd: gold.annualPriceUsd,
+      amountSyp: gold.annualPriceSyp,
       paidAt,
       startsAt: current.startsAt,
       expiresAt,
@@ -970,7 +993,7 @@ describe('Provider country payments', () => {
     expect(data.get('gatewayVersion')).toBe(String(bank.version));
     expect(data.get('transactionRef')).toBe('A-098');
     expect(data.get('countryCode')).toBeNull();
-    expect(data.get('amountUsd')).toBeNull();
+    expect(data.get('amountSyp')).toBeNull();
     expect((data.get('receipt') as File).name).toBe('proof.jpg');
     await screen.findByText(/Receipt submitted/);
   });
@@ -1008,7 +1031,7 @@ describe('Provider country payments', () => {
     expect(screen.queryByRole('link', { name: 'Open payment page' })).toBeNull();
     fireEvent.click(screen.getByRole('checkbox', { name: /test destination/ }));
     const link = screen.getByRole('link', { name: 'Open payment page' });
-    expect(link).toHaveAttribute('href', 'https://payments.example.test/pro?usd=80.00&syp=8000');
+    expect(link).toHaveAttribute('href', 'https://payments.example.test/pro?syp=1000000');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
     expect(screen.getByRole('button', { name: 'Submit receipt for review' })).toBeDisabled();
@@ -1018,6 +1041,7 @@ describe('Provider country payments', () => {
   it.each([
     { methods: [] },
     { methods: [{ ...paymera, checkoutUrl: 'javascript:alert(0)' }] },
+    { methods: [{ ...paymera, checkoutUrl: 'https://payments.example.test/?price={amount}' }] },
     { methods: [{ ...mobile, enabled: false }] },
   ])(
     'does not restore the old ShamCash gateway when the current catalog is unavailable %#',

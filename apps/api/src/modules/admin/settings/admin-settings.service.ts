@@ -70,7 +70,9 @@ export class AdminSettingsService {
     let lastUpdatedAt: Date | null = null;
     for (const field of ADMIN_SETTINGS_SCHEMA) {
       defaults[field.key] = field.default;
-      const row = byKey.get(field.key);
+      // The old currency preference is not a pricing authority. Keep its
+      // stored value in the audit trail, outside the current settings form.
+      const row = field.key === 'default_currency' ? undefined : byKey.get(field.key);
       values[field.key] = row ? row.value : field.default;
       if (row && (!lastUpdatedAt || row.updatedAt > lastUpdatedAt)) {
         lastUpdatedAt = row.updatedAt;

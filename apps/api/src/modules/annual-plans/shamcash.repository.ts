@@ -1,3 +1,4 @@
+import { annualAmountSyp, annualPriceMinor } from './annual-plan-policy';
 import type { AuthenticatedUser } from '../iam/authentication/types/authenticated-user';
 import { authorizeAction } from '../staff-work/work-policy';
 import { isAnnualReceiptReadable, isManualAnnualReceipt } from './annual-image';
@@ -201,20 +202,11 @@ export async function terms(
     gateway.version !== input.gatewayVersion ||
     !plan.isActive ||
     plan.version !== input.planVersion ||
-    plan.annualPriceUsd <= 0 ||
+    plan.annualPriceSyp <= 0 ||
     plan.code === 'basic'
   )
     throw conflict('STALE_TERMS');
-  const amountMinor = BigInt(Math.round(plan.annualPriceUsd * 100));
-  const indicative =
-    gateway.sypPerUsd === null ? null : Math.round(plan.annualPriceUsd * gateway.sypPerUsd);
-  if (indicative !== null && !Number.isSafeInteger(indicative)) throw conflict('STALE_TERMS');
-  return {
-    plan,
-    gateway,
-    amountMinor,
-    indicativeSypShown: indicative === null ? null : BigInt(indicative),
-  };
+  return { plan, gateway, amountMinor: annualPriceMinor(plan.annualPriceSyp) };
 }
 
 export async function priceSnapshot(tx: PrismaTx, plan: AnnualPlan, priceMinor: bigint) {
@@ -230,7 +222,7 @@ export async function priceSnapshot(tx: PrismaTx, plan: AnnualPlan, priceMinor: 
       planKey,
       version,
       priceMinor,
-      currency: 'USD',
+      currency: 'SYP',
       billingInterval: 'ANNUAL',
       publishedAt: new Date(),
       // Sales are only via the reviewed annual channel; keep this immutable
@@ -252,7 +244,7 @@ export async function priceSnapshot(tx: PrismaTx, plan: AnnualPlan, priceMinor: 
   if (
     row.planKey !== planKey ||
     row.version !== version ||
-    row.currency !== 'USD' ||
+    row.currency !== 'SYP' ||
     row.billingInterval !== 'ANNUAL' ||
     row.priceMinor !== priceMinor
   )
@@ -276,6 +268,7 @@ export async function proofList(
     include: {
       paymentIntent: {
         select: {
+          currency: true,
           totalMinor: true,
           publicCode: true,
           planVersion: { select: { planKey: true, version: true } },
@@ -325,6 +318,7 @@ export async function proofList(
     },
   });
   return rows.map(({ paymentIntent: intent, settlement, ...row }) => {
+    const amountSyp = annualAmountSyp(intent);
     const decision = intent.manualDecisions[0];
     const manualReview =
       !!intent.manualReceipts[0] && isManualAnnualReceipt(intent.manualReceipts[0].mediaAsset);
@@ -352,6 +346,7 @@ export async function proofList(
       ...(reviewerUserId
         ? {
             manualApproval:
+              amountSyp !== null &&
               row.methodId === 'shamcash' &&
               row.status === 'pending_review' &&
               !settlement &&
@@ -367,12 +362,12 @@ export async function proofList(
             providerRating: intent.providerProfile.ratingAvg,
           }
         : {}),
-      amountUsd: Number(intent.totalMinor) / 100,
-      indicativeSypShown: row.indicativeSypShown === null ? null : Number(row.indicativeSypShown),
+      amountSyp,
       reviewedAt: decision?.createdAt ?? null,
       adminNote: decision?.providerMessage ?? null,
       settlementRecorded: Boolean(settlement),
       canApprove: Boolean(
+        amountSyp !== null &&
         reviewerUserId &&
         row.status === 'pending_review' &&
         settlement &&

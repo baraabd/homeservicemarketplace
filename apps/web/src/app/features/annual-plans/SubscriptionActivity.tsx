@@ -1,10 +1,11 @@
+import { formatSyp } from './pricing';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ChevronDown, ReceiptText } from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { annualKeys, getMyPaymentHistory, getMyReceipt, type Proof } from './annual-plans.api';
-import { codeLabel, dateLabel, usd } from './display';
+import { codeLabel, dateLabel } from './display';
 import { TransferDetails, TransferStatus } from './PlanCard';
 import { ReceiptPreview } from './ReceiptPreview';
 import './payment-review.css';
@@ -132,7 +133,7 @@ export function SubscriptionHistory({
                 <span id={`payment-${proof.id}`}>
                   <strong>
                     {codeLabel(proof.planCode, plans, lang)} ·{' '}
-                    <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
+                    <bdi>{formatSyp(proof.amountSyp, lang)}</bdi>
                   </strong>
                   <span className="ap-hint">
                     <bdi dir="ltr">{proof.transactionRef}</bdi> ·{' '}

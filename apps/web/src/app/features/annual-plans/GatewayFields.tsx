@@ -1,9 +1,13 @@
 import { useState } from 'react';
-import type { AnnualPaymentMethod, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import {
+  isSypPaymentText,
+  type AnnualPaymentMethod,
+  type ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 
 import { imageSource, securePaymentUrl } from './payment-method-media';
-import { isCountryMethod, isShamCash, methodName } from './payment-settings';
+import { isCountryMethod, isShamCash, methodName, validInstructions } from './payment-settings';
 import { PaymentInstructions } from './PaymentInstructions';
 import { MethodFields } from './PaymentDestinationFields';
 import { ShamCashWallet, WalletQrGenerator } from './ShamCashWallet';
@@ -124,13 +128,7 @@ export function TransferInstructions({ config, methodLabel, onValidityChange }: 
         methodLabel={methodLabel}
         onValidityChange={onValidityChange}
       />
-      {instructions && <p className="ap-lines">{instructions}</p>}
-      {config.sypPerUsd !== null && (
-        <p className="ap-hint">
-          {ar ? 'سعر استرشادي للدولار' : 'Indicative rate per USD'} ·{' '}
-          {config.sypPerUsd.toLocaleString(lang)} {ar ? 'ل.س' : 'SYP'}
-        </p>
-      )}
+      {instructions && validInstructions(config) && <p className="ap-lines">{instructions}</p>}
     </section>
   );
 }
@@ -283,7 +281,8 @@ export function GatewayFields({
             onChange={(e) => {
               setImportFailed(false);
               const value = e.target.value;
-              const recipientLabel = !method && walletCode.test(value.trim()) ? value.trim() : value;
+              const recipientLabel =
+                !method && walletCode.test(value.trim()) ? value.trim() : value;
               // Never pair an edited wallet with the previous recipient's image.
               if (!method && (wallet || walletCode.test(recipientLabel))) {
                 onValidityChange(false);
@@ -375,22 +374,6 @@ export function GatewayFields({
             )}
           </>
         ) : null}
-        {(!method || method.countryCode === 'SY') && (
-          <label>
-            {ar ? 'ليرات سورية لكل دولار (اختياري)' : 'SYP per USD (optional)'}
-            <input
-              dir="ltr"
-              type="number"
-              step="any"
-              min="0.000001"
-              max={10000000}
-              value={config.sypPerUsd ?? ''}
-              onChange={(e) =>
-                patch({ sypPerUsd: e.target.value === '' ? null : e.target.valueAsNumber })
-              }
-            />
-          </label>
-        )}
         {method?.kind === 'TRANSFER' && (
           <p className="ap-hint">
             {ar
@@ -403,6 +386,7 @@ export function GatewayFields({
           <textarea
             dir="rtl"
             maxLength={1000}
+            aria-invalid={!isSypPaymentText(config.instructionsAr)}
             value={config.instructionsAr}
             onChange={(e) => patch({ instructionsAr: e.target.value })}
           />
@@ -412,19 +396,29 @@ export function GatewayFields({
           <textarea
             dir="ltr"
             maxLength={1000}
+            aria-invalid={!isSypPaymentText(config.instructionsEn)}
             value={config.instructionsEn}
             onChange={(e) => patch({ instructionsEn: e.target.value })}
           />
         </label>
+        {!validInstructions(config) && (
+          <p className="ap-notice ap-bad" role="alert">
+            {ar
+              ? 'اكتب تعليمات التحويل بالليرة السورية فقط في اللغتين.'
+              : 'Write both sets of transfer instructions in SYP only.'}
+          </p>
+        )}
       </fieldset>
       <aside className="ap-preview ap-stack">
         <h4>{ar ? 'معاينة بيانات التحويل' : 'Transfer preview'}</h4>
         {method && !qr ? (
           <>
             <PaymentInstructions method={method} sandbox />
-            {method.kind === 'LINK' && securePaymentUrl(method.checkoutUrl) && (
-              <bdi dir="ltr">{new URL(method.checkoutUrl).host}</bdi>
-            )}
+            {method.kind === 'LINK' &&
+              isSypPaymentText(method.checkoutUrl) &&
+              securePaymentUrl(method.checkoutUrl) && (
+                <bdi dir="ltr">{new URL(method.checkoutUrl).host}</bdi>
+              )}
           </>
         ) : (
           <TransferInstructions

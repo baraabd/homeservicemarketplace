@@ -8,7 +8,7 @@ import {
   Ban,
   FileText,
   AlertTriangle,
-  DollarSign,
+  Banknote,
   ShieldCheck,
   TrendingUp,
   Users,
@@ -194,7 +194,7 @@ export function DashboardOverview({ lang }: { lang: string }) {
       </p>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
-          icon={<DollarSign size={16} />}
+          icon={<Banknote size={16} />}
           label={L.kpis.revenue}
           to="/admin/financials"
           value={perCurrency('bookedValueWithinRange')}

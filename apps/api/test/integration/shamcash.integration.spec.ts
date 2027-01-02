@@ -22,6 +22,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
   let root: string;
   let moduleRef: TestingModule;
   let service: ShamCashService;
+  let gatewayVersion: number;
   let receipts: ShamCashReceiptService;
   const owner = 'annual-owner';
   const reviewer = 'annual-reviewer';
@@ -69,18 +70,20 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
         serviceAreaCountryCode: 'SY',
       },
     });
+    gatewayVersion =
+      (await h.prisma.shamCashGatewayConfig.findUniqueOrThrow({ where: { id: 'shamcash' } }))
+        .version + 1;
     await h.prisma.shamCashGatewayConfig.update({
       where: { id: 'shamcash' },
       data: {
-        version: 2,
+        version: gatewayVersion,
         value: {
-          version: 2,
+          version: gatewayVersion,
           enabled: true,
           recipientLabel: 'Example',
           qrImageUrl: 'https://example.invalid/receipt.png',
           instructionsAr: '',
           instructionsEn: '',
-          sypPerUsd: 100,
         },
       },
     });
@@ -98,7 +101,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
       sandbox.change(reviewer, profile, {
         action: 'GRANT',
         planCode: 'business',
-        planVersion: 1,
+        planVersion: (await readAnnualPlan(h.prisma, 'business')).version,
         durationDays: 7,
         expectedVersion: 0,
         reason: 'Test payment isolation',
@@ -120,12 +123,12 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
       {
         planCode,
         planVersion: String(plan.version),
-        gatewayVersion: '2',
+        gatewayVersion: String(gatewayVersion),
         transactionRef,
       },
       { mimetype: 'image/png', originalname: 'proof.png', buffer },
     );
-    return { ...result, buffer, transfer: { transactionRef, amountUsd: plan.annualPriceUsd } };
+    return { ...result, buffer, transfer: { transactionRef, amountSyp: plan.annualPriceSyp } };
   }
   async function approve(input: Awaited<ReturnType<typeof submit>>) {
     await service.settlement(recorder, input.id, input.transfer);
@@ -141,7 +144,7 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
         {
           planCode: 'pro',
           planVersion: '1',
-          gatewayVersion: '1',
+          gatewayVersion: String(gatewayVersion),
           transactionRef: 'STALE',
         },
         undefined,
@@ -158,16 +161,21 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
     await expectSimulationBlocked();
     expect((await service.history(owner)).current).toBeNull();
     expect((await service.queue(owner)).proofs).toHaveLength(0);
-    expect((await service.queue(reviewer)).proofs[0]).toMatchObject({
+    const [proof] = (await service.queue(reviewer)).proofs;
+    expect(proof).not.toHaveProperty('indicativeSypShown');
+    expect(proof).not.toHaveProperty('amountUsd');
+    expect(proof).toMatchObject({
       id,
-      amountUsd: transfer.amountUsd,
-      indicativeSypShown: transfer.amountUsd * 100,
+      amountSyp: 1_000_000,
       status: 'pending_review',
     });
     await expect(receipts.inspect(owner, id)).rejects.toMatchObject({ status: 404 });
     await expect(service.settlement(owner, id, transfer)).rejects.toMatchObject({ status: 403 });
     await expect(
-      service.settlement(recorder, id, { ...transfer, amountUsd: 0.01 }),
+      service.settlement(recorder, id, { transactionRef: transfer.transactionRef, amountUsd: 80 }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.settlement(recorder, id, { ...transfer, amountSyp: 1 }),
     ).rejects.toMatchObject({ status: 409 });
     await service.settlement(recorder, id, transfer);
     expect((await receipts.inspect(recorder, id)).bytes).toEqual(buffer);
@@ -209,7 +217,27 @@ dbDescribe('Annual ShamCash submissions and ledger periods', () => {
       annualEnrolled: true,
     });
     expect(await h.prisma.moneyPaymentConfirmation.count()).toBe(1);
-    expect(await h.prisma.ledgerEntry.count()).toBe(2);
+    const entries = await h.prisma.ledgerEntry.findMany({
+      orderBy: { side: 'asc' },
+      include: { account: true },
+    });
+    expect(entries).toHaveLength(2);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          side: 'DEBIT',
+          currency: 'SYP',
+          amountMinor: 100_000_000n,
+          account: expect.objectContaining({ key: 'annual:shamcash:syp' }),
+        }),
+        expect.objectContaining({
+          side: 'CREDIT',
+          currency: 'SYP',
+          amountMinor: 100_000_000n,
+          account: expect.objectContaining({ key: 'annual:subscription:syp' }),
+        }),
+      ]),
+    );
     expect(await h.prisma.subscriptionPeriod.count()).toBe(1);
     await expectSimulationBlocked();
     expect((await resolveAnnualPlan(h.prisma, profile)).code).toBe('pro');

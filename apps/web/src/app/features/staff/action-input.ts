@@ -53,7 +53,7 @@ export function selectedInput(
         ...command,
         data: {
           reason: text('reason'),
-          amountUsd: Number(text('amountUsd')),
+          amountSyp: Number(text('amountSyp')),
           paidAt: new Date(text('paidAt')).toISOString(),
           transactionRef: text('transactionRef'),
           companyAccountVerified: fd.has('verified'),

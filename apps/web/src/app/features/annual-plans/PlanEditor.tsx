@@ -1,9 +1,14 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import type { AnnualPlan, ShamCashConfig } from '@homeservicemarketplace/contracts';
+import {
+  MAX_ANNUAL_PRICE_SYP,
+  type AnnualPlan,
+  type ShamCashConfig,
+} from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import { saveGateway, savePaymentMethod, savePlan } from './annual-plans.api';
 import { describeError, directoryLabels, planName } from './display';
+import { hasAnnualPrice } from './pricing';
 import { PlanCard } from './PlanCard';
 import { GatewayFields } from './GatewayFields';
 import { walletCode } from './shamcash-wallet';
@@ -83,12 +88,11 @@ function PlanFields({
             />
           </label>
           <NumberField
-            label={ar ? 'السعر السنوي بالدولار' : 'Annual price in USD'}
-            value={plan.annualPriceUsd}
-            min={basic ? 0 : 0.01}
-            max={100000}
-            step={0.01}
-            onChange={(annualPriceUsd) => patch({ annualPriceUsd })}
+            label={ar ? 'السعر السنوي بالليرة السورية' : 'Annual price in SYP'}
+            value={plan.annualPriceSyp}
+            min={basic ? 0 : 1}
+            max={MAX_ANNUAL_PRICE_SYP}
+            onChange={(annualPriceSyp) => patch({ annualPriceSyp })}
             disabled={basic}
           />
           <label className="ap-check">
@@ -314,7 +318,7 @@ export function PlanEditor({
     reason.trim().length < 3 ||
     (walletChanged && (!walletConfirmed || !qrValid)) ||
     ('code' in draft
-      ? !draft.nameAr.trim() || !draft.nameEn.trim()
+      ? !draft.nameAr.trim() || !draft.nameEn.trim() || !hasAnnualPrice(draft)
       : !validDestination(draft, qrValid));
   return (
     <form

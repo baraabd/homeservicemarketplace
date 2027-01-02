@@ -1,6 +1,6 @@
+import { formatSyp } from '../annual-plans/pricing';
 import { useState } from 'react';
 import { useLang } from '../../i18n/LanguageContext';
-import { usd } from '../annual-plans/display';
 import { ProviderButton, ProviderCard, ProviderTextInput } from '../provider-ui';
 import { emptyTileInputs, estimateTiles, tileFields, type TileField } from './tile-estimate';
 
@@ -10,7 +10,12 @@ const fields: { key: TileField; ar: string; en: string; example: string }[] = [
   { key: 'length', ar: 'طول البلاطة (سم)', en: 'Tile length (cm)', example: '60' },
   { key: 'width', ar: 'عرض البلاطة (سم)', en: 'Tile width (cm)', example: '60' },
   { key: 'perBox', ar: 'البلاطات في العلبة', en: 'Tiles per box', example: '4' },
-  { key: 'boxPrice', ar: 'سعر العلبة ($، اختياري)', en: 'Box price ($, optional)', example: '18' },
+  {
+    key: 'boxPrice',
+    ar: 'سعر العلبة (ليرة سورية، اختياري)',
+    en: 'Box price (SYP, optional)',
+    example: '180000',
+  },
 ];
 
 export default function TileCalculator() {
@@ -78,8 +83,8 @@ export default function TileCalculator() {
             {result.cost !== null && (
               <div className="flex items-center justify-between gap-3">
                 <dt>{ar ? 'تكلفة البلاط' : 'Tile cost'}</dt>
-                <dd className="font-bold" dir="ltr">
-                  {usd(result.cost)}
+                <dd className="font-bold text-end [overflow-wrap:anywhere]">
+                  {formatSyp(result.cost, lang)}
                 </dd>
               </div>
             )}
