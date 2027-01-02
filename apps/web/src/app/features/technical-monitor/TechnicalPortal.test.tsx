@@ -91,10 +91,47 @@ describe('technical team sign-in', () => {
       expect(link).toHaveAttribute('href', '/technical/login');
       fireEvent.click(link);
       expect(await screen.findByRole('heading', { name: 'بوابة مراقبة الأخطاء' })).toBeVisible();
-      expect(screen.getByLabelText('البريد الإلكتروني')).toHaveValue('');
+      expect(await screen.findByLabelText('البريد الإلكتروني')).toHaveValue('');
       expect(mock.history.post).toHaveLength(0);
     },
   );
+
+  it('uses the linked phone when email sign-in is disabled', async () => {
+    mock.onGet('/v1/auth/config').reply(200, {
+      loginMode: 'whatsapp',
+      otpChannel: 'whatsapp',
+      whatsappAvailable: true,
+    });
+    mock.onPost(endpoint).reply(200, {
+      otpRequired: true,
+      challengeId: 'team-phone',
+      codeLength: 6,
+      expiresInSeconds: 300,
+      channel: 'whatsapp',
+    });
+    show('/technical/login');
+    const phone = await screen.findByLabelText('WhatsApp phone number');
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+    fireEvent.change(phone, { target: { value: '+963944123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to technical portal' }));
+    expect(await screen.findByTestId('otp-input')).toBeInTheDocument();
+    expect(JSON.parse(mock.history.post[0].data)).toEqual({ phoneNumber: '+963944123456' });
+  });
+
+  it('offers the alternate method to linked technical accounts only with both enabled', async () => {
+    mock.onGet('/v1/auth/config').reply(200, {
+      loginMode: 'both',
+      otpChannel: 'whatsapp',
+      whatsappAvailable: true,
+    });
+    show('/technical/login');
+    expect(await screen.findByLabelText('Email')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Use WhatsApp' }));
+    expect(screen.getByLabelText('WhatsApp phone number')).toBeVisible();
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    expect(mock.history.post).toHaveLength(0);
+  });
 
   it('takes a technician to incidents only after successful OTP verification', async () => {
     mock.onPost(endpoint).reply(202, {

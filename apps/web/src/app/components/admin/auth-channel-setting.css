@@ -1,0 +1,43 @@
+.auth-channel-setting {
+  display: grid;
+  gap: 12px;
+  min-inline-size: 0;
+  scroll-margin-block-start: var(--admin-header-offset, 100px);
+  overflow-wrap: anywhere;
+}
+.auth-channel-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+.auth-channel-option {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  background: var(--ar-bg);
+  border: 1px solid var(--ar-border);
+  border-radius: 16px;
+  cursor: pointer;
+}
+.auth-channel-option input {
+  accent-color: var(--ar-action);
+}
+.auth-channel-option:has(input:enabled):hover {
+  border-color: var(--ar-accent);
+}
+.auth-channel-option:has(input:checked) {
+  border-color: var(--ar-accent);
+  box-shadow: inset 0 0 0 1px var(--ar-accent);
+  background: var(--ar-surface);
+}
+.auth-channel-option:has(input:checked) > span:first-child {
+  color: var(--ar-accent);
+}
+.auth-channel-option:has(input:focus-visible) {
+  outline: 3px solid var(--ar-info);
+  outline-offset: 3px;
+}
+.auth-channel-option:has(input:disabled) {
+  cursor: not-allowed;
+}

@@ -18,7 +18,8 @@ export interface EmailOtpPanelProps {
   /** Changes only when a fresh code was accepted, to clear a previously entered code. */
   codeRevision?: number;
   onVerify: (code: string) => Promise<void>;
-  onResend: () => Promise<void>;
+  /** Omit delivery when the provider is unavailable. The issued proof may still be verified. */
+  onResend: (() => Promise<void>) | undefined;
   /** Start a fresh request or return to signup credentials; never resend an expired challenge. */
   onRequestNewCode?: () => void | Promise<void>;
   isVerifying?: boolean;

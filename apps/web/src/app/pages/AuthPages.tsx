@@ -1,6 +1,5 @@
 import { lazy, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../../lib/auth-provider';
 import type { OtpChannel } from '../../lib/auth-channel';
 import {
@@ -14,7 +13,6 @@ import { useAuthExperience } from '../../lib/use-auth-experience';
 import { resolvePostAuthDestination } from '../../lib/auth-experience';
 import { LoginScreen } from '../components/auth/AuthScreens';
 import { AuthConfigurationGate } from '../components/auth/AuthConfigurationGate';
-import { AUTH_CONFIG_QUERY_KEY } from '../../lib/auth-policy-query';
 import { AsyncBoundary } from '../AsyncBoundary';
 
 // Fetch channel policy in parallel with the form. Registration callbacks
@@ -35,7 +33,6 @@ const SignUpFlow = lazy(() => import('./SignUpFlow'));
 // ─────────────────────────────────────────────────────────────────────────────
 export function LoginPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login, user, verifyOtp, resendOtp } = useAuth();
@@ -99,9 +96,6 @@ export function LoginPage() {
             navigate(dest, { replace: true });
           }}
           onOtpResend={resendOtp}
-          onChannelChanged={() =>
-            queryClient.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY })
-          }
           onSignUp={(phoneNumber) => {
             // A phone may be carried only in memory. React Router history.state
             // can persist across reloads and must not hold sensitive contact.

@@ -305,10 +305,10 @@ Invoke-RestMethod -Uri "http://localhost:4000/health/ready"
 Invoke-RestMethod -Uri "http://localhost:4000/v1/auth/config"
 ```
 
-The configuration response must have `otpChannel` (`whatsapp` or `email`) and
-boolean `whatsappAvailable`. An existing admin email choice remains valid;
-development preparation does not overwrite it. A missing channel setting uses
-the backend's WhatsApp default. A readiness failure or missing database schema
+The configuration includes `loginMode` (`email`, `whatsapp` or `both`), a concrete
+`otpChannel` and boolean `whatsappAvailable`. Development preparation preserves
+saved choices. Missing settings allow both methods, with WhatsApp first when
+configured. A readiness failure or missing database schema
 needs its own correction; generating the client does not apply migrations.
 
 Start the frontend in a second terminal:

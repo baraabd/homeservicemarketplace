@@ -108,11 +108,11 @@ describe('AdminSettingsService.getBulk', () => {
   it('returns defaults for every whitelisted key when the table is empty', async () => {
     const m = makeMocks([]);
     const out = await makeService(m).getBulk();
-    expect(out.values['auth.otpChannel']).toBe('whatsapp');
-    expect(out.defaults['auth.otpChannel']).toBe('whatsapp');
+    expect(out.values['auth.otpChannel']).toBe('both');
+    expect(out.defaults['auth.otpChannel']).toBe('both');
     expect(out.schema.find((field) => field.key === 'auth.otpChannel')).toMatchObject({
-      default: 'whatsapp',
-      options: ['email', 'whatsapp'],
+      default: 'both',
+      options: ['whatsapp', 'email', 'both'],
       inEffect: true,
     });
     expect(out.values.platform_fee_bps).toBe(1000);
@@ -143,7 +143,7 @@ describe('AdminSettingsService.getBulk', () => {
     ]);
     const out = await makeService(m).getBulk();
     expect(out.values['auth.otpChannel']).toBe('email');
-    expect(out.defaults['auth.otpChannel']).toBe('whatsapp');
+    expect(out.defaults['auth.otpChannel']).toBe('both');
     expect(out.values.platform_fee_bps).toBe(500);
     expect(out.values.default_currency).toBe('SYP'); // still default
     expect(out.lastUpdatedAt).toBe('2026-05-02T00:00:00.000Z');
@@ -431,7 +431,7 @@ describe('AdminSettingsService — setting history', () => {
 
 describe('OTP channel settings authority', () => {
   it.each(['bulk', 'keyed'] as const)(
-    'persists and audits switches in both directions through the %s path',
+    'persists and audits switches between all three modes through the %s path',
     async (path) => {
       const m = makeMocks([makeRow({ key: 'auth.otpChannel', value: 'whatsapp' })]);
       const guard = jest.fn().mockResolvedValue(undefined);
@@ -439,7 +439,8 @@ describe('OTP channel settings authority', () => {
         assertSelectable: guard,
       } as unknown as AuthChannelService);
 
-      for (const [index, channel] of (['email', 'whatsapp'] as const).entries()) {
+      const modes = ['email', 'both', 'whatsapp'] as const;
+      for (const [index, channel] of modes.entries()) {
         if (path === 'bulk') {
           const result = await service.updateBulk('admin-1', { 'auth.otpChannel': channel });
           expect(result.changedKeys).toEqual(['auth.otpChannel']);
@@ -454,7 +455,7 @@ describe('OTP channel settings authority', () => {
           index + 1,
           expect.objectContaining({
             key: 'auth.otpChannel',
-            previousValue: index === 0 ? 'whatsapp' : 'email',
+            previousValue: index === 0 ? 'whatsapp' : modes[index - 1],
             newValue: channel,
             changedBy: 'admin-1',
           }),
@@ -467,7 +468,7 @@ describe('OTP channel settings authority', () => {
             type: 'ADMIN_SETTING_UPDATED',
             metadata: expect.objectContaining({
               key: 'auth.otpChannel',
-              previousValue: index === 0 ? 'whatsapp' : 'email',
+              previousValue: index === 0 ? 'whatsapp' : modes[index - 1],
               newValue: channel,
               source: path,
               changed: true,
@@ -479,7 +480,7 @@ describe('OTP channel settings authority', () => {
     },
   );
 
-  it('guards and audits deleting an email preference before resetting to WhatsApp', async () => {
+  it('guards and audits deleting an email preference before restoring both methods', async () => {
     const m = makeMocks([makeRow({ key: 'auth.otpChannel', value: 'email' })]);
     const guard = jest.fn().mockResolvedValue(undefined);
     const service = new AdminSettingsService(m.settings, m.history, m.audit, tx, {
@@ -488,9 +489,9 @@ describe('OTP channel settings authority', () => {
 
     await service.remove('admin-1', 'auth.otpChannel');
 
-    expect((await service.getBulk()).values['auth.otpChannel']).toBe('whatsapp');
+    expect((await service.getBulk()).values['auth.otpChannel']).toBe('both');
     const settingTx = (m.settings.delete as jest.Mock).mock.calls[0][1];
-    expect(guard).toHaveBeenCalledWith('whatsapp', 'admin-1', settingTx);
+    expect(guard).toHaveBeenCalledWith('both', 'admin-1', settingTx);
     expect(m.history.append).toHaveBeenCalledWith(
       {
         key: 'auth.otpChannel',
@@ -536,7 +537,9 @@ describe('OTP channel settings authority', () => {
     ['bulk', 'email'],
     ['keyed', 'whatsapp'],
     ['keyed', 'email'],
-    ['delete', 'whatsapp'],
+    ['bulk', 'both'],
+    ['keyed', 'both'],
+    ['delete', 'both'],
   ] as const)(
     'never bypasses provider/admin readiness through the %s path to %s',
     async (path, channel) => {

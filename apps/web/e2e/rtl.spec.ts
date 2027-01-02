@@ -124,6 +124,7 @@ test.describe('RTL layout geometry', () => {
       await seedLanguage(page, lang);
       await page.goto('/login');
       await expect(langToggle(page)).toBeVisible();
+      await expect(page.getByTestId('auth-channel-email')).toBeVisible();
       await expectNoHorizontalPageOverflow(page);
     });
 
@@ -131,6 +132,7 @@ test.describe('RTL layout geometry', () => {
       await seedLanguage(page, lang);
       await page.goto('/signup');
       await expect(langToggle(page)).toBeVisible();
+      await expect(page.getByTestId('auth-channel-email')).toBeVisible();
       await expectNoHorizontalPageOverflow(page);
     });
   }
@@ -156,7 +158,6 @@ test.describe('RTL layout geometry', () => {
 
   test('the language toggle is reachable and operable by KEYBOARD alone', async ({ page }) => {
     await page.goto('/login');
-    // The loading gate has its own toggle, which is replaced by the ready form.
     await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
     const toggle = langToggle(page);
     await toggle.focus();
@@ -169,6 +170,8 @@ test.describe('RTL layout geometry', () => {
     await page.goto('/login');
     await expect(langToggle(page)).toBeVisible();
 
+    // The language toggle mounts before the server confirms the contact fields.
+    await expect(page.locator('input[type="email"]')).toBeVisible();
     const inputs = page.locator('input');
     const count = await inputs.count();
     expect(count, 'expected the login form to render inputs').toBeGreaterThan(0);

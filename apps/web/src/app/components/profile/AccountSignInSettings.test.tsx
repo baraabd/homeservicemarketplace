@@ -145,6 +145,7 @@ describe('ordinary account sign-in settings', () => {
     await waitFor(() => expect(readinessRequested).toBe(true));
     await act(async () => release([200, { otpChannel: 'email', whatsappAvailable: false }]));
     expect(await screen.findByRole('button', { name: 'Send code to WhatsApp' })).toBeDisabled();
+    expect(screen.getByText(/Only email is enabled for sign-in/)).toBeVisible();
   });
 
   it.each(['customer', 'provider'] as const)(

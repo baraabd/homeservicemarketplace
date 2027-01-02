@@ -107,15 +107,16 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     });
   }
 
-  it('uses WhatsApp for a missing setting while keeping delivery readiness separate', async () => {
+  it('preserves both methods for a missing setting, with an available first form', async () => {
     await expect(channels.getPublicConfig()).resolves.toEqual({
-      otpChannel: 'whatsapp',
+      loginMode: 'both',
+      otpChannel: 'email',
       whatsappAvailable: false,
     });
-    await expect(channels.getChannel()).rejects.toMatchObject({ status: 503 });
+    await expect(channels.getChannel()).resolves.toBe('email');
     const bulk = await adminSettings.getBulk();
-    expect(bulk.values[AUTH_OTP_CHANNEL_SETTING]).toBe('whatsapp');
-    expect(bulk.defaults[AUTH_OTP_CHANNEL_SETTING]).toBe('whatsapp');
+    expect(bulk.values[AUTH_OTP_CHANNEL_SETTING]).toBe('both');
+    expect(bulk.defaults[AUTH_OTP_CHANNEL_SETTING]).toBe('both');
 
     whatsappConfigured = true;
     await expect(channels.getChannel()).resolves.toBe('whatsapp');
@@ -129,6 +130,7 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     const reloaded = new AuthChannelService(settings, whatsapp, config);
 
     await expect(reloaded.getPublicConfig()).resolves.toEqual({
+      loginMode: 'email',
       otpChannel: 'email',
       whatsappAvailable: false,
     });
@@ -147,7 +149,7 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     ]);
   });
 
-  it('preserves the email override on unsafe reset and audits a verified reset to WhatsApp', async () => {
+  it('preserves the email override on unsafe reset and audits a verified reset to both methods', async () => {
     await adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'email');
     await expect(adminSettings.remove(adminUserId, AUTH_OTP_CHANNEL_SETTING)).rejects.toMatchObject(
       {
@@ -159,7 +161,10 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
     expect(await auditEvents()).toHaveLength(1);
 
     whatsappConfigured = true;
-    await prisma.user.update({ where: { id: adminUserId }, data: { phoneVerifiedAt: null } });
+    await prisma.user.update({
+      where: { id: adminUserId },
+      data: { phoneVerifiedAt: null, emailVerifiedAt: null },
+    });
     await expect(adminSettings.remove(adminUserId, AUTH_OTP_CHANNEL_SETTING)).rejects.toMatchObject(
       {
         status: 400,
@@ -190,6 +195,28 @@ suite('authentication channel policy (isolated real PostgreSQL)', () => {
         },
       }),
     ]);
+  });
+
+  it('checks one usable contact for both methods and the exact contact for a restriction', async () => {
+    whatsappConfigured = true;
+    await prisma.user.update({ where: { id: adminUserId }, data: { phoneVerifiedAt: null } });
+    await adminSettings.updateBulk(adminUserId, { [AUTH_OTP_CHANNEL_SETTING]: 'both' });
+    await expect(channels.getPublicConfig()).resolves.toEqual({
+      loginMode: 'both',
+      otpChannel: 'whatsapp',
+      whatsappAvailable: true,
+    });
+    await expect(
+      adminSettings.upsert(adminUserId, AUTH_OTP_CHANNEL_SETTING, 'whatsapp'),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(history()).resolves.toMatchObject([{ newValue: 'both' }]);
+    expect(await auditEvents()).toHaveLength(1);
+    whatsappConfigured = false;
+    await expect(channels.getPublicConfig()).resolves.toEqual({
+      loginMode: 'both',
+      otpChannel: 'email',
+      whatsappAvailable: false,
+    });
   });
 
   it.each(['secondary administrator', 'revoked administrator'])(
