@@ -68,3 +68,23 @@ test('a failed local font file leaves the application usable with fallback typog
   await expect.poll(() => failedFonts.length).toBeGreaterThan(0);
   await expect(page.locator('#startup-error')).toBeHidden();
 });
+
+test('the initial document registers both local font families even before the app loads', async ({
+  page,
+}) => {
+  // The dynamic entry and bootstrap must never decide when @font-face becomes usable.
+  await page.route('**/*.js', (route) => route.abort());
+  await page.goto('/provider/onboarding/WORK_AREA');
+  const loaded = await page.evaluate(async () =>
+    Promise.all(
+      [
+        ['Inter', 'Work area'],
+        ['Cairo', 'منطقة العمل'],
+      ].map(async ([family, sample]) => {
+        const faces = await document.fonts.load('400 16px ' + family, sample);
+        return faces.length > 0 && faces.every((face) => face.status === 'loaded');
+      }),
+    ),
+  );
+  expect(loaded).toEqual([true, true]);
+});

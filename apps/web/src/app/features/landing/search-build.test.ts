@@ -41,14 +41,30 @@ describe('BAmrak static search documents', () => {
     expect(files['app.html']).toBe(template);
     expect(files['app.html']).not.toContain('data-bamrak-head');
   });
-  it('keeps content, the canonical, the graph and recovery controls available before JS', () => {
+  it('keeps recovery copy out of the app shell and all generated search documents', () => {
+    const documents = Object.entries(files).filter(([name]) => name.endsWith('.html'));
+    expect(documents).toHaveLength(pages.length + 1);
+    for (const [name, html] of documents) {
+      expect(html, name).not.toMatch(
+        /تعذّ?ر بدء التطبيق|The application could not start|إعادة المحاولة \/ Retry/iu,
+      );
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      expect(parsed.querySelector('#startup-error, #startup-retry'), name).toBeNull();
+      expect(parsed.querySelector('#startup-loading[data-nosnippet]'), name).toBeTruthy();
+      expect(parsed.querySelector('#root')!.closest('[data-nosnippet]'), name).toBeNull();
+      if (name !== 'app.html') {
+        expect(parsed.querySelector('article')!.closest('[data-nosnippet]'), name).toBeNull();
+        expect(parsed.querySelector('article [data-nosnippet]'), name).toBeNull();
+      }
+    }
+  });
+  it('keeps content, the canonical and the graph available before JS', () => {
     for (const page of pages) {
       const file = files[page.path === '/' ? 'index.html' : page.path.slice(1) + '.html'];
       const parsed = new DOMParser().parseFromString(file, 'text/html');
       expect(parsed.documentElement.lang).toBe('ar');
       expect(parsed.title).toBe(page.title);
       expect(parsed.querySelector('h1')?.textContent).toBe(page.heading);
-      expect(parsed.querySelector('#startup-retry')).toBeTruthy();
       expect(parsed.querySelectorAll('link[rel=canonical]')).toHaveLength(1);
       expect(parsed.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe(
         SITE + page.path,
