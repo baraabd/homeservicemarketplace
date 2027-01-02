@@ -565,7 +565,11 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
   expect(pnpm, 'Use pnpm test:startup').toBeTruthy();
   const webPort = 5201;
   const webOrigin = `http://127.0.0.1:${webPort}`;
-  type Policy = { otpChannel: 'email' | 'whatsapp'; whatsappAvailable: boolean };
+  type Policy = {
+    loginMode: 'email' | 'whatsapp' | 'both';
+    otpChannel: 'email' | 'whatsapp';
+    whatsappAvailable: boolean;
+  };
   let policy: Policy | undefined;
   let holdPolicy = false;
   let releasePolicy: (() => void) | undefined;
@@ -626,9 +630,9 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
   if (!address || typeof address === 'string') throw new Error('Expected an owned API listener');
   const apiOrigin = `http://localhost:${address.port}`;
   const scenarios = [
-    { app: 'seeker', otpChannel: 'email', whatsappAvailable: false },
-    { app: 'provider', otpChannel: 'whatsapp', whatsappAvailable: false },
-    { app: 'admin', otpChannel: 'whatsapp', whatsappAvailable: true },
+    { app: 'seeker', loginMode: 'email', otpChannel: 'email', whatsappAvailable: true },
+    { app: 'provider', loginMode: 'whatsapp', otpChannel: 'whatsapp', whatsappAvailable: false },
+    { app: 'admin', loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true },
   ] as const;
   const evidence: Array<Record<string, unknown>> = [];
   let server: Awaited<ReturnType<typeof serve>> | undefined;
@@ -675,7 +679,7 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
             .click();
           await expect(page).toHaveURL(/\/login(?:[?#]|$)/);
           await expect(page.getByTestId(`auth-hero-${scenario.app}`)).toBeVisible();
-          await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
+          await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
           await expect(page.getByRole('alert')).toHaveText(
             lang === 'ar'
               ? 'خدمة تسجيل الدخول غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.'
@@ -684,16 +688,14 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
           await expect(page.locator('html')).toHaveAttribute('lang', lang);
           await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
           const phone = page.locator('input[type="tel"]');
-          await expect(phone).toBeVisible();
+          await expect(phone).toHaveCount(0);
+          await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
           await expect(page.locator('input[type="email"]')).toHaveCount(0);
           const sendCode = page.getByRole('button', {
             name: lang === 'ar' ? 'إرسال رمز التحقق' : 'Send verification code',
             exact: true,
           });
-          await expect(sendCode).toBeDisabled();
-          await phone.fill('2025550123');
-          await phone.press('Enter');
-          await expect(phone).toHaveValue('2025550123');
+          await expect(sendCode).toHaveCount(0);
           const retry = page.getByRole('button', {
             name: lang === 'ar' ? 'إعادة المحاولة' : 'Try again',
             exact: true,
@@ -736,23 +738,23 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
           ]);
 
           policy = {
+            loginMode: scenario.loginMode,
             otpChannel: scenario.otpChannel,
             whatsappAvailable: scenario.whatsappAvailable,
           };
           holdPolicy = true;
           await page.keyboard.press('Enter');
           await expect.poll(() => typeof releasePolicy).toBe('function');
-          // A warm cache never authorizes a request. Keep the default phone
-          // draft mounted and editable while fresh administrator policy loads.
+          // A cached method must never appear before confirmation, including on retry.
           await expect(
             page.getByRole('status').filter({
               hasText: lang === 'ar' ? 'جارٍ تجهيز تسجيل الدخول…' : 'Preparing secure sign in…',
             }),
           ).toBeVisible();
-          await expect(phone).toHaveValue('2025550123');
-          await expect(sendCode).toBeDisabled();
-          await phone.focus();
-          const pendingPhone = await phone.elementHandle();
+          await expect(phone).toHaveCount(0);
+          await expect(page.locator('input[type="email"]')).toHaveCount(0);
+          await expect(sendCode).toHaveCount(0);
+          await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
           holdPolicy = false;
           releasePolicy!();
           await expect(page.getByTestId(`auth-hero-${scenario.app}`)).toBeVisible();
@@ -761,13 +763,10 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
           await expect(page.locator(`input[type="${whatsapp ? 'tel' : 'email'}"]`)).toBeVisible();
           await expect(page.locator(`input[type="${whatsapp ? 'email' : 'tel'}"]`)).toHaveCount(0);
           if (whatsapp) {
+            await expect(phone).toBeEditable();
+            await phone.fill('2025550123');
             await expect(phone).toHaveValue('2025550123');
             await expect(phone).toBeFocused();
-            expect(
-              await pendingPhone!.evaluate(
-                (element) => element === document.querySelector('input[type="tel"]'),
-              ),
-            ).toBe(true);
           }
           if (!whatsapp) {
             await expect(page.locator('input[type="email"]')).toHaveAttribute(
@@ -776,7 +775,7 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
             );
           }
           await expect(page.getByTestId('change-otp-channel')).toHaveCount(
-            whatsapp || scenario.whatsappAvailable ? 1 : 0,
+            scenario.loginMode === 'both' ? 1 : 0,
           );
           const loginLabel = whatsapp
             ? lang === 'ar'
@@ -802,8 +801,7 @@ test('real pnpm dev derives the API origin and recovers fresh sign-in policy for
             loginLabel,
             restoredPolicy: policy,
             cachedPriorPolicy: index > 0,
-            unconfirmedPresentation: 'whatsapp form; new requests disabled',
-            sameChannelDraftAndFocusPreserved: whatsapp,
+            unconfirmedPresentation: 'no contact fields until policy confirmation',
             policyRequests: policyRequests.slice(requestsBeforeEntry),
             widths: [320, 390, 430, 768, 1024, 1440],
             keyboardRetry: true,
@@ -906,18 +904,17 @@ for (const mode of ['dev', 'production-preview'] as const) {
       await page.goto(server.baseURL);
       await expect(page.getByTestId('app-card-seeker')).toBeVisible();
       await page.getByTestId('app-signin-seeker').click();
-      // The default phone form is useful presentation, not authorization to
-      // send. It remains mounted when the transport fails or language changes.
+      // A language change cannot expose a method when the policy is unavailable.
       await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
-      await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
+      await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
       await expect(page.getByRole('alert')).toHaveText(
         'The sign-in service is temporarily unavailable. Please try again shortly.',
       );
       const phone = page.locator('input[type="tel"]');
-      await phone.fill('2025550123');
+      await expect(phone).toHaveCount(0);
       await expect(
         page.getByRole('button', { name: 'Send verification code', exact: true }),
-      ).toBeDisabled();
+      ).toHaveCount(0);
       await expect(page.locator('input[type="email"]')).toHaveCount(0);
       const policyRequestsBeforeRetry = failedPolicyRequests;
       await page.getByRole('button', { name: 'Try again', exact: true }).click();
@@ -930,10 +927,11 @@ for (const mode of ['dev', 'production-preview'] as const) {
         'خدمة تسجيل الدخول غير متاحة مؤقتًا. يرجى إعادة المحاولة بعد قليل.',
       );
       await expect(page.getByRole('button', { name: 'إعادة المحاولة', exact: true })).toBeEnabled();
-      await expect(phone).toHaveValue('2025550123');
-      await expect(
-        page.getByRole('button', { name: 'إرسال رمز التحقق', exact: true }),
-      ).toBeDisabled();
+      await expect(phone).toHaveCount(0);
+      await expect(page.locator('input[type="email"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'إرسال رمز التحقق', exact: true })).toHaveCount(
+        0,
+      );
       await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
       const interactiveMs = performance.now() - server.spawnedAt;
       await expect(page.locator('#startup-error')).toHaveCount(0);

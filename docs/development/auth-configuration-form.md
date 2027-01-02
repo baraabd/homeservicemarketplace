@@ -1,73 +1,26 @@
-# Authentication form while configuration loads
+# Sign-in methods and verification codes
 
-## Scoped target — 23 November 2026
+An authorized administrator can set **Sign-in method** at `/admin/settings` and save changes. The primary administrator controls this setting when designated. Check the operator's verified contacts and the affected user population before restricting access. An exclusive setting blocks accounts without that method, including email-only staff invitations when WhatsApp is required.
 
-Mode A integration/bug fix, with a local presentation correction for `/login`
-and `/signup` in the Seeker, Provider and Admin experiences. The user's
-screenshot is the baseline: a configuration request failure replaces the entire
-form with a retry page. This target intentionally changes that behavior; the
-earlier full-page failure screenshots remain historical evidence.
+| Saved `auth.otpChannel` | First form                           | Switch method                         | Required to save                                                |
+| ----------------------- | ------------------------------------ | ------------------------------------- | --------------------------------------------------------------- |
+| `whatsapp`              | Phone                                | Hidden                                | Configured WhatsApp transport and a verified phone              |
+| `email`                 | Email                                | Hidden                                | Verified email                                                  |
+| `both`                  | Phone if configured, otherwise email | Available when WhatsApp is configured | Configured WhatsApp transport and at least one verified contact |
 
-| State or journey                                     | Previous friction                                                        | Required behavior                                                                                                                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial login or signup visit                        | The entire form waits for the policy request.                            | Mount the branded WhatsApp form immediately, with the existing country selector and flag. Show connection progress inside the form.                                    |
-| Failed or malformed configuration response           | Only a full-page error and retry button remain.                          | Keep the phone field and draft visible and editable. Show an inline error and an accessible retry action.                                                              |
-| Unconfirmed policy, including a warm cache           | An old administrator choice might be mistaken for current authority.     | Present the WhatsApp default without authorizing submission. Disable and guard new authentication requests until a fresh valid response confirms the policy.           |
-| Fresh saved email choice                             | A presentation fallback could override the administrator.                | Replace the presentation with the server-selected email method. Do not offer a client-side method switch.                                                              |
-| Fresh WhatsApp policy without provider configuration | Unknown policy and unavailable delivery can look identical.              | Show the confirmed WhatsApp form and its existing delivery-unavailable notice; do not claim sending is available.                                                      |
-| Same-channel retry succeeds                          | Mounting a new form can discard typed input or focus.                    | Keep the existing form, country selection and draft; apply the new availability in place.                                                                              |
-| Already-issued OTP and background refresh            | Replacing the form can discard a live challenge.                         | Preserve the issued challenge, partial code and original channel through its server-issued lifetime. Existing server policy enforcement still applies to new requests. |
-| Password recovery                                    | An optimistic WhatsApp default could redirect an email user prematurely. | Wait for confirmed policy before deciding whether to show email recovery or return to WhatsApp login.                                                                  |
+A missing setting preserves both methods. Existing single values become restrictions. Invalid values and failed reads return an error. Resetting the setting follows the same checks as selecting `both`. Settings, history and audit entries commit together.
 
-## Authority and connection boundaries
+## Client behavior
 
-`GET /v1/auth/config` remains the source of the selected channel and provider
-configuration availability. A missing persisted preference already means
-WhatsApp; an explicit administrator choice remains authoritative. A failed
-database read or invalid saved value is not an absent preference and must not
-be silently converted to a successful configuration.
+`GET /v1/auth/config` returns the saved policy in `loginMode`, the first form in `otpChannel` and local provider readiness in `whatsappAvailable`. Readiness does not guarantee delivery. Older clients still receive a concrete initial channel. A client reading an older API treats the reported channel as the sole choice until the rollout completes.
 
-This change does not manufacture provider readiness, reset a saved channel,
-send a message while policy is unknown, or remove server checks. WhatsApp
-login remains phone followed by a six-digit OTP. The existing signup password
-and legal-acceptance requirements remain. There are no schema, migration,
-dependency-manifest or feature-flag changes for this presentation fix.
+- Wait for a fresh policy on each visit. Keep branding, the registration name and accessible retry controls while withholding contact inputs and delivery actions.
+- Only offer switching in dual mode. Ignore stale navigation preferences that no longer apply.
+- Preserve the draft during background refreshes when the active method remains allowed. A provider outage blocks new WhatsApp messages. A delivered, still permitted code remains verifiable.
+- A disabled method returns HTTP 409 with `AUTH_CHANNEL_CHANGED`. Discard the disabled challenge and reload the policy. Never redirect a pending code to another contact.
 
-The screenshot alone cannot identify why the user's Windows browser failed to
-obtain configuration. The separate read-only connection diagnostic checks the
-same development API origin as Vite, readiness, the configuration response and
-browser CORS after the API starts. A successful command-line GET alone does not
-prove browser CORS or real WhatsApp delivery.
+## Server and rollout
 
-## Acceptance
+Login, registration, resend and verification take a shared transaction lock on the setting before looking up an account or a challenge. Admin changes acquire the matching exclusive lock. This also serializes the first write when the setting is absent. Contact enrollment for a signed-in account remains session-bound and cannot issue a login session. Saved methods do not change roles, verified contacts or active sessions.
 
-- Exercise delayed, failed, malformed and successful policy responses, including
-  stale cached choices and fresh administrator email selection.
-- Assert both disabled UI actions and no authentication callback/POST before a
-  fresh valid policy. Retain live-challenge verification and resend behavior.
-- Verify all three brands in Arabic/RTL and English/LTR, widths 320, 390, 430,
-  768, 1024 and 1440, keyboard retry, readable focus and 200% CSS reflow.
-- Inspect screenshots of the changed states; label controlled transport
-  failures separately from real API recovery and session evidence.
-- Test the real API with disposable database fixtures: default WhatsApp, saved
-  email, invalid saved policy, exact credentialed CORS and an unrelated origin.
-- Retain every existing CI, security and R27 performance limit. New source
-  requires fresh evidence before merge; earlier green heads are historical.
-
-### Findings from the first hosted run
-
-The real offline/reconnect journey exposed the existing notification dismiss
-button without an accessible name. The follow-up names it in Arabic and
-English, keeps its visible circular icon, and provides a 44px keyboard-focusable
-target. It does not suppress the notification or narrow the accessibility scan.
-
-The signup tests must wait for an enabled Next action rather than treat the
-newly visible name field as proof of confirmed policy. Browser coverage also
-exercises signup's pending/error/retry states and a restored credential-step
-draft, without registering an account or sending an OTP during these checks.
-
-## Rollback
-
-Revert this scoped form-presentation commit if needed. Preserve the persisted
-administrator preference, server authorization, provider configuration and
-existing issued challenges; no data rollback or migration is required.
+Deploy the API and matching web client in that order. Check the public response, each entry point, keyboard switching and persistence after an admin reload. Test new restrictions with dedicated accounts in an isolated environment. To revert to an older build that only understands single values, first save a verified single method using the current admin UI if `both` was explicitly saved. No schema migration is required.

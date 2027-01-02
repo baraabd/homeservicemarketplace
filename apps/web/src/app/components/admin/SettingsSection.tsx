@@ -2,9 +2,10 @@ import { setupLink } from '../../features/passkeys/passkey-route';
 import { useMemo, useState } from 'react';
 import { Save, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
-import type {
-  AdminSettingFieldSchema,
-  AdminSettingsValues,
+import {
+  isAuthLoginMode,
+  type AdminSettingFieldSchema,
+  type AdminSettingsValues,
 } from '@homeservicemarketplace/contracts';
 
 import { useAdminSettings, useUpdateAdminSettings } from '../../hooks/admin/useAdminSettings';
@@ -327,8 +328,7 @@ function shallowEqual(a: unknown, b: unknown): boolean {
 }
 
 function validateClient(field: AdminSettingFieldSchema, value: unknown): string | null {
-  if (field.key === 'auth.otpChannel' && value !== 'email' && value !== 'whatsapp')
-    return 'Choose email or WhatsApp.';
+  if (field.key === 'auth.otpChannel' && !isAuthLoginMode(value)) return 'Choose a sign-in method.';
   switch (field.type) {
     case 'integer':
       if (typeof value !== 'number' || !Number.isInteger(value)) return 'Must be an integer.';

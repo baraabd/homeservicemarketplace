@@ -256,7 +256,7 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     });
   }
 
-  async function selectPolicy(channel: 'email' | 'whatsapp'): Promise<void> {
+  async function selectPolicy(channel: 'email' | 'whatsapp' | 'both'): Promise<void> {
     await prisma.platformSetting.upsert({
       where: { key: 'auth.otpChannel' },
       create: { key: 'auth.otpChannel', value: channel },
@@ -908,11 +908,32 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     await expect(prisma.session.count({ where: { userId: user.id } })).resolves.toBe(0);
   });
 
-  it('offers email and configured WhatsApp independently of the default', async () => {
+  it.each(['email', 'whatsapp'] as const)(
+    'rejects disabled methods through HTTP in %s-only mode before provisioning an account',
+    async (mode) => {
+      await selectPolicy(mode);
+      const { phoneNumber: phone, ...profile } = registrationInput(phoneNumber());
+      const contact =
+        mode === 'email'
+          ? { phoneNumber: phone }
+          : { email: `disabled-${randomUUID()}@example.test` };
+      for (const endpoint of ['login', 'register']) {
+        const response = await request(app!.getHttpServer())
+          .post(`/v1/auth/${endpoint}`)
+          .send(endpoint === 'login' ? contact : { ...profile, ...contact });
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('AUTH_CHANNEL_CHANGED');
+      }
+      expect(await prisma.user.count({ where: contact })).toBe(0);
+      expect(dispatched).not.toHaveBeenCalled();
+    },
+  );
+
+  it('offers email and configured WhatsApp together only in dual mode', async () => {
+    await selectPolicy('both');
     const user = await account();
     const email = await auth.login({ email: user.email! }, ctx);
     expect(email.channel).toBe('email');
-    await selectPolicy('email');
     const phone = await auth.login({ phoneNumber: user.phoneNumber! }, ctx);
     assertEnvelope(phone);
     await deliveredCode(user.phoneNumber!);
@@ -971,22 +992,27 @@ suite('Passwordless WhatsApp login (isolated real PostgreSQL)', () => {
     );
   });
 
-  it('preserves an issued challenge through an audited admin switch without rerouting its resend', async () => {
+  it('blocks a disabled challenge immediately after an audited admin switch without rerouting its resend', async () => {
     const user = await account();
     const admin = await account({}, 'admin');
     const challenge = await auth.login({ phoneNumber: user.phoneNumber! }, ctx);
-    await deliveredCode(user.phoneNumber!);
+    const code = await deliveredCode(user.phoneNumber!);
     await settings.updateBulk(admin.id, { 'auth.otpChannel': 'email' });
     await expect(channels.getPublicConfig()).resolves.toMatchObject({ otpChannel: 'email' });
-    await auth.resendOtp(challenge.challengeId, ctx);
-    const code = await deliveredCode(user.phoneNumber!);
+    const changed = { status: 409, response: { code: 'AUTH_CHANNEL_CHANGED' } };
+    await expect(auth.resendOtp(challenge.challengeId, ctx)).rejects.toMatchObject(changed);
+    await expect(auth.verifyOtp(challenge.challengeId, code, ctx)).rejects.toMatchObject(changed);
     await expect(
       prisma.verificationToken.findUniqueOrThrow({ where: { challengeId: challenge.challengeId } }),
-    ).resolves.toMatchObject({ deliveryChannel: 'whatsapp', deliveryTarget: user.phoneNumber });
+    ).resolves.toMatchObject({
+      deliveryChannel: 'whatsapp',
+      deliveryTarget: user.phoneNumber,
+      resendCount: 0,
+      usedAt: null,
+    });
+    expect(sent).toHaveLength(1);
     expect(module!.get<InMemoryMailAdapter>(MAIL_TRANSPORT).outbox.length).toBe(0);
-    await expect(auth.verifyOtp(challenge.challengeId, code, ctx)).resolves.toHaveProperty(
-      'issued.session.id',
-    );
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
     await expect(
       prisma.platformSettingHistory.count({
         where: { key: 'auth.otpChannel', changedBy: admin.id },

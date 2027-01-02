@@ -131,7 +131,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
       mock.onPatch('/v1/admin/settings').reply(200, settings);
       renderAdmin();
       openSettingsTab();
-      const option = await screen.findByRole('radio', { name: /^WhatsApp/ });
+      const option = await screen.findByRole('radio', { name: 'WhatsApp only' });
       await waitFor(() => expect(option).toBeEnabled());
       if (primary)
         expect(screen.getByRole('link', { name: /Technical team accounts/ })).toBeVisible();
@@ -142,6 +142,7 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
 
       qc.setQueryData(['auth', 'me'], { ...viewer, isPrimaryAdmin: false });
       await waitFor(() => expect(option).toBeDisabled());
+      expect(screen.getByRole('radio', { name: 'WhatsApp or email' })).toBeDisabled();
       expect(screen.queryByRole('link', { name: /Technical team accounts/ })).toBeNull();
       expect(option).not.toBeChecked();
       expect(save).toBeDisabled();
@@ -154,6 +155,63 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
       expect(JSON.parse(mock.history.patch[0].data)).toEqual({
         values: { support_email: 'new@example.test' },
       });
+    },
+  );
+
+  it.each([
+    ['email', 'both', 'WhatsApp or email'],
+    ['both', 'whatsapp', 'WhatsApp only'],
+    ['whatsapp', 'email', 'Email only'],
+  ])(
+    'lets the primary administrator discard or save a change from %s to %s',
+    async (initial, next, label) => {
+      const settings = {
+        ...BULK,
+        schema: [...SCHEMA, { key: 'auth.otpChannel', type: 'string' }],
+        values: { ...BULK.values, 'auth.otpChannel': initial },
+      };
+      mock.onGet('/v1/auth/session').reply(200, {
+        ...ADMIN_ME,
+        isPrimaryAdmin: true,
+        phoneNumber: '+12025550123',
+        phoneVerifiedAt: ADMIN_ME.emailVerifiedAt,
+      });
+      mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
+      mock.onGet('/v1/admin/settings').reply(() => [200, settings]);
+      mock.onPatch('/v1/admin/settings').reply(() => {
+        settings.values['auth.otpChannel'] = next;
+        return [200, { ...settings, changedKeys: ['auth.otpChannel'] }];
+      });
+      renderAdmin();
+      openSettingsTab();
+
+      const option = await screen.findByRole('radio', { name: label });
+      await waitFor(() => expect(option).toBeEnabled());
+      const save = screen.getByRole('button', { name: 'Save changes' });
+      const discard = screen.getByRole('button', { name: 'Discard' });
+      const active = screen.getByRole('radio', { checked: true });
+      expect(active).toHaveAttribute('value', initial);
+      fireEvent.click(option);
+      expect(option).toBeChecked();
+      expect(active).toHaveAccessibleDescription(/Current setting/);
+      expect(screen.getByText(/This selection is not saved yet/)).toBeVisible();
+      if (next === 'whatsapp')
+        expect(screen.getByText(/blocks access to the staff portal/)).toBeVisible();
+      if (next !== 'both') expect(screen.getByText(/resend its pending codes/)).toBeVisible();
+      fireEvent.click(discard);
+      expect(active).toBeChecked();
+      expect(save).toBeDisabled();
+      expect(mock.history.patch).toHaveLength(0);
+
+      fireEvent.click(option);
+      fireEvent.click(save);
+      await screen.findByText(/✓ Saved/);
+      expect(mock.history.patch).toHaveLength(1);
+      expect(JSON.parse(mock.history.patch[0].data)).toEqual({
+        values: { 'auth.otpChannel': next },
+      });
+      expect(option).toHaveAccessibleDescription(/Current setting/);
+      expect(save).toBeDisabled();
     },
   );
 

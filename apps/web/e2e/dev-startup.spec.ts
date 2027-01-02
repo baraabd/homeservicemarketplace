@@ -255,18 +255,15 @@ test('the public selector renders when the API is unavailable', async ({ page })
   await expect(page.getByTestId('app-card-provider')).toBeVisible();
   await page.getByTestId('app-signin-seeker').click();
   await expect(page.getByTestId('auth-hero-seeker')).toBeVisible();
-  await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
+  await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveText(
     'The sign-in service is temporarily unavailable. Please try again shortly.',
   );
-  const phone = page.locator('input[type="tel"]');
-  await phone.fill('2025550123');
-  await phone.press('Enter');
-  await expect(phone).toHaveValue('2025550123');
-  await expect(page.locator('input[type="email"]')).toHaveCount(0);
+  await expect(page.locator('input[type="tel"],input[type="email"]')).toHaveCount(0);
+  await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Send verification code', exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled();
   expect(credentialRequests).toEqual([]);
   expect(errors).toEqual([]);

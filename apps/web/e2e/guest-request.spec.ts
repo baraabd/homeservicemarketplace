@@ -429,6 +429,30 @@ async function startRegistration(page: Page) {
   return dialog;
 }
 
+test('guest signup rechecks available methods after a WhatsApp login challenge', async ({
+  page,
+}) => {
+  const { posts, restricted } = await prepare(page, 'whatsapp');
+  const dialog = await openGuestLocation(page);
+  await dialog.getByRole('textbox').first().fill('Building 5, Aleppo, Syria');
+  await dialog.getByRole('button', { name: 'Continue to verification' }).click();
+  await dialog.locator('input[type=tel]').fill('+963944123456');
+  await dialog.getByRole('button', { name: 'Send verification code', exact: true }).click();
+  await expect(dialog.getByTestId('otp-input')).toBeVisible();
+  await page.route('**/v1/auth/config', (route) =>
+    route.fulfill({ json: { loginMode: 'both', otpChannel: 'email', whatsappAvailable: false } }),
+  );
+  await dialog.getByRole('button', { name: /New to BAmrak/ }).click();
+  await expect(dialog.getByTestId('auth-channel-email')).toBeVisible();
+  await expect(dialog.locator('input[type=tel]')).toHaveCount(0);
+  await expect(dialog.getByTestId('change-otp-channel')).toHaveCount(0);
+  await dialog.getByRole('textbox', { name: 'Full Name' }).fill('Sam Customer');
+  await dialog.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(dialog.locator('input[type=email]')).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(restricted).toEqual([]);
+});
+
 test('WhatsApp registration returns to confirmation and keeps the draft private to the verified account', async ({
   page,
 }) => {
