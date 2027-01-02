@@ -70,7 +70,11 @@ for (const channel of CHANNELS)
           const response = (status: number, body: unknown) =>
             route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
           if (pathname === '/v1/auth/config')
-            return response(200, { otpChannel: channel, whatsappAvailable: true });
+            return response(200, {
+              loginMode: channel,
+              otpChannel: channel,
+              whatsappAvailable: true,
+            });
           if (pathname === '/v1/auth/session') return response(200, null);
           if (pathname === '/v1/auth/me' || pathname === '/v1/auth/refresh')
             return response(401, { error: { code: 'UNAUTHORIZED' } });
@@ -94,6 +98,7 @@ for (const channel of CHANNELS)
         await page.goto('/login');
         await expect(page.getByTestId(`auth-hero-${app}`)).toBeVisible();
         await expect(page.getByTestId(`auth-channel-${channel}`)).toBeVisible();
+        await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
         await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
         if (channel === 'whatsapp') await assertPhoneControls(page, 'US');
         for (const width of WIDTHS) {
@@ -127,6 +132,7 @@ for (const channel of CHANNELS)
           .getByRole('button', { name: lang === 'ar' ? 'إنشاء حساب' : 'Sign Up', exact: true })
           .click();
         await expect(page.getByTestId(`auth-channel-${channel}`)).toBeVisible();
+        await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
         await page
           .getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', { exact: true })
           .fill(lang === 'ar' ? 'نورة أحمد' : 'Noura Ahmad');
@@ -237,7 +243,7 @@ test.describe('automatic country without coordinate lookup', () => {
           contentType: 'application/json',
           body: JSON.stringify(
             path === '/v1/auth/config'
-              ? { otpChannel: 'whatsapp', whatsappAvailable: true }
+              ? { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true }
               : path === '/v1/auth/session'
                 ? null
                 : { error: { code: 'UNAUTHORIZED' } },
@@ -246,6 +252,21 @@ test.describe('automatic country without coordinate lookup', () => {
       });
       await page.goto('/login');
       await expect(page.getByTestId('auth-hero-admin')).toBeVisible();
+      await assertPhoneControls(page, 'SE');
+      const toggle = page.getByTestId('change-otp-channel');
+      await expect(toggle).toHaveAccessibleName(
+        lang === 'ar' ? 'استخدام البريد الإلكتروني' : 'Use email',
+      );
+      await expect(page.locator('input[type="email"]')).toHaveCount(0);
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('input[type="tel"]')).toHaveCount(0);
+      await expect(page.locator('input[type="email"]')).toBeEditable();
+      await expect(toggle).toHaveAccessibleName(lang === 'ar' ? 'استخدام واتساب' : 'Use WhatsApp');
+      await page.setViewportSize({ width: 320, height: 844 });
+      await assertNoOverflow(page);
+      await toggle.click();
+      await expect(page.locator('input[type="email"]')).toHaveCount(0);
       await assertPhoneControls(page, 'SE');
       const country = page.getByTestId('dial-code-select');
       const phone = page.getByLabel(

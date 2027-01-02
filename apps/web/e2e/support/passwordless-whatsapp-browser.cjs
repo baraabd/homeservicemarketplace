@@ -202,7 +202,11 @@ async function run(data) {
   async function assertActualPolicy(response, channel) {
     expect(response.status()).toBe(200);
     expect(response.headers()['cache-control']).toContain('no-store');
-    expect(await response.json()).toEqual({ otpChannel: channel, whatsappAvailable: true });
+    expect(await response.json()).toEqual({
+      loginMode: channel,
+      otpChannel: channel,
+      whatsappAvailable: true,
+    });
   }
   async function retryActualPolicy(page, lang, channel, interruption) {
     // Only the failure was intercepted. The keyboard retry must read the
@@ -215,6 +219,12 @@ async function run(data) {
     await page.keyboard.press('Enter');
     await assertActualPolicy(await recovered, channel);
   }
+  async function expectNoMethod(page) {
+    await expect(page.locator('input[type="email"],input[type="tel"]')).toHaveCount(0);
+    await expect(page.getByTestId('auth-channel-whatsapp')).toHaveCount(0);
+    await expect(page.getByTestId('auth-channel-email')).toHaveCount(0);
+    await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
+  }
   async function recoverInitialPolicy(page, role, lang, channel = 'whatsapp') {
     const copy = policyCopy(lang);
     const interruption = await interruptConfiguration(page, true);
@@ -223,24 +233,19 @@ async function run(data) {
         `${data.web}/login?${new URLSearchParams({ returnTo: data.actors[role].path })}`,
       );
       await expect.poll(interruption.requestCount).toBeGreaterThan(0);
-      await selectedPhone(page, role, lang);
+      await expect(page.getByTestId(`auth-hero-${role}`)).toBeVisible();
       await expect(page.getByRole('status').filter({ hasText: copy.pending })).toBeVisible();
-      await expect(page.getByTestId('dial-code-select')).toHaveValue('US');
-      await expect(page.getByTestId('selected-country-flag')).toHaveAttribute('data-country', 'US');
       const phone = page.locator('input[type="tel"]');
       const send = page.getByRole('button', { name: copy.send, exact: true });
-      await expect(phone).toBeEditable();
-      await phone.fill(data.actors[role].phone);
-      await phone.press('Enter');
-      await expect(send).toBeDisabled();
+      await expectNoMethod(page);
+      await expect(send).toHaveCount(0);
       expect(interruption.credentialPosts).toEqual([]);
       await snapshot(page, `${role}-${lang}-${channel}-policy-pending`);
 
       interruption.release();
       await expect(page.getByRole('alert').filter({ hasText: copy.unavailable })).toBeVisible();
-      await expect(phone).toHaveValue(data.actors[role].phone);
-      await expect(send).toBeDisabled();
-      await phone.press('Enter');
+      await expectNoMethod(page);
+      await expect(send).toHaveCount(0);
       expect(interruption.credentialPosts).toEqual([]);
       if (channel === 'whatsapp') {
         for (const width of [320, 390, 430, 768, 1024, 1440]) {
@@ -266,6 +271,13 @@ async function run(data) {
       await expect(page.getByRole('alert').filter({ hasText: copy.unavailable })).toHaveCount(0);
       if (channel === 'whatsapp') {
         await selectedPhone(page, role, lang);
+        await expect(page.getByTestId('dial-code-select')).toHaveValue('US');
+        await expect(page.getByTestId('selected-country-flag')).toHaveAttribute(
+          'data-country',
+          'US',
+        );
+        await expect(phone).toBeEditable();
+        await phone.fill(data.actors[role].phone);
         await expect(phone).toHaveValue(data.actors[role].phone);
         await expect(send).toBeEnabled();
       } else {
@@ -280,6 +292,7 @@ async function run(data) {
         await snapshot(page, `${role}-${lang}-saved-email-policy-recovered`);
       }
       expect(interruption.credentialPosts).toEqual([]);
+      await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
       configurationRecovery.push({
         role,
         language: lang,
@@ -312,7 +325,7 @@ async function run(data) {
       await expect(page).toHaveURL(`${data.web}/signup`);
       await expect.poll(interruption.requestCount).toBeGreaterThan(0);
       await expect(page.getByRole('status').filter({ hasText: copy.pending })).toBeVisible();
-      await expect(page.getByTestId('auth-channel-whatsapp')).toBeVisible();
+      await expectNoMethod(page);
       await expect(page.locator('html')).toHaveAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
       const name = page.getByLabel(lang === 'ar' ? 'الاسم الكامل' : 'Full Name', { exact: true });
       const phone = page.locator('input[type="tel"]');
@@ -321,11 +334,8 @@ async function run(data) {
         exact: true,
       });
       await expect(name).toBeEditable();
-      await expect(phone).toBeEditable();
-      await expect(page.getByTestId('dial-code-select')).toHaveValue('US');
       await name.fill(fullName);
-      await phone.fill(data.actors[role].phone);
-      await phone.press('Enter');
+      await name.press('Enter');
       await expect(next).toBeDisabled();
       expect(interruption.credentialPosts).toEqual([]);
       await snapshot(page, `signup-${role}-${lang}-policy-pending`);
@@ -334,7 +344,7 @@ async function run(data) {
       const unavailable = page.getByRole('alert').filter({ hasText: copy.unavailable });
       await expect(unavailable).toBeVisible();
       await expect(name).toHaveValue(fullName);
-      await expect(phone).toHaveValue(data.actors[role].phone);
+      await expectNoMethod(page);
       await expect(next).toBeDisabled();
       for (const width of [320, 390, 430, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 844 });
@@ -342,8 +352,7 @@ async function run(data) {
         if (width === 320 || width === 390) {
           await unavailable.scrollIntoViewIfNeeded();
           await snapshot(page, `signup-${role}-${lang}-policy-unavailable-${width}`);
-          await phone.scrollIntoViewIfNeeded();
-          await expect(phone).toBeInViewport();
+          await next.scrollIntoViewIfNeeded();
           await expect(next).toBeInViewport();
           await snapshot(page, `signup-${role}-${lang}-policy-unavailable-fields-${width}`);
         }
@@ -362,6 +371,10 @@ async function run(data) {
       await retryActualPolicy(page, lang, 'whatsapp', interruption);
       await expect(unavailable).toHaveCount(0);
       await expect(name).toHaveValue(fullName);
+      await expect(page.getByTestId('dial-code-select')).toHaveValue('US');
+      await expect(page.getByTestId('change-otp-channel')).toHaveCount(0);
+      await expect(phone).toBeEditable();
+      await phone.fill(data.actors[role].phone);
       await expect(phone).toHaveValue(data.actors[role].phone);
       await expect(next).toBeEnabled();
       expect(interruption.credentialPosts).toEqual([]);
@@ -982,6 +995,39 @@ async function run(data) {
     await verify(email.page, await rpc('emailCode'));
     expect((await probe(email.page, '/v1/auth/me')).status).toBe(200);
     mark('email-method-isolated');
+
+    // Save the third mode through the same screen and exercise both choices
+    // against the real public configuration across the three entry points.
+    const dualOption = admin.locator('input[name="auth-channel"][value="both"]');
+    await dualOption.check();
+    const dualSaved = responseTo(admin, '/v1/admin/settings', 'PATCH');
+    await admin.getByRole('button', { name: 'Save changes', exact: true }).click();
+    expect((await dualSaved).status()).toBe(200);
+    expect(await rpc('policyEvidence')).toMatchObject({ value: 'both', history: 2 });
+    await admin.reload();
+    await expect(dualOption).toBeChecked();
+    for (const lang of ['en', 'ar']) {
+      const duo = await newPage(lang, 320);
+      for (const role of Object.keys(data.actors)) {
+        const { page } = duo;
+        await page.goto(
+          `${data.web}/login?${new URLSearchParams({ returnTo: data.actors[role].path })}`,
+        );
+        await selectedPhone(page, role, lang);
+        const change = page.getByTestId('change-otp-channel');
+        await change.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.locator('input[type=email]')).toBeEditable();
+        await expect(page.locator('input[type=tel]')).toHaveCount(0);
+        await noOverflow(page);
+        await change.click();
+        await selectedPhone(page, role, lang);
+        await noOverflow(page);
+        await snapshot(page, `${role}-dual-${lang}`);
+      }
+      await duo.context.close();
+    }
+    mark('admin-both-methods-and-keyboard-switch');
     // OTP submission above uses keyboard Enter against the real code field.
     mark('accessibility-and-keyboard');
     expect(pageErrors).toEqual([]);

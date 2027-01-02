@@ -59,10 +59,17 @@ const unavailable = 'The sign-in service is temporarily unavailable. Please try 
 const providerUnavailable =
   'WhatsApp verification is temporarily unavailable. Please try again later.';
 
+function expectNoMethod() {
+  expect(screen.queryByTestId('auth-channel-email')).toBeNull();
+  expect(screen.queryByTestId('auth-channel-whatsapp')).toBeNull();
+  expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+  expect(document.querySelector('input[type="tel"],input[type="email"]')).toBeNull();
+}
+
 describe('server-selected authentication channel', () => {
   for (const app of ['seeker', 'provider', 'admin'] as const)
     it.each(['en', 'ar'] as const)(
-      `shows the default WhatsApp form for ${app} in %s while ignoring an unconfirmed email cache`,
+      `waits for policy for ${app} in %s without flashing either method from cache or defaults`,
       async (lang) => {
         localStorage.setItem('hsm.lang', lang);
         const client = createAuthQueryClient();
@@ -78,45 +85,36 @@ describe('server-selected authentication channel', () => {
             }),
         );
         open('/login', app, client);
-        const phone = screen.getByLabelText(
-          lang === 'ar' ? 'رقم الهاتف المسجل في واتساب' : 'WhatsApp phone number',
-        );
-        const country = screen.getByTestId('dial-code-select');
         const toggle = screen.getByTestId('lang-toggle');
-        const send = screen.getByRole('button', {
-          name: lang === 'ar' ? 'إرسال رمز التحقق' : 'Send verification code',
-        });
         expect(screen.getByTestId(`auth-hero-${app}`)).toBeVisible();
-        expect(screen.getByTestId('auth-channel-whatsapp')).toBeVisible();
+        expectNoMethod();
         expect(
           screen.getByText(
             lang === 'ar' ? 'جارٍ تجهيز تسجيل الدخول…' : 'Preparing secure sign in…',
           ),
         ).toHaveAttribute('role', 'status');
-        expect(phone).toBeEnabled();
-        expect(country).toBeEnabled();
-        expect(send).toBeDisabled();
-        expect(document.querySelector('input[type="email"]')).toBeNull();
-        fireEvent.change(country, { target: { value: 'SE' } });
-        fireEvent.change(phone, { target: { value: '701234567' } });
-        act(() => phone.focus());
-        fireEvent.click(send);
         expect(mock.history.post).toHaveLength(0);
-
         await waitFor(() => expect(resolvePolicy).toBeDefined());
         await act(async () => {
-          resolvePolicy([200, { otpChannel: 'whatsapp', whatsappAvailable: true }]);
+          resolvePolicy([
+            200,
+            { loginMode: 'whatsapp', otpChannel: 'whatsapp', whatsappAvailable: true },
+          ]);
         });
-        await waitFor(() => expect(send).toBeEnabled());
-        expect(screen.getByDisplayValue('701234567')).toBe(phone);
-        expect(phone).toHaveFocus();
-        expect(country).toHaveValue('SE');
+        expect(await screen.findByTestId('auth-channel-whatsapp')).toBeVisible();
+        expect(
+          screen.getByLabelText(
+            lang === 'ar' ? 'رقم الهاتف المسجل في واتساب' : 'WhatsApp phone number',
+          ),
+        ).toBeEnabled();
+        expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+        expect(document.querySelector('input[type="email"]')).toBeNull();
         expect(screen.getByTestId('lang-toggle')).toBe(toggle);
         expect(mock.history.post).toHaveLength(0);
       },
     );
 
-  it('keeps the phone draft and focus through failure and explicit retry before accepting fresh email policy', async () => {
+  it('keeps both methods hidden through failure and explicit retry before accepting fresh email policy', async () => {
     const client = createAuthQueryClient();
     client.setQueryData(AUTH_CONFIG_QUERY_KEY, { otpChannel: 'email', whatsappAvailable: true });
     mock.onGet('/v1/auth/config').replyOnce(503, {});
@@ -129,21 +127,14 @@ describe('server-selected authentication channel', () => {
     );
     open('/login', 'seeker', client);
     expect(await screen.findByRole('alert')).toHaveTextContent(unavailable);
-    const phone = screen.getByLabelText('WhatsApp phone number');
-    fireEvent.change(phone, { target: { value: '+966501234567' } });
-    expect(screen.getByRole('button', { name: 'Send verification code' })).toBeDisabled();
+    expectNoMethod();
     expect(screen.queryByText(providerUnavailable)).toBeNull();
-    expect(document.querySelector('input[type="email"]')).toBeNull();
     const retry = screen.getByRole('button', { name: 'Try again' });
     expect(retry).toHaveAttribute('data-tone', 'seeker');
     expect(retry).toHaveClass('h-12', 'bg-amber-700');
     fireEvent.click(retry);
     await screen.findByText('Preparing secure sign in…');
-    act(() => phone.focus());
-    expect(screen.getByLabelText('WhatsApp phone number')).toBe(phone);
-    expect(phone).toHaveValue('+966501234567');
-    expect(phone).toHaveFocus();
-    expect(screen.getByRole('button', { name: 'Send verification code' })).toBeDisabled();
+    expectNoMethod();
     expect(mock.history.post).toHaveLength(0);
     await act(async () => {
       resolvePolicy([200, { otpChannel: 'email', whatsappAvailable: false }]);
@@ -171,12 +162,8 @@ describe('server-selected authentication channel', () => {
 
       open('/login', 'provider', client);
       expect(await screen.findByRole('alert')).toHaveTextContent(unavailable);
-      expect(screen.getByLabelText('WhatsApp phone number')).toBeEnabled();
+      expectNoMethod();
       expect(screen.queryByText(providerUnavailable)).toBeNull();
-      expect(document.querySelector('input[type="email"]')).toBeNull();
-      const send = screen.getByRole('button', { name: 'Send verification code' });
-      expect(send).toBeDisabled();
-      fireEvent.click(send);
       expect(mock.history.get.filter((item) => item.url === '/v1/auth/config')).toHaveLength(1);
       expect(mock.history.post).toHaveLength(0);
 
@@ -201,19 +188,13 @@ describe('server-selected authentication channel', () => {
     );
     expect(document.documentElement).toHaveAttribute('lang', 'ar');
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
-    const phone = screen.getByLabelText('رقم الهاتف المسجل في واتساب');
-    fireEvent.change(screen.getByTestId('dial-code-select'), { target: { value: 'SY' } });
-    fireEvent.change(phone, { target: { value: '912345678' } });
-    expect(phone).toBeEnabled();
-
+    expectNoMethod();
     fireEvent.click(screen.getByTestId('lang-toggle'));
     expect(screen.getByRole('alert')).toHaveTextContent(
       'The sign-in service is temporarily unavailable. Please try again shortly.',
     );
     fireEvent.click(screen.getByTestId('lang-toggle'));
-    expect(screen.getByLabelText('رقم الهاتف المسجل في واتساب')).toBe(phone);
-    expect(phone).toHaveValue('912345678');
-    expect(screen.getByTestId('dial-code-select')).toHaveValue('SY');
+    expectNoMethod();
     expect(mock.history.get.filter((item) => item.url === '/v1/auth/config')).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
@@ -221,9 +202,7 @@ describe('server-selected authentication channel', () => {
     expect(screen.getByTestId('auth-hero-admin')).toBeVisible();
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
     expect(document.querySelector('input[type="tel"]')).not.toBeNull();
-    expect(screen.getByLabelText('رقم الهاتف المسجل في واتساب')).toBe(phone);
-    expect(phone).toHaveValue('912345678');
-    expect(screen.getByTestId('dial-code-select')).toHaveValue('SY');
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
     expect(document.querySelector('input[type="email"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'إرسال رمز التحقق', exact: true })).toBeDisabled();
     expect(mock.history.get.filter((item) => item.url === '/v1/auth/config')).toHaveLength(2);
@@ -274,11 +253,9 @@ describe('server-selected authentication channel', () => {
           .onGet('/v1/auth/config')
           .reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
         open('/signup', app);
-        const phone = await screen.findByLabelText(
-          lang === 'ar' ? 'رقم الهاتف المسجل في واتساب' : 'WhatsApp phone number',
-        );
-        setInput('input[type="text"]', 'Noura Ahmad');
-        fireEvent.change(phone, { target: { value: '+966501234567' } });
+        const name = await screen.findByLabelText(lang === 'ar' ? 'الاسم الكامل' : 'Full Name');
+        fireEvent.change(name, { target: { value: 'Noura Ahmad' } });
+        expectNoMethod();
         const next = screen.getByRole('button', { name: lang === 'ar' ? 'التالي' : 'Next' });
         expect(next).toBeDisabled();
         fireEvent.click(next);
@@ -286,17 +263,21 @@ describe('server-selected authentication channel', () => {
         await act(async () => resolvePolicy([503, {}]));
         await screen.findByRole('alert');
         expect(screen.getByDisplayValue('Noura Ahmad')).toBeInTheDocument();
-        expect(screen.getByDisplayValue('+966501234567')).toBe(phone);
+        expectNoMethod();
         expect(next).toBeDisabled();
         const retry = screen.getByRole('button', {
           name: lang === 'ar' ? 'إعادة المحاولة' : 'Try again',
         });
         expect(retry).toHaveAttribute('data-tone', app);
         fireEvent.click(retry);
-        act(() => phone.focus());
+        act(() => name.focus());
+        const phone = await screen.findByLabelText(
+          lang === 'ar' ? 'رقم الهاتف المسجل في واتساب' : 'WhatsApp phone number',
+        );
+        expect(screen.getByDisplayValue('Noura Ahmad')).toBe(name);
+        expect(name).toHaveFocus();
+        fireEvent.change(phone, { target: { value: '+966501234567' } });
         await waitFor(() => expect(next).toBeEnabled());
-        expect(screen.getByDisplayValue('+966501234567')).toBe(phone);
-        expect(phone).toHaveFocus();
         expect(mock.history.post).toHaveLength(0);
         fireEvent.click(next);
         await screen.findByRole('checkbox');
@@ -317,7 +298,8 @@ describe('server-selected authentication channel', () => {
       mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: true });
       mock.onPost('/v1/auth/login').reply(202, challenge);
       open('/login', app);
-      await screen.findByTestId(`auth-hero-${app}`);
+      await screen.findByTestId('auth-channel-whatsapp');
+      expect(screen.queryByTestId('change-otp-channel')).toBeNull();
       expect(document.querySelector('input[type="email"]')).toBeNull();
       setInput('input[type="tel"]', '+966501234567');
       await waitFor(() =>
@@ -341,11 +323,50 @@ describe('server-selected authentication channel', () => {
       expect(screen.getByTestId('otp-countdown')).toHaveTextContent('05:00');
     });
 
-  it('carries an explicit WhatsApp choice into signup under the email default', async () => {
-    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: true });
+  it.each(['en', 'ar'] as const)(
+    'shows a reversible alternative only in both mode (%s)',
+    async (lang) => {
+      localStorage.setItem('hsm.lang', lang);
+      mock.onGet('/v1/auth/config').reply(200, {
+        loginMode: 'both',
+        otpChannel: 'whatsapp',
+        whatsappAvailable: true,
+      });
+      open('/login');
+      await screen.findByTestId('auth-channel-whatsapp');
+      setInput('input[type="tel"]', '+966501234567');
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: lang === 'ar' ? 'استخدام البريد الإلكتروني' : 'Use email',
+        }),
+      );
+      expect(document.querySelector('input[type="tel"]')).toBeNull();
+      setInput('input[type="email"]', 'draft@example.test');
+      fireEvent.click(
+        screen.getByRole('button', { name: lang === 'ar' ? 'استخدام واتساب' : 'Use WhatsApp' }),
+      );
+      expect(screen.getByDisplayValue('+966501234567')).toBeVisible();
+      expect(document.querySelector('input[type="email"]')).toBeNull();
+      fireEvent.click(screen.getByTestId('change-otp-channel'));
+      expect(screen.getByDisplayValue('draft@example.test')).toBeVisible();
+      fireEvent.click(
+        screen.getByRole('button', { name: lang === 'ar' ? 'إنشاء حساب' : 'Sign Up' }),
+      );
+      await screen.findByLabelText(lang === 'ar' ? 'الاسم الكامل' : 'Full Name');
+      await screen.findByTestId('auth-channel-email');
+      fireEvent.click(screen.getByTestId('change-otp-channel'));
+      expect(screen.getByTestId('auth-channel-whatsapp')).toBeVisible();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it('carries the authorized WhatsApp contact into signup in dual mode without persisting it', async () => {
+    mock
+      .onGet('/v1/auth/config')
+      .reply(200, { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true });
     mock.onPost('/v1/auth/login').reply(202, challenge);
     open('/login');
-    fireEvent.click(await screen.findByRole('button', { name: 'Use WhatsApp' }));
+    await screen.findByTestId('auth-channel-whatsapp');
     setInput('input[type="tel"]', '+966501234567');
     fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
     fireEvent.click(await screen.findByTestId('otp-start-signup'));
@@ -355,36 +376,61 @@ describe('server-selected authentication channel', () => {
     expect(JSON.stringify([sessionStorage, localStorage])).not.toContain('966501234567');
   });
 
-  it('discards a WhatsApp preference if fresh signup policy disallows delivery', async () => {
-    mock.onGet('/v1/auth/config').replyOnce(200, { otpChannel: 'email', whatsappAvailable: true });
-    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'email', whatsappAvailable: false });
+  it.each(['email', 'whatsapp'] as const)(
+    'ignores a stale choice when signup becomes %s only',
+    async (mode) => {
+      mock
+        .onGet('/v1/auth/config')
+        .replyOnce(200, { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true });
+      mock
+        .onGet('/v1/auth/config')
+        .reply(200, { loginMode: mode, otpChannel: mode, whatsappAvailable: true });
+      open('/login');
+      const toggle = await screen.findByTestId('change-otp-channel');
+      if (mode === 'whatsapp') fireEvent.click(toggle);
+      fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
+      await screen.findByLabelText('Full Name');
+      await screen.findByTestId(`auth-channel-${mode}`);
+      expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+      expect(mock.history.post).toHaveLength(0);
+    },
+  );
+
+  it('does not silently enable email during a WhatsApp-only outage', async () => {
+    mock
+      .onGet('/v1/auth/config')
+      .reply(200, { loginMode: 'whatsapp', otpChannel: 'whatsapp', whatsappAvailable: false });
     open('/login');
-    fireEvent.click(await screen.findByRole('button', { name: 'Use WhatsApp' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
-    await screen.findByLabelText('Full Name');
-    await screen.findByTestId('auth-channel-email');
+    await screen.findByText(providerUnavailable);
+    expect(screen.getByRole('button', { name: 'Send verification code' })).toBeDisabled();
     expect(screen.queryByTestId('change-otp-channel')).toBeNull();
-    expect(mock.history.post).toHaveLength(0);
+    expect(document.querySelector('input[type="email"]')).toBeNull();
   });
 
-  it('offers email during a WhatsApp outage', async () => {
-    mock.onGet('/v1/auth/config').reply(200, { otpChannel: 'whatsapp', whatsappAvailable: false });
+  it('uses only email when dual mode has no ready WhatsApp provider', async () => {
+    mock
+      .onGet('/v1/auth/config')
+      .reply(200, { loginMode: 'both', otpChannel: 'email', whatsappAvailable: false });
     open('/login');
-    await screen.findByText(
-      'WhatsApp verification is temporarily unavailable. Please try again later.',
-    );
-    expect(screen.getByRole('button', { name: 'Send verification code' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Use email' }));
-    expect(screen.getByLabelText('Email Address')).toHaveAttribute(
+    expect(await screen.findByLabelText('Email Address')).toHaveAttribute(
       'autocomplete',
       'username webauthn',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
-    await screen.findByLabelText('Full Name');
-    await screen.findByTestId('auth-channel-email');
-    expect(screen.queryByLabelText('WhatsApp phone number')).toBeNull();
-    expect(mock.history.post).toHaveLength(0);
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+    expect(document.querySelector('input[type="tel"]')).toBeNull();
   });
+
+  it.each(['sms', null, 'whatsapp'])(
+    'rejects invalid or conflicting loginMode %s',
+    async (loginMode) => {
+      mock
+        .onGet('/v1/auth/config')
+        .reply(200, { loginMode, otpChannel: 'email', whatsappAvailable: true });
+      open('/login');
+      expect(await screen.findByRole('alert')).toHaveTextContent(unavailable);
+      expectNoMethod();
+    },
+  );
 
   it.each(['seeker', 'provider', 'admin'] as const)(
     'uses email alone for %s under email policy',
@@ -397,7 +443,7 @@ describe('server-selected authentication channel', () => {
       await screen.findByTestId('auth-channel-email');
       expect(screen.getByTestId(`auth-hero-${app}`)).toBeVisible();
       expect(document.querySelector('input[type="tel"]')).toBeNull();
-      expect(screen.queryByRole('button', { name: /WhatsApp account/i })).toBeNull();
+      expect(screen.queryByTestId('change-otp-channel')).toBeNull();
       setInput('input[type="email"]', 'a@example.test');
       fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
       await screen.findByText('Verify your email');
@@ -646,7 +692,96 @@ describe('server-selected authentication channel', () => {
       },
     );
 
-  it('keeps an issued WhatsApp challenge and partial code during an admin policy change', async () => {
+  it.each(['verify-otp', 'resend-otp'] as const)(
+    'rejects cached settings after %s refuses a previously permitted OTP',
+    async (endpoint) => {
+      mock.onGet('/v1/auth/config').replyOnce(200, {
+        loginMode: 'both',
+        otpChannel: 'whatsapp',
+        whatsappAvailable: true,
+      });
+      mock.onGet('/v1/auth/config').replyOnce(503, {});
+      mock
+        .onGet('/v1/auth/config')
+        .reply(200, { loginMode: 'email', otpChannel: 'email', whatsappAvailable: true });
+      mock.onPost('/v1/auth/login').reply(202, challenge);
+      mock.onPost(`/v1/auth/${endpoint}`).reply(409, { error: { code: 'AUTH_CHANNEL_CHANGED' } });
+      open('/login');
+      fireEvent.change(await screen.findByLabelText('WhatsApp phone number'), {
+        target: { value: '+966501234567' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+      const code = await screen.findByTestId('otp-input');
+      if (endpoint === 'verify-otp') fireEvent.change(code, { target: { value: '123456' } });
+      fireEvent.click(
+        screen.getByRole('button', { name: endpoint === 'verify-otp' ? 'Confirm' : 'Resend code' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent(unavailable);
+      expect(screen.queryByTestId('otp-input')).toBeNull();
+      expectNoMethod();
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByTestId('auth-channel-email');
+      expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+      expect(mock.history.post.map((request) => request.url)).toEqual([
+        '/v1/auth/login',
+        `/v1/auth/${endpoint}`,
+      ]);
+    },
+  );
+
+  it('keeps a permitted proof when only delivery readiness changes, then uses email for new requests', async () => {
+    const client = createAuthQueryClient();
+    mock
+      .onGet('/v1/auth/config')
+      .replyOnce(200, { loginMode: 'both', otpChannel: 'whatsapp', whatsappAvailable: true });
+    mock
+      .onGet('/v1/auth/config')
+      .reply(200, { loginMode: 'both', otpChannel: 'email', whatsappAvailable: false });
+    mock.onPost('/v1/auth/login').reply(202, challenge);
+    open('/login', 'seeker', client);
+    fireEvent.change(await screen.findByLabelText('WhatsApp phone number'), {
+      target: { value: '+966501234567' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send verification code' }));
+    const code = await screen.findByTestId('otp-input');
+    fireEvent.change(code, { target: { value: '123' } });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
+    });
+    await waitFor(() => expect(screen.queryByTestId('otp-start-signup')).toBeNull());
+    expect(screen.getByTestId('otp-input')).toBe(code);
+    expect(code).toHaveValue('123');
+    fireEvent.click(screen.getByRole('button', { name: 'Start sign-in again' }));
+    await screen.findByTestId('auth-channel-email');
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+  });
+
+  it('discards an old signup proof when the server withdraws the selected channel', async () => {
+    mock
+      .onGet('/v1/auth/config')
+      .replyOnce(200, { loginMode: 'whatsapp', otpChannel: 'whatsapp', whatsappAvailable: true });
+    mock
+      .onGet('/v1/auth/config')
+      .reply(200, { loginMode: 'email', otpChannel: 'email', whatsappAvailable: true });
+    mock.onPost('/v1/auth/register').reply(202, challenge);
+    mock.onPost('/v1/auth/verify-otp').reply(409, { error: { code: 'AUTH_CHANNEL_CHANGED' } });
+    open('/signup');
+    await screen.findByTestId('auth-channel-whatsapp');
+    setInput('input[type="text"]', 'Ada Lovelace');
+    setInput('input[type="tel"]', '+966501234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(await screen.findByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+    fireEvent.change(await screen.findByTestId('otp-input'), { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByTestId('auth-channel-email');
+    expect(screen.queryByTestId('otp-input')).toBeNull();
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(mock.history.post).toHaveLength(2);
+  });
+
+  it('drops the disallowed proof and partial code when a fresh policy restricts the form to email', async () => {
     const client = createAuthQueryClient();
     mock
       .onGet('/v1/auth/config')
@@ -675,20 +810,11 @@ describe('server-selected authentication channel', () => {
     await act(async () => {
       await client.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY });
     });
-    expect(screen.getByText('Check WhatsApp')).toBeVisible();
-    expect(screen.getByTestId('otp-input')).toBe(codeInput);
-    expect(codeInput).toHaveValue('123');
-    expect(document.querySelector('input[type="email"]')).toBeNull();
-    fireEvent.change(codeInput, { target: { value: '123456' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() =>
-      expect(
-        mock.history.post.filter((request) => request.url === '/v1/auth/verify-otp'),
-      ).toHaveLength(1),
-    );
-    expect(
-      JSON.parse(mock.history.post.find((request) => request.url === '/v1/auth/verify-otp')!.data),
-    ).toEqual({ challengeId: challenge.challengeId, code: '123456' });
-    expect(mock.history.post.filter((request) => request.url === '/v1/auth/login')).toHaveLength(1);
+    await screen.findByTestId('auth-channel-email');
+    expect(screen.queryByText('Check WhatsApp')).toBeNull();
+    expect(screen.queryByTestId('otp-input')).toBeNull();
+    expect(screen.queryByTestId('change-otp-channel')).toBeNull();
+    expect(screen.getByLabelText('Email Address')).toHaveValue('');
+    expect(mock.history.post.map((request) => request.url)).toEqual(['/v1/auth/login']);
   });
 });

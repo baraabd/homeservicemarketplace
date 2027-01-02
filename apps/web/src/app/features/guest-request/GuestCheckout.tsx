@@ -5,7 +5,6 @@ import type { MeResponse } from '@homeservicemarketplace/contracts';
 import { ChevronLeft, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../../lib/auth-provider';
 import { AUTH_EXPERIENCES } from '../../../lib/auth-experience';
-import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
 import { LoginScreen } from '../../components/auth/AuthScreens';
 import { AuthConfigurationGate } from '../../components/auth/AuthConfigurationGate';
 import { useLang } from '../../i18n/LanguageContext';
@@ -108,7 +107,6 @@ export default function GuestCheckout({
               }
               onOtpVerify={verify}
               onOtpResend={resendOtp}
-              onChannelChanged={() => client.invalidateQueries({ queryKey: AUTH_CONFIG_QUERY_KEY })}
               onSignUp={(phone) => setSignup({ phone })}
             />
           </section>

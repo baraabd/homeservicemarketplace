@@ -41,7 +41,7 @@ Sources: [country suggestion](../../apps/web/src/lib/phone-country.ts),
 ## Identify which service is unavailable
 
 The browser reads `GET /v1/auth/config` before authorizing a new sign-in
-request. It keeps the default phone form visible while that policy is unknown.
+request. It waits for a confirmed policy before showing either contact field.
 
 | Displayed state                                                     | Meaning                                                                                                                                                                     | Next check                                                                             |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -52,14 +52,14 @@ Missing provider configuration alone does not make the public policy fail.
 The API can correctly return HTTP 200 with this body:
 
 ```json
-{ "otpChannel": "whatsapp", "whatsappAvailable": false }
+{ "loginMode": "whatsapp", "otpChannel": "whatsapp", "whatsappAvailable": false }
 ```
 
 `whatsappAvailable` describes local provider configuration, not live provider
 authorization or a delivery receipt. An unavailable settings database or an
 invalid saved channel is not silently treated as an absent preference.
 
-The send action is disabled and guarded while policy is unconfirmed, and when
+The send action is hidden until policy is confirmed and disabled when
 WhatsApp is selected but unavailable. A screenshot of that state cannot identify
 the underlying network failure.
 
@@ -129,9 +129,9 @@ Sources: [API-origin resolver](../../scripts/dev/api-endpoint.cjs),
 
 ## Select the channel and configure its provider separately
 
-The persisted `auth.otpChannel` selects `whatsapp` or `email`. An absent
-preference defaults to WhatsApp; an administrator's explicit selection remains
-authoritative. `WHATSAPP_PROVIDER` chooses the transport for the WhatsApp
+The persisted `auth.otpChannel` selects `whatsapp`, `email` or `both`. An absent
+setting allows both and starts with WhatsApp if configured. A single value
+restricts access to that method. `WHATSAPP_PROVIDER` chooses the transport for the WhatsApp
 channel and does not override a saved email choice.
 
 The API guards administrator changes: selecting WhatsApp requires configured

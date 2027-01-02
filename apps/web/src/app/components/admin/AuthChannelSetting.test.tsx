@@ -38,7 +38,7 @@ vi.mock('../../../lib/auth-contact-api', async (importOriginal) => ({
   verifyContact: state.verify,
 }));
 
-function show(lang = 'en', value = 'email') {
+function show(lang = 'en', value = 'email', savedValue = 'email') {
   const change = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // AuthProvider owns this query in the app; keep its proof distinct from the mocked view.
@@ -55,7 +55,7 @@ function show(lang = 'en', value = 'email') {
       <LanguageProvider>
         <AuthChannelSetting
           value={value}
-          savedValue="email"
+          savedValue={savedValue}
           onChange={change}
           disabled={false}
           lang={lang}
@@ -85,25 +85,64 @@ beforeEach(() => {
   state.verify.mockResolvedValue(undefined);
 });
 describe('Authentication channel settings', () => {
-  it('explains the WhatsApp default while retaining an explicitly saved email selection', async () => {
+  it('labels three exclusive choices and describes which one is in effect', async () => {
     const { change } = show();
-    await screen.findByText(/Your verified number/);
-    expect(screen.getByText('Platform default')).toBeVisible();
-    expect(screen.getByText(/WhatsApp is the initial choice/)).toHaveTextContent(
-      'users can still choose any available method',
+    const group = screen.getByRole('group', { name: 'Choose a sign-in method' });
+    expect(group).toHaveAccessibleDescription(/customer and professional sign-up/);
+    const email = screen.getByRole('radio', { name: 'Email only' });
+    await waitFor(() => expect(email).toBeEnabled());
+    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect(screen.getAllByRole('radio', { checked: true })).toEqual([email]);
+    expect(email).toHaveAccessibleDescription(/Current setting/);
+    expect(screen.getByRole('radio', { name: 'WhatsApp only' })).toBeEnabled();
+    expect(screen.getByRole('radio', { name: 'WhatsApp or email' })).toHaveAccessibleDescription(
+      /switch to email/,
     );
-    expect(screen.getByText(/The saved channel is the default sign-in method/)).toHaveTextContent(
-      'verified contact for the selected channel',
-    );
-    expect(screen.getByText(/Phone → WhatsApp code → Sign in/)).toBeVisible();
-    expect(screen.getByRole('radio', { name: /^Email/ })).toBeChecked();
-    expect(screen.getByRole('radio', { name: /WhatsApp/ })).not.toBeChecked();
     expect(change).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [true, false],
+    [false, true],
+    [true, true],
+    [false, false],
+  ])(
+    'allows both methods with at least one verified contact (email %s, phone %s)',
+    async (email, phone) => {
+      state.emailVerified = email;
+      state.verified = phone;
+      const { change } = show();
+      const both = screen.getByRole('radio', { name: 'WhatsApp or email' });
+      await waitFor(() => expect(screen.queryByText('Checking sign-in methods…')).toBeNull());
+      if (email || phone) {
+        expect(both).toBeEnabled();
+        fireEvent.click(both);
+        expect(change).toHaveBeenCalledExactlyOnceWith('both');
+      } else {
+        expect(both).toBeDisabled();
+        expect(both).toHaveAccessibleDescription(/Verify your contact first/);
+        expect(change).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('disables choices until readiness has been loaded successfully', async () => {
+    state.configFails = true;
+    const { change } = show();
+    await screen.findByText('Could not load sign-in settings.');
+    for (const option of screen.getAllByRole('radio')) expect(option).toBeDisabled();
+    state.configFails = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'WhatsApp or email' })).toBeEnabled(),
+    );
+    expect(change).not.toHaveBeenCalled();
+  });
+
   it('changes the draft only and explains the unsaved selection', async () => {
     const { change } = show();
-    const radio = await screen.findByRole('radio', { name: /WhatsApp/ });
-    await screen.findByText(/Your verified number/);
+    const radio = await screen.findByRole('radio', { name: 'WhatsApp only' });
+    await waitFor(() => expect(radio).toBeEnabled());
     fireEvent.click(radio);
     expect(change).toHaveBeenCalledWith('whatsapp');
     expect(screen.getByRole('radio', { name: /^Email/ })).toBeChecked();
@@ -111,23 +150,49 @@ describe('Authentication channel settings', () => {
   it('keeps WhatsApp unavailable without a configured provider', async () => {
     state.available = false;
     const { change } = show();
-    await screen.findByText(/first configure WhatsApp Business/);
-    const radio = screen.getByRole('radio', { name: /WhatsApp/ });
+    await screen.findByText(/configure the verification service/);
+    const radio = screen.getByRole('radio', { name: 'WhatsApp only' });
     expect(radio).toBeDisabled();
-    fireEvent.click(radio);
+    const both = screen.getByRole('radio', { name: 'WhatsApp or email' });
+    expect(both).toBeDisabled();
+    expect(both).toHaveAccessibleDescription(/WhatsApp not configured/);
+    expect(screen.getByRole('radio', { name: 'Email only' })).toBeEnabled();
+    expect(change).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['both', 'Only email sign-in is available until WhatsApp is restored.'],
+    [
+      'whatsapp',
+      'Sign-in codes cannot be sent right now. Restore WhatsApp or enable email sign-in.',
+    ],
+  ])('reflects the effective %s policy when WhatsApp is unavailable', async (mode, message) => {
+    state.available = false;
+    const { change } = show('en', mode, mode);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByRole('radio', { checked: true })).toHaveAttribute('value', mode);
+    expect(screen.getByRole('radio', { name: 'Email only' })).toBeEnabled();
     expect(change).not.toHaveBeenCalled();
   });
   it('requires verified ownership and exposes enrollment without granting a switch', async () => {
     state.verified = false;
     show();
     await screen.findByText('Verify your WhatsApp number first');
-    expect(screen.getByRole('radio', { name: /WhatsApp/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'WhatsApp only' })).toBeDisabled();
   });
   it('labels Arabic controls and explains a draft change', async () => {
     show('ar', 'whatsapp');
     await screen.findByText(/رقم حسابك موثق/);
-    expect(screen.getByRole('radio', { name: /واتساب/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'واتساب فقط' })).toBeChecked();
+    expect(screen.getByRole('region', { name: 'طريقة تسجيل الدخول' })).toHaveAttribute(
+      'dir',
+      'rtl',
+    );
+    expect(screen.getByRole('radio', { name: 'واتساب أو البريد الإلكتروني' })).not.toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: 'البريد الإلكتروني فقط' }),
+    ).toHaveAccessibleDescription(/الخيار الحالي/);
     expect(screen.getByText(/اختيارك لم يُحفظ بعد/)).toBeInTheDocument();
+    expect(screen.getByText(/طلب إعادة إرسالها/)).toBeVisible();
   });
   it('lets a phone-only administrator verify email and then select email during a WhatsApp outage', async () => {
     state.emailVerified = false;
@@ -190,7 +255,7 @@ describe('Authentication channel settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify number' }));
     await screen.findByText(/Verification failed/);
     expect(screen.getByLabelText('Verification code sent to WhatsApp')).toHaveValue('000000');
-    expect(screen.getByRole('radio', { name: /WhatsApp/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'WhatsApp only' })).toBeDisabled();
   });
 
   it('retains the WhatsApp draft across readiness loss and completes an issued code after a config failure', async () => {
@@ -207,7 +272,7 @@ describe('Authentication channel settings', () => {
     fireEvent.change(phone, { target: { value: '+966500000002' } });
     state.available = false;
     await act(() => qc.refetchQueries({ queryKey: AUTH_CONFIG_QUERY_KEY }));
-    expect(await screen.findByText(/first configure WhatsApp Business/)).toBeInTheDocument();
+    expect(await screen.findByText(/configure the verification service/)).toBeInTheDocument();
     expect(phone).toHaveValue('+966500000002');
     expect(phone).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Send code to WhatsApp' })).toBeDisabled();

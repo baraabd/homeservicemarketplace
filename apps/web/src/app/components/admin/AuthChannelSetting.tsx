@@ -1,12 +1,55 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Mail, MessageCircle, ShieldCheck } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Check,
+  LockKeyhole,
+  Mail,
+  MessageCircle,
+  ShieldCheck,
+  TriangleAlert,
+} from 'lucide-react';
 import { useState } from 'react';
-import { DEFAULT_AUTH_OTP_CHANNEL } from '@homeservicemarketplace/contracts';
+import { AUTH_LOGIN_MODES, type AuthLoginMode } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../lib/auth-provider';
 import { getAuthConfiguration } from '../../../lib/auth-channel';
 import { AUTH_CONFIG_QUERY_KEY } from '../../../lib/auth-policy-query';
 import { refreshVerifiedContact } from '../../../lib/auth-contact-api';
 import { AccountContactEnrollment } from '../account/AccountContactEnrollment';
+import './auth-channel-setting.css';
+
+const modeIcons = { whatsapp: MessageCircle, email: Mail, both: ArrowLeftRight };
+const modeCopy = {
+  ar: {
+    whatsapp: ['واتساب فقط', 'يُدخل المستخدم رقم هاتفه ويتلقى الرمز عبر واتساب.'],
+    email: [
+      'البريد الإلكتروني فقط',
+      'يُدخل المستخدم بريده الإلكتروني ويتلقى الرمز في صندوق الوارد.',
+    ],
+    both: [
+      'واتساب أو البريد الإلكتروني',
+      'يظهر واتساب أولًا، ويمكن للمستخدم التبديل إلى البريد الإلكتروني.',
+    ],
+  },
+  en: {
+    whatsapp: ['WhatsApp only', 'Users enter their phone number and receive a code on WhatsApp.'],
+    email: ['Email only', 'Users enter their email address and receive a code in their inbox.'],
+    both: ['WhatsApp or email', 'Users see WhatsApp first and can switch to email.'],
+  },
+} as const;
+
+function unavailableMessage(saved: unknown, ar: boolean) {
+  if (saved === 'whatsapp')
+    return ar
+      ? 'يتعذّر إرسال رموز الدخول حاليًا. تحقّق من إعدادات واتساب أو فعّل الدخول بالبريد الإلكتروني.'
+      : 'Sign-in codes cannot be sent right now. Restore WhatsApp or enable email sign-in.';
+  if (saved === 'both')
+    return ar
+      ? 'الدخول متاح بالبريد الإلكتروني فقط حتى تعود خدمة واتساب.'
+      : 'Only email sign-in is available until WhatsApp is restored.';
+  return ar
+    ? 'لتفعيل الدخول عبر واتساب، أعدّ خدمة إرسال رموز التحقق على الخادم أولًا.'
+    : 'To enable WhatsApp sign-in, configure the verification service on the server first.';
+}
 
 /** The server remains authoritative for provider readiness and verified ownership. */
 export function AuthChannelSetting({
@@ -19,7 +62,7 @@ export function AuthChannelSetting({
 }: {
   value: unknown;
   savedValue: unknown;
-  onChange: (channel: string) => void;
+  onChange: (mode: AuthLoginMode) => void;
   disabled: boolean;
   readOnly?: boolean;
   lang: string;
@@ -39,106 +82,87 @@ export function AuthChannelSetting({
   const canRequestWhatsApp = configKnown && ready;
   const [hadWhatsAppReadiness, setHadWhatsAppReadiness] = useState(false);
   if (canRequestWhatsApp && !hadWhatsAppReadiness) setHadWhatsAppReadiness(true);
-  const explain = ar
-    ? 'تحدد القناة المحفوظة طريقة الدخول الافتراضية في تطبيقات العميل والمهني والأدمن، وطريقة إنشاء حسابات العملاء والمهنيين. تأكد من أن المستخدمين لديهم وسيلة اتصال موثقة للقناة المختارة قبل التبديل. رموز التحقق المطلوبة قبل التبديل تظل صالحة حتى انتهاء مدتها.'
-    : 'The saved channel is the default sign-in method for Customer, Professional and Admin, and sets sign-up for customer and professional accounts. Before switching, make sure users have a verified contact for the selected channel. Codes requested before a switch remain valid until they expire.';
+  const selectable: Record<AuthLoginMode, boolean> = {
+    whatsapp: ready && verifiedPhone,
+    email: verifiedEmail,
+    both: ready && (verifiedEmail || verifiedPhone),
+  };
+  const labels = ar ? modeCopy.ar : modeCopy.en;
   return (
     <section
-      className="rounded-3xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900 sm:p-6"
+      id="login-methods"
+      className="auth-channel-setting"
       aria-labelledby="auth-channel-title"
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <div className="mb-5 flex items-start gap-3">
-        <ShieldCheck
-          className="mt-1 shrink-0 text-slate-700 dark:text-slate-300"
-          size={24}
-          aria-hidden
-        />
-        <div className="min-w-0">
-          <h3 id="auth-channel-title" className="text-lg font-bold text-slate-900 dark:text-white">
-            {ar ? 'طريقة التسجيل ورموز التحقق' : 'Sign-up and verification codes'}
-          </h3>
-          <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">{explain}</p>
-          <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
-            {readOnly
-              ? ar
-                ? 'تغيير قناة رموز التحقق متاح للمسؤول الرئيسي فقط.'
-                : 'Only the primary administrator can change the verification channel.'
-              : ar
-                ? 'واتساب هو الخيار الأولي. يمكنك اختيار البريد الإلكتروني وحفظه؛ وسيُعرض للمستخدمين الخيار المحفوظ أولًا.'
-                : 'WhatsApp is the initial choice. Save Email to use it instead; users can still choose any available method.'}
-          </p>
-        </div>
-      </div>
-      <fieldset disabled={readOnly || disabled || config.isPending || config.isError}>
+      <h3 id="auth-channel-title" className="ar-heading flex items-center gap-2">
+        <ShieldCheck className="shrink-0" size={22} aria-hidden />
+        {ar ? 'طريقة تسجيل الدخول' : 'Sign-in method'}
+      </h3>
+      <p className="ar-muted" id="auth-channel-scope">
+        {ar
+          ? 'يسري الاختيار على دخول العملاء والمهنيين والإدارة، وعلى إنشاء حسابات العملاء والمهنيين.'
+          : 'This applies to customer, professional and admin sign-in, and to customer and professional sign-up.'}
+      </p>
+      {readOnly && (
+        <p className="ar-banner">
+          <LockKeyhole size={18} aria-hidden />
+          {ar
+            ? 'يمكن للمسؤول الرئيسي فقط تغيير طريقة تسجيل الدخول.'
+            : 'Only the primary administrator can change the sign-in method.'}
+        </p>
+      )}
+      <fieldset
+        className="min-w-0"
+        disabled={readOnly || disabled || !configKnown}
+        aria-describedby="auth-channel-scope"
+      >
         <legend className="sr-only">
-          {ar ? 'اختر قناة رموز التحقق' : 'Choose verification channel'}
+          {ar ? 'اختر طريقة تسجيل الدخول' : 'Choose a sign-in method'}
         </legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {(['whatsapp', 'email'] as const).map((channel) => {
-            const whatsapp = channel === 'whatsapp';
-            const selected = value === channel;
-            const unavailable = readOnly || (whatsapp ? !ready || !verifiedPhone : !verifiedEmail);
-            const Icon = whatsapp ? MessageCircle : Mail;
+        <div className="auth-channel-options">
+          {AUTH_LOGIN_MODES.map((mode) => {
+            const [title, description] = labels[mode];
+            const Icon = modeIcons[mode];
+            const saved = mode === savedValue;
+            const blocked = configKnown && !readOnly && !selectable[mode];
             return (
-              <label
-                key={channel}
-                className={`relative flex cursor-pointer flex-col gap-3 rounded-2xl border-2 p-4 transition-colors focus-within:ring-2 focus-within:ring-slate-600 focus-within:ring-offset-2 ${selected ? 'border-slate-700 bg-white dark:border-slate-300 dark:bg-slate-800' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800'} ${unavailable ? 'cursor-not-allowed opacity-65' : ''}`}
-              >
-                <div className="flex items-center gap-3">
+              <label className="auth-channel-option" key={mode}>
+                <span className="flex items-center gap-2">
+                  <Icon size={20} aria-hidden />
                   <input
                     type="radio"
                     name="auth-channel"
-                    value={channel}
-                    checked={selected}
-                    onChange={() => onChange(channel)}
-                    disabled={unavailable}
-                    className="h-5 w-5 shrink-0 accent-slate-700"
+                    value={mode}
+                    checked={value === mode}
+                    onChange={() => onChange(mode)}
+                    disabled={blocked}
+                    className="ms-auto h-5 w-5 shrink-0"
+                    aria-label={title}
+                    aria-describedby={`auth-hint-${mode}`}
                   />
-                  <Icon
-                    size={22}
-                    aria-hidden
-                    className={
-                      whatsapp
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-blue-600 dark:text-blue-400'
-                    }
-                  />
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {whatsapp ? (ar ? 'واتساب' : 'WhatsApp') : ar ? 'البريد الإلكتروني' : 'Email'}
-                  </span>
-                  {savedValue === channel && (
-                    <Check
-                      size={18}
-                      aria-label={ar ? 'القناة الحالية' : 'Current channel'}
-                      className="ms-auto text-emerald-700"
-                    />
-                  )}
-                </div>
-                {channel === DEFAULT_AUTH_OTP_CHANNEL && (
-                  <span className="w-fit rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                    {ar ? 'الخيار الافتراضي للمنصة' : 'Platform default'}
-                  </span>
-                )}
-                <span className="text-sm leading-6 text-slate-600 dark:text-slate-300">
-                  {whatsapp
-                    ? ar
-                      ? 'حساب برقم الهاتف ورمز يصل عبر واتساب، دون اشتراط بريد إلكتروني.'
-                      : 'A phone number and a code delivered on WhatsApp. No email required.'
-                    : ar
-                      ? 'حساب بالبريد الإلكتروني ورمز يصل إلى صندوق الوارد.'
-                      : 'An email account and a verification code delivered to the inbox.'}
                 </span>
-                <span className="rounded-xl bg-slate-50 p-3 text-xs leading-6 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-                  {ar ? 'العميل · المهني · الأدمن' : 'Customer · Professional · Admin'}
-                  <br />
-                  {whatsapp
-                    ? ar
-                      ? 'رقم الهاتف ← رمز واتساب ← تسجيل الدخول'
-                      : 'Phone → WhatsApp code → Sign in'
-                    : ar
-                      ? 'البريد ← رمز البريد ← تسجيل الدخول'
-                      : 'Email → Email code → Sign in'}
+                <strong className="text-base">{title}</strong>
+                <span id={`auth-hint-${mode}`} className="ar-muted grid gap-2">
+                  {description}
+                  {saved && (
+                    <span className="ar-badge ar-badge-success w-fit">
+                      <Check size={14} aria-hidden />
+                      {ar ? 'الخيار الحالي' : 'Current setting'}
+                    </span>
+                  )}
+                  {blocked && (
+                    <span className="ar-badge ar-badge-warning w-fit">
+                      <LockKeyhole size={14} aria-hidden />
+                      {mode !== 'email' && !ready
+                        ? ar
+                          ? 'واتساب غير مهيأ'
+                          : 'WhatsApp not configured'
+                        : ar
+                          ? 'يلزم توثيق وسيلة التواصل'
+                          : 'Verify your contact first'}
+                    </span>
+                  )}
                 </span>
               </label>
             );
@@ -146,28 +170,51 @@ export function AuthChannelSetting({
         </div>
       </fieldset>
       {config.isPending && (
-        <p role="status" className="mt-4 text-sm">
-          {ar ? 'جارٍ فحص جاهزية القنوات…' : 'Checking channel readiness…'}
-        </p>
+        <p role="status">{ar ? 'جارٍ فحص جاهزية طرق الدخول…' : 'Checking sign-in methods…'}</p>
       )}
       {config.isError && (
-        <div role="alert" className="mt-4 text-sm text-rose-700 dark:text-rose-300">
+        <div role="alert" className="ar-banner ar-banner-danger flex-wrap">
           {ar ? 'تعذّر تحميل إعدادات الدخول.' : 'Could not load sign-in settings.'}
           <button
             type="button"
             onClick={() => void config.refetch()}
-            className="ms-2 min-h-11 underline"
+            disabled={config.isFetching}
+            className="ar-button"
           >
             {ar ? 'إعادة المحاولة' : 'Retry'}
           </button>
         </div>
       )}
-      {config.data && !ready && (
-        <p className="mt-4 text-sm leading-6 text-amber-800 dark:text-amber-200">
-          {ar
-            ? 'لتفعيل واتساب، يجب إعداد خدمة WhatsApp Business وقالب رسائل المصادقة المعتمد على الخادم أولًا.'
-            : 'To enable WhatsApp, first configure WhatsApp Business and an approved authentication template on the server.'}
+      {configKnown && !ready && (
+        <p className="ar-banner ar-banner-warning" role="status">
+          <TriangleAlert size={18} aria-hidden />
+          {unavailableMessage(savedValue, ar)}
         </p>
+      )}
+      {value === 'whatsapp' && (
+        <p className="ar-banner ar-banner-warning" role="status">
+          <TriangleAlert size={18} aria-hidden />
+          {ar
+            ? 'يتوقف دخول الموظفين عبر بوابة العمل عند اختيار واتساب فقط، لأن دعواتهم مرتبطة ببريد العمل.'
+            : 'WhatsApp-only sign-in blocks access to the staff portal because staff invitations require a work email.'}
+        </p>
+      )}
+      {value !== savedValue && (
+        <div className="grid gap-2" role="status">
+          {value !== 'both' && (
+            <p className="ar-banner ar-banner-warning">
+              <TriangleAlert size={18} aria-hidden />
+              {ar
+                ? 'لن يتمكن المستخدمون وأعضاء الفريق من الدخول دون توثيق وسيلة التواصل المختارة. بعد الحفظ يتعذّر استخدام رموز الطريقة الأخرى أو طلب إعادة إرسالها.'
+                : 'Users and team members who haven’t verified this contact won’t be able to sign in. Once you disable the other method, users cannot use or resend its pending codes.'}
+            </p>
+          )}
+          <p className="font-medium text-blue-800 dark:text-blue-200">
+            {ar
+              ? 'اختيارك لم يُحفظ بعد. اضغط «حفظ التغييرات» لتطبيقه.'
+              : 'This selection is not saved yet. Choose “Save changes” to apply it.'}
+          </p>
+        </div>
       )}
       {!verifiedEmail && (
         <AccountContactEnrollment
@@ -190,24 +237,17 @@ export function AuthChannelSetting({
         />
       )}
       {verifiedEmail && (
-        <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
+        <p className="flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
           <ShieldCheck size={18} aria-hidden />
           {ar ? 'بريد حسابك موثق:' : 'Your verified email:'}
           <bdi>{user?.email}</bdi>
         </p>
       )}
       {verifiedPhone && (
-        <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
+        <p className="flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300">
           <ShieldCheck size={18} aria-hidden />
           {ar ? 'رقم حسابك موثق:' : 'Your verified number:'}
           <bdi>{user?.phoneNumber}</bdi>
-        </p>
-      )}
-      {value !== savedValue && (
-        <p className="mt-4 text-sm font-medium text-blue-700 dark:text-blue-300">
-          {ar
-            ? 'اختيارك لم يُحفظ بعد. اضغط «حفظ التغييرات» لتطبيقه.'
-            : 'This selection is not saved yet. Choose “Save changes” to apply it.'}
         </p>
       )}
     </section>
