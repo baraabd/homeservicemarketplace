@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Plus, Wrench } from 'lucide-react';
 import { LeadCardProps, LeadStatus } from './LeadCard';
 import { useLang } from '../../i18n/LanguageContext';
-import { useEcosystem } from '../../context/EcosystemContext';
 import { JobListPagination, type JobListPaginationProps } from './JobListPagination';
 
 // ─── Service helpers ──────────────────────────────────────────────────────────
@@ -80,7 +79,6 @@ export function AllLeadsView({
   onRetry,
 }: AllLeadsViewProps) {
   const { lang, dir } = useLang();
-  const { showHourlyRate } = useEcosystem();
   const [filter, setFilter] = useState<FilterKey>('all');
 
   const filters: { key: FilterKey; en: string; ar: string }[] = [
@@ -250,20 +248,6 @@ export function AllLeadsView({
                           style={{ fontSize: '12px', fontWeight: 600 }}
                         >
                           {lead.bids} {lang === 'ar' ? 'عرض' : 'bids'}
-                        </span>
-                      )}
-                      {showHourlyRate && lead.price && (
-                        <span
-                          className="text-slate-900"
-                          style={{ fontSize: '14px', fontWeight: 800 }}
-                        >
-                          ${lead.price}
-                          <span
-                            className="text-slate-400"
-                            style={{ fontSize: '10px', fontWeight: 400 }}
-                          >
-                            /hr
-                          </span>
                         </span>
                       )}
                     </div>

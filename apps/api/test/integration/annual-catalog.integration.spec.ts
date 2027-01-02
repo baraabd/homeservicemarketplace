@@ -15,7 +15,7 @@ import {
       expect(
         plans.map((p) => [
           p.code,
-          p.annualPriceUsd,
+          p.annualPriceSyp,
           p.isActive,
           p.maxConcurrentActiveJobs,
           p.maxScheduledJobs,
@@ -27,9 +27,9 @@ import {
         ]),
       ).toEqual([
         ['basic', 0, true, 1, 0, 3, 15, false, 1, 0],
-        ['pro', 80, true, 3, 1, 10, 0, false, 3, 0],
-        ['pro_plus', 100, true, 3, 1, 15, 0, true, 3, 0],
-        ['business', 120, true, 3, 1, null, 0, true, null, 0],
+        ['pro', 1_000_000, true, 3, 1, 10, 0, false, 3, 0],
+        ['pro_plus', 1_500_000, true, 3, 1, 15, 0, true, 3, 0],
+        ['business', 1_800_000, true, 3, 1, null, 0, true, null, 0],
       ]);
       expect(plans.map((p) => p.specialtyApprovalMode)).toEqual([
         'admin_low_priority',
@@ -43,6 +43,22 @@ import {
         recipientLabel: '',
         qrImageUrl: '',
       });
+    });
+    it('does not accept fractional, missing or foreign prices even on direct writes', async () => {
+      for (const patch of [
+        { annualPriceSyp: 1.5 },
+        { annualPriceSyp: null },
+        { annualPriceSyp: 0 },
+        { annualPriceSyp: 1_000_000_001 },
+        { annualPriceUsd: 80 },
+      ]) {
+        await expect(
+          db.$transaction(async (tx) => {
+            await tx.$executeRaw`UPDATE "AnnualPlan" SET "value"="value" || ${JSON.stringify(patch)}::jsonb WHERE code='pro'`;
+            throw new Error('invariant not enforced');
+          }),
+        ).rejects.toThrow('AnnualPlan_invariants');
+      }
     });
     it('rejects corrupt settings even on direct database updates', async () => {
       await expect(

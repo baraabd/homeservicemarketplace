@@ -105,12 +105,20 @@ gated('Annual finance REST round trip', () => {
   it('publishes the winning price to the provider and one immutable revision', async () => {
     const initial: AnnualCatalog = (await request(http).get(admin).set(headers).expect(200)).body;
     const silver = initial.plans.find((p) => p.code === 'pro')!;
+    expect(silver.annualPriceSyp).toBe(1_000_000);
+    for (const patch of [{ annualPriceUsd: 80 }, { annualPriceSyp: 0.01 }]) {
+      await request(http)
+        .put(admin + '/pro')
+        .set(headers)
+        .send({ plan: { ...silver, ...patch }, reason: 'Invalid price' })
+        .expect(400);
+    }
     const responses = await Promise.all(
-      [10, 12].map((annualPriceUsd) =>
+      [1_100_000, 1_200_000].map((annualPriceSyp) =>
         request(http)
           .put(admin + '/pro')
           .set(headers)
-          .send({ plan: { ...silver, annualPriceUsd }, reason: 'Annual test price' }),
+          .send({ plan: { ...silver, annualPriceSyp }, reason: 'Annual test price' }),
       ),
     );
     expect(responses.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -119,7 +127,7 @@ gated('Annual finance REST round trip', () => {
       .body;
     expect(personal.plans).toHaveLength(4);
     expect(personal.plans).toContainEqual(
-      expect.objectContaining({ code: 'business', annualPriceUsd: 120, isActive: true }),
+      expect.objectContaining({ code: 'business', annualPriceSyp: 1_800_000, isActive: true }),
     );
     expect(personal.current.code).toBe('basic');
     expect(personal.plans).toContainEqual(accepted);
@@ -164,19 +172,25 @@ gated('Annual finance REST round trip', () => {
       ...shamCash,
       recipientLabel: 'Test merchant',
       qrImageUrl: 'https://example.invalid/qr.png',
-      sypPerUsd: 50,
     };
     const write = (config: typeof draft) =>
       request(http)
         .put(admin + '/shamcash')
         .set(headers)
         .send({ config, reason: 'Payment destination' });
+    await request(http)
+      .put(admin + '/shamcash')
+      .set(headers)
+      .send({ config: { ...draft, sypPerUsd: 50 }, reason: 'Invalid exchange rate' })
+      .expect(400);
     await write(draft).expect(200);
     const read = async () =>
       (await request(http).get(mine).set('x-test-actor', 'provider').expect(200)).body.shamCash;
     expect(await read()).toMatchObject({ enabled: false, recipientLabel: '', qrImageUrl: '' });
     await write({ ...draft, enabled: true }).expect(409);
-    const published = (await write({ ...draft, version: 2, enabled: true }).expect(200)).body;
+    const published = (
+      await write({ ...draft, version: draft.version + 1, enabled: true }).expect(200)
+    ).body;
     expect(await read()).toEqual(published);
     // This catalog-only fixture has no private storage for a fallback.
     checkScanner.mockResolvedValueOnce(false);

@@ -1,3 +1,4 @@
+import type { PurchasesOffering } from '@revenuecat/purchases-capacitor';
 import type { StoreCatalog, StoreProduct } from '@homeservicemarketplace/contracts';
 import { authRequestScope, isLocallySignedOut } from '../lib/auth-session-boundary';
 import { runtimeEnvironment } from './environment';
@@ -30,6 +31,25 @@ function serialized<T>(task: () => Promise<T>) {
     () => {},
   );
   return result;
+}
+
+// A localized display string alone does not establish a product's currency.
+// Keep restoration independent of the current annual catalog and store prices.
+function annualPackage(offering: PurchasesOffering | null, plan: StoreProduct) {
+  return offering?.availablePackages.find(
+    ({ product }) =>
+      product.identifier === plan.productId &&
+      product.currencyCode === 'SYP' &&
+      product.priceString &&
+      Number.isSafeInteger(product.price) &&
+      product.price > 0 &&
+      product.price === plan.annualPriceSyp &&
+      ['P1Y', 'P12M'].includes(product.subscriptionPeriod ?? '') &&
+      !product.introPrice &&
+      !product.defaultOption?.freePhase &&
+      !product.defaultOption?.introPhase &&
+      !product.defaultOption?.installmentsInfo,
+  );
 }
 
 export function connectStore(connection: Connection, countryCode: string): Promise<StoreSession> {
@@ -76,20 +96,8 @@ export function connectStore(connection: Connection, countryCode: string): Promi
       ) {
         const offering = (await Purchases.getOfferings()).current;
         for (const plan of products) {
-          const match = offering?.availablePackages.find(
-            (pkg) => pkg.product.identifier === plan.productId,
-          );
-          if (
-            !match ||
-            !match.product.priceString ||
-            match.product.price <= 0 ||
-            !['P1Y', 'P12M'].includes(match.product.subscriptionPeriod ?? '') ||
-            match.product.introPrice ||
-            match.product.defaultOption?.freePhase ||
-            match.product.defaultOption?.introPhase ||
-            match.product.defaultOption?.installmentsInfo
-          )
-            continue;
+          const match = annualPackage(offering, plan);
+          if (!match) continue;
           offers.push({
             ...plan,
             price: match.product.priceString,
@@ -98,7 +106,10 @@ export function connectStore(connection: Connection, countryCode: string): Promi
                 await assertOwner();
                 if (!(await inMarket())) throw new Error('Storefront changed');
                 assertSession();
-                await Purchases.purchasePackage({ aPackage: match });
+                const current = annualPackage((await Purchases.getOfferings()).current, plan);
+                if (!current) throw new Error('Store price changed');
+                await assertOwner();
+                await Purchases.purchasePackage({ aPackage: current });
               }),
           });
         }

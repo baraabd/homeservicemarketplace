@@ -66,7 +66,6 @@ const qr: AnnualPaymentMethod = {
   officePhotos: [],
   instructionsAr: '',
   instructionsEn: '',
-  sypPerUsd: 100,
 };
 const link: AnnualPaymentMethod = {
   ...qr,
@@ -76,7 +75,6 @@ const link: AnnualPaymentMethod = {
   nameEn: 'Mada',
   qrImageUrl: '',
   checkoutUrl: 'https://example.invalid/checkout',
-  sypPerUsd: null,
 };
 
 const describeDatabase = process.env.RUN_DB_INTEGRATION === '1' ? describe : describe.skip;
@@ -278,6 +276,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       .set(actor(sa))
       .expect(403);
     await write({ ...link, checkoutUrl: 'http://example.invalid/pay' }).expect(400);
+    await write({ ...link, checkoutUrl: 'https://example.invalid/pay?price={amount}' }).expect(400);
     await write({ ...link, nameEn: 'Stripe' }).expect(400);
     await write({ ...link, rail: 'SYRIATEL_CASH' }).expect(400);
     await write({ ...link, checkoutUrl: 'https://checkout.stripe.com/payment' }).expect(400);
@@ -367,7 +366,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
         countryCode: 'SA',
         methodNameEn: 'Mada',
         planCode: 'pro',
-        amountUsd: 80,
+        amountSyp: 1_000_000,
       }),
     );
     expect((await request(http).get(history).set(actor(sy)).expect(200)).body.proofs).toHaveLength(
@@ -428,7 +427,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await request(http)
         .post(route + '/settlement')
         .set(actor(recorder))
-        .send({ transactionRef: 'T-102', amountUsd: 80 })
+        .send({ transactionRef: 'T-102', amountSyp: 1_000_000 })
         .expect(201);
       const approve = (userId: string, expiry: string) =>
         request(http)
@@ -535,7 +534,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await request(http)
         .post(route + '/settlement')
         .set(actor(recorder))
-        .send({ transactionRef, amountUsd: 80 })
+        .send({ transactionRef, amountSyp: 1_000_000 })
         .expect(201);
       await request(http)
         .get(route + '/receipt')
@@ -646,7 +645,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await api
         .post(route + '/settlement')
         .set(actor(recorder))
-        .send({ transactionRef, amountUsd: 80 })
+        .send({ transactionRef, amountSyp: 1_000_000 })
         .expect(201);
       await approve(recorder).expect(409);
       await approve(reviewer).expect(409);
@@ -814,7 +813,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       expect(JSON.stringify(pending)).not.toContain('financial-receipts/');
       const paidAt = new Date(Date.now() - 120000).toISOString();
       const match = {
-        amountUsd: gold.annualPriceUsd,
+        amountSyp: gold.annualPriceSyp,
         transactionRef,
         paidAt,
         companyAccountVerified: true,
@@ -846,12 +845,14 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await settle({ decision: 'approve' }).expect(400);
       await settle({ companyAccountVerified: false }).expect(400);
       await settle({ paidAt: new Date(Date.now() + 3600000).toISOString() }).expect(409);
-      await settle({ amountUsd: 0.01 }).expect(409);
+      await settle({ amountSyp: 0.01 }).expect(400);
+      await settle({ amountUsd: 100 }).expect(400);
+      await settle({ amountSyp: 1 }).expect(409);
       await settle({ transactionRef: 'OTHER' }).expect(409);
       await api
         .post(path + '/settlement')
         .set(actor(recorder))
-        .send({ amountUsd: gold.annualPriceUsd, transactionRef })
+        .send({ amountSyp: gold.annualPriceSyp, transactionRef })
         .expect(409);
       expect((await approve(recorder).expect(409)).body.error.details.reason).toBe(
         'INDEPENDENT_SETTLEMENT_REQUIRED',
@@ -948,8 +949,8 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       ]);
       expect(purchase.manualSettlementClaim?.decisionId).toBe(purchase.manualDecisions[0]!.id);
       expect(purchase.confirmation).toEqual({
-        amountMinor: BigInt(Math.round(gold.annualPriceUsd * 100)),
-        currency: 'USD',
+        amountMinor: 150_000_000n,
+        currency: 'SYP',
         ledgerTransaction: { status: 'POSTED' },
         period: { subscription: { providerProfileId: manualOwner } },
       });
@@ -963,7 +964,7 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
             methodId: 'shamcash',
             transactionRef,
             paidAt,
-            amountUsd: gold.annualPriceUsd,
+            amountSyp: gold.annualPriceSyp,
             status: 'approved',
             startsAt: approved.current.startsAt,
             expiresAt: approved.current.expiresAt,
@@ -1007,19 +1008,17 @@ describeDatabase('Country-specific annual purchases (HTTP, private storage and P
       await db.prisma.userRole.create({
         data: { user: { connect: { id: accountant } }, role: { connect: { name: 'accountant' } } },
       });
-      await manual
-        .get(ShamCashService)
-        .staffSettlement(
-          {
-            id: accountant,
-            roles: ['accountant'],
-            sessionId: worker.sessions[0]!.id,
-            jti: accountant,
-          },
-          second,
-          { ...match, transactionRef: nextRef },
-          'Verified statement',
-        );
+      await manual.get(ShamCashService).staffSettlement(
+        {
+          id: accountant,
+          roles: ['accountant'],
+          sessionId: worker.sessions[0]!.id,
+          jti: accountant,
+        },
+        second,
+        { ...match, transactionRef: nextRef },
+        'Verified statement',
+      );
       const renew = () =>
         api
           .post(route + '/decision')

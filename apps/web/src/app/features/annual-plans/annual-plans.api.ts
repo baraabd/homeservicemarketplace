@@ -8,6 +8,7 @@ import type {
   AnnualPlanCode,
   ShamCashConfig,
 } from '@homeservicemarketplace/contracts';
+import { hasAnnualPrice } from './pricing';
 import { api } from '../../../lib/api';
 import { paymentCountKey, paymentQueueKey } from '../../../lib/annual-payment-keys';
 
@@ -47,8 +48,7 @@ export interface Proof {
   planCode: AnnualPlanCode;
   planVersion: number;
   transactionRef: string;
-  amountUsd: number;
-  indicativeSypShown: number | null;
+  amountSyp: number | null;
   status: 'pending_review' | 'approved' | 'rejected';
   adminNote: string | null;
   createdAt: string;
@@ -88,7 +88,12 @@ export const annualKeys = {
 
 export async function getCatalog(signal: AbortSignal) {
   const { data } = await api.get<AnnualCatalog>(admin, { signal });
-  if (!Array.isArray(data?.plans) || !Array.isArray(data.history) || !data.shamCash)
+  if (
+    !Array.isArray(data?.plans) ||
+    !data.plans.every(hasAnnualPrice) ||
+    !Array.isArray(data.history) ||
+    !data.shamCash
+  )
     throw new Error('Invalid catalog');
   return data;
 }
@@ -112,7 +117,7 @@ export async function getPendingPaymentCount(signal: AbortSignal) {
 }
 
 export async function analyzeReceipt(id: string, signal: AbortSignal) {
-  const { data } = await api.post<{ transactionRef: string | null; amountUsd: number | null }>(
+  const { data } = await api.post<{ transactionRef: string | null; amountSyp: number | null }>(
     `${admin}/payments/${encodeURIComponent(id)}/analyze`,
     {},
     { signal },
@@ -155,11 +160,11 @@ type ReviewAction =
   | { decision: 'approve' | 'reject'; adminNote: string; expiresAt?: string }
   | {
       transactionRef: string;
-      amountUsd: number;
+      amountSyp: number;
       paidAt: string;
       companyAccountVerified: true;
     }
-  | { transactionRef: string; amountUsd: number };
+  | { transactionRef: string; amountSyp: number };
 
 export async function reviewProof(id: string, action: ReviewAction) {
   await api.post(
@@ -186,6 +191,7 @@ export async function getMyPlans(signal: AbortSignal) {
     !catalog.data?.current ||
     !catalog.data.shamCash ||
     !Array.isArray(catalog.data.plans) ||
+    !catalog.data.plans.every(hasAnnualPrice) ||
     !Array.isArray(payments.data?.proofs)
   )
     throw new Error('Invalid subscription state');

@@ -26,6 +26,7 @@ const config = {
     {
       productId: 'pro.year',
       code: 'pro' as const,
+      annualPriceSyp: 1_000_000,
       nameAr: 'احترافية',
       nameEn: 'Pro',
       maxConcurrentActiveJobs: 3,
@@ -38,8 +39,9 @@ const item = {
   product: {
     identifier: 'pro.year',
     subscriptionPeriod: 'P1Y',
-    price: 420,
-    priceString: 'SAR 420',
+    price: 1_000_000,
+    currencyCode: 'SYP',
+    priceString: 'SYP 1,000,000',
   },
 };
 beforeEach(() => {
@@ -54,7 +56,7 @@ it('only sells matched annual products at the localized store price', async () =
   expect(storePlatform).toBe('mobile-ios');
   const { offers, restore } = await connectStore(config, 'SA');
   expect(sdk.configure).toHaveBeenCalledWith({ apiKey: 'appl_demo', appUserID: 'opaque' });
-  expect(offers.map((p) => p.price)).toEqual(['SAR 420']);
+  expect(offers.map((p) => p.price)).toEqual(['SYP 1,000,000']);
   await offers[0].purchase();
   expect(sdk.purchasePackage).toHaveBeenCalledWith({ aPackage: item });
   await restore();
@@ -72,6 +74,10 @@ it.each([
   { subscriptionPeriod: 'P1M' },
   { priceString: '' },
   { price: 0 },
+  { price: 80 },
+  { price: 1_500_000 },
+  { currencyCode: undefined },
+  { currencyCode: 'USD', priceString: '$80' },
   { identifier: 'other' },
   { introPrice: { price: 1 } },
 ])('drops unusable or mismatched offers %j', async (patch) => {
@@ -80,6 +86,17 @@ it.each([
   });
   expect((await connectStore(config, 'SA')).offers).toEqual([]);
 });
+it('refuses a currency change before purchase and preserves restoration', async () => {
+  const { offers, restore } = await connectStore(config, 'SA');
+  sdk.getOfferings.mockResolvedValue({
+    current: { availablePackages: [{ product: { ...item.product, currencyCode: 'USD' } }] },
+  });
+  await expect(offers[0].purchase()).rejects.toThrow('Store price changed');
+  expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  await restore();
+  expect(sdk.restorePurchases).toHaveBeenCalledOnce();
+});
+
 it('rechecks the identity and storefront before opening a payment sheet', async () => {
   const { offers, restore } = await connectStore(config, 'SA');
   sdk.getStorefront.mockResolvedValue({ countryCode: 'DEU' });

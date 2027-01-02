@@ -66,12 +66,12 @@ export class BidRepository {
     return tx ?? this.prisma.client;
   }
 
-  // Ownership and lifecycle are all the bids view needs. Avoid fetching
+  // Only ownership, market and lifecycle are needed here. Avoid fetching
   // request media, category, bid counts and booking history on this path.
   findOwnedRequestStatus(requestId: string, seekerUserId: string) {
     return this.db().serviceRequest.findFirst({
       where: { id: requestId, seekerUserId, deletedAt: null },
-      select: { status: true },
+      select: { status: true, countryCode: true, currency: true },
     });
   }
 

@@ -313,7 +313,6 @@ suite('Native store and annual web checkout (HTTP, signed sessions and PostgreSQ
       officePhotos: [],
       instructionsAr: '',
       instructionsEn: '',
-      sypPerUsd: null,
     };
     const destination = (
       await request(http)
@@ -370,7 +369,7 @@ suite('Native store and annual web checkout (HTTP, signed sessions and PostgreSQ
     await request(http)
       .post(review + '/settlement')
       .set(recorder.web)
-      .send({ transactionRef, amountUsd: plan.annualPriceUsd })
+      .send({ transactionRef, amountSyp: plan.annualPriceSyp })
       .expect(201);
     await request(http)
       .get(review + '/receipt')
@@ -398,7 +397,7 @@ suite('Native store and annual web checkout (HTTP, signed sessions and PostgreSQ
     expect(store).toMatchObject({
       publicKey: 'appl_test01',
       storefront: 'SAU',
-      products: [{ code: 'pro', productId: appleSku }],
+      products: [{ code: 'pro', productId: appleSku, annualPriceSyp: 1_000_000 }],
     });
     const id = store!.appUserId;
     expect(id).not.toBe(owner.id);

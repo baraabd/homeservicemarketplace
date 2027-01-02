@@ -371,7 +371,8 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'Prices, tax and invoices',
           paragraphs: [
-            'Plan prices in SAR, whether VAT applies and how invoices are issued: ' + PENDING_EN,
+            'Annual plan prices are in Syrian pounds (SYP). VAT and invoicing details: ' +
+              PENDING_EN,
           ],
         },
         {
@@ -395,7 +396,7 @@ export const LEGAL_PAGES: Record<LegalPageId, Record<LegalLang, LegalPageCopy>> 
         {
           heading: 'الأسعار والضريبة والفواتير',
           paragraphs: [
-            'أسعار الخطط بالريال، وهل تنطبق ضريبة القيمة المضافة، وكيف تُصدر الفواتير: ' +
+            'أسعار الباقات السنوية بالليرة السورية. تفاصيل ضريبة القيمة المضافة وإصدار الفواتير: ' +
               PENDING_AR,
           ],
         },

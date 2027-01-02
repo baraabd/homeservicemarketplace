@@ -1,3 +1,4 @@
+import { formatSyp } from './pricing';
 import { lazy, useState } from 'react';
 import { Link } from 'react-router';
 import { isAxiosError } from 'axios';
@@ -16,7 +17,7 @@ import { useAuth } from '../../../lib/auth-provider';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { LanguageProvider, useLang, LangToggle } from '../../i18n/LanguageContext';
 import { annualKeys, getMyPlans, type Payments, type Proof } from './annual-plans.api';
-import { codeLabel, dateLabel, describeError, planName, usd } from './display';
+import { codeLabel, dateLabel, describeError, planName } from './display';
 import { CommissionBadge, PlanCard, TransferStatus } from './PlanCard';
 import {
   checkoutMethods,
@@ -87,7 +88,7 @@ function SubscriptionView({
         plan.isActive &&
         plan.code === latest.planCode &&
         plan.version === latest.planVersion &&
-        plan.annualPriceUsd === latest.amountUsd,
+        plan.annualPriceSyp === latest.amountSyp,
     );
   const retryMethod =
     latest?.status === 'rejected' &&
@@ -211,7 +212,7 @@ function SubscriptionView({
               <TransferStatus proof={pending} />
               <span>
                 {codeLabel(pending.planCode, plans, lang)} ·{' '}
-                <bdi dir="ltr">{usd(pending.amountUsd)}</bdi>
+                <bdi>{formatSyp(pending.amountSyp, lang)}</bdi>
               </span>
             </div>
           ) : latest?.status === 'rejected' && message !== 'basic' ? (

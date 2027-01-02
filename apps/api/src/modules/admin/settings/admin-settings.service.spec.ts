@@ -116,10 +116,24 @@ describe('AdminSettingsService.getBulk', () => {
       inEffect: true,
     });
     expect(out.values.platform_fee_bps).toBe(1000);
-    expect(out.values.default_currency).toBe('USD');
+    expect(out.values.default_currency).toBe('SYP');
     expect(out.values.support_email).toMatch(/@/);
     expect(out.values.feature_show_hourly_rate).toBe(false);
     expect(out.lastUpdatedAt).toBeNull();
+  });
+
+  it('shows SYP even with a retired currency preference and preserves the original record', async () => {
+    const m = makeMocks([makeRow({ key: 'default_currency', value: 'USD' })]);
+    const service = makeService(m);
+    const out = await service.getBulk();
+    expect(out.values.default_currency).toBe('SYP');
+    expect(out.defaults.default_currency).toBe('SYP');
+    expect(out.schema.find((field) => field.key === 'default_currency')).toMatchObject({
+      default: 'SYP',
+      inEffect: false,
+    });
+    expect((await service.detail('default_currency')).value).toBe('USD');
+    expect(m.settings.upsert).not.toHaveBeenCalled();
   });
 
   it('overlays persisted rows on top of defaults', async () => {
@@ -131,7 +145,7 @@ describe('AdminSettingsService.getBulk', () => {
     expect(out.values['auth.otpChannel']).toBe('email');
     expect(out.defaults['auth.otpChannel']).toBe('whatsapp');
     expect(out.values.platform_fee_bps).toBe(500);
-    expect(out.values.default_currency).toBe('USD'); // still default
+    expect(out.values.default_currency).toBe('SYP'); // still default
     expect(out.lastUpdatedAt).toBe('2026-05-02T00:00:00.000Z');
   });
 

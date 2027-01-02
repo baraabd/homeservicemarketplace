@@ -146,6 +146,53 @@ it('discards temporary ticket data when a response has no valid expiry', async (
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.queryByText('must stay hidden')).toBeNull();
 });
+it('shows and records a whole Syrian pound settlement without changing units', async () => {
+  user.roles = ['accountant'];
+  mock.onGet(base).reply(200, {
+    area: 'finance',
+    areas: ['finance'],
+    roles: user.roles,
+    permissions: ['staff:finance:settle', 'staff:finance:read'],
+    actions: [],
+    nextCursor: null,
+    items: [
+      {
+        ...ticket,
+        id: 'proof',
+        version: '1',
+        fields: [{ label: 'amountSyp', value: '1000000' }],
+        actions: ['settle'],
+      },
+    ],
+  });
+  mock.onPost(base).reply(200, { ok: true });
+  show('/staff/finance');
+  expect(await screen.findByText('1,000,000 SYP')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Record settlement' }));
+  const amount = await screen.findByLabelText('Amount in SYP');
+  expect(amount).toHaveAttribute('step', '1');
+  fireEvent.change(amount, { target: { value: '1000000' } });
+  fireEvent.change(screen.getByLabelText('Transaction reference on the statement'), {
+    target: { value: 'TX-147' },
+  });
+  fireEvent.change(screen.getByLabelText('Local payment time'), {
+    target: { value: '2026-11-30T12:23:54' },
+  });
+  fireEvent.click(screen.getByLabelText(/verified this deposit/));
+  fireEvent.change(screen.getByLabelText('Reason for action'), {
+    target: { value: 'Company statement checked' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Review' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm action' }));
+  await waitFor(() => expect(mock.history.post).toHaveLength(1));
+  expect(JSON.parse(mock.history.post[0].data).data).toEqual({
+    reason: 'Company statement checked',
+    amountSyp: 1_000_000,
+    transactionRef: 'TX-147',
+    paidAt: new Date('2026-11-30T12:23:54').toISOString(),
+    companyAccountVerified: true,
+  });
+});
 it('does not let an independent reviewer approve an unavailable receipt', async () => {
   user.roles = ['finance_manager'];
   mock.onGet(base).reply(200, {

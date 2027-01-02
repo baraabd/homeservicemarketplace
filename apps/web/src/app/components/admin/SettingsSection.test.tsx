@@ -43,7 +43,8 @@ const SCHEMA = [
     key: 'default_currency',
     type: 'currency' as const,
     description: 'Default currency code',
-    default: 'USD',
+    default: 'SYP',
+    inEffect: false,
   },
   {
     key: 'support_email',
@@ -62,13 +63,13 @@ const SCHEMA = [
 const BULK = {
   values: {
     platform_fee_bps: 1000,
-    default_currency: 'USD',
+    default_currency: 'SYP',
     support_email: 'support@example.com',
     feature_show_hourly_rate: false,
   },
   defaults: {
     platform_fee_bps: 1000,
-    default_currency: 'USD',
+    default_currency: 'SYP',
     support_email: 'support@homeservicemarketplace.local',
     feature_show_hourly_rate: false,
   },
@@ -169,7 +170,8 @@ describe('AdminDashboard — Settings (Sprint 6.5)', () => {
       const feeInput = screen.getByLabelText('platform_fee_bps') as HTMLInputElement;
       expect(feeInput.value).toBe('1000');
     });
-    expect(screen.getByText('default_currency')).toBeInTheDocument();
+    expect(screen.getByTestId('setting-readonly-default_currency')).toHaveTextContent('SYP');
+    expect(screen.queryByText(/USD/)).toBeNull();
     expect(screen.getByText('support_email')).toBeInTheDocument();
     expect(screen.getByText('feature_show_hourly_rate')).toBeInTheDocument();
   });

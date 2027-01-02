@@ -652,12 +652,7 @@ export function HomeScreen({ isOffline, onServiceSelect }: HomeScreenProps) {
                 data-testid="active-leads-carousel"
               >
                 {activeLeads.map((lead) => (
-                  <LeadCard
-                    key={lead.id}
-                    {...lead}
-                    showPrice={showHourlyRate}
-                    onClick={() => home.lead(lead)}
-                  />
+                  <LeadCard key={lead.id} {...lead} onClick={() => home.lead(lead)} />
                 ))}
                 {canPost && (
                   <button

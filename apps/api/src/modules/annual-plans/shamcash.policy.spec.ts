@@ -72,14 +72,26 @@ describe('Annual plan payments', () => {
       { planCode: 'basic' },
       { transactionRef: '  ' },
       { planVersion: '-1' },
-      { amountUsd: 1 },
+      { amountSyp: 1 },
       { status: 'approved' },
       { reviewerUserId: 'admin' },
     ]) {
       expect(proofInput.safeParse({ ...input, ...patch }).success).toBe(false);
     }
-    for (const amountUsd of [0, 1.321, -1, Number.NaN, Number.POSITIVE_INFINITY, '10']) {
-      expect(settlementInput.safeParse({ amountUsd, transactionRef: 'REF' }).success).toBe(false);
+    expect(settlementInput.safeParse({ amountSyp: 1_800_000, transactionRef: 'REF' }).success).toBe(
+      true,
+    );
+    expect(settlementInput.safeParse({ amountUsd: 80, transactionRef: 'REF' }).success).toBe(false);
+    for (const amountSyp of [
+      0,
+      1.32,
+      1_000_000_001,
+      -1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      '10',
+    ]) {
+      expect(settlementInput.safeParse({ amountSyp, transactionRef: 'REF' }).success).toBe(false);
     }
     expect(decisionInput.safeParse({ decision: 'reject', adminNote: '   ' }).success).toBe(false);
     expect(decisionInput.safeParse({ decision: 'approve', settlementId: 'forged' }).success).toBe(
@@ -181,7 +193,7 @@ describe('Annual plan payments', () => {
         source: 'MANUAL_REVIEW',
         externalConfirmationId: 'manual',
         amountMinor: 100n,
-        currency: 'USD',
+        currency: 'SYP',
         confirmedAt: expiresAt,
         periodStartsAt: now,
         receiptMediaAssetId: 'asset',

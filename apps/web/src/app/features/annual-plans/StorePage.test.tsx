@@ -25,6 +25,7 @@ const basic = {
 };
 const product = {
   productId: 'pro:year',
+  annualPriceSyp: 1_000_000,
   code: 'pro',
   nameAr: 'احترافية',
   nameEn: 'Pro',
@@ -47,7 +48,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mock = new MockAdapter(api);
   store.connect.mockResolvedValue({
-    offers: [{ ...product, price: 'SAR 380', purchase: store.purchase }],
+    offers: [{ ...product, price: '1,000,000 SYP', purchase: store.purchase }],
     restore: store.restore,
   });
 });
@@ -85,7 +86,7 @@ it('reserves, buys once and shows the server-confirmed plan with renewal managem
     return [200, { verified: true }];
   });
   mount();
-  fireEvent.click(await screen.findByRole('button', { name: /SAR 380/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /1,000,000 SYP/ }));
   expect(await screen.findByRole('link', { name: /Manage renewal/ })).toHaveAttribute(
     'href',
     'https://play.google.com/store/account/subscriptions',
@@ -97,6 +98,19 @@ it('reserves, buys once and shows the server-confirmed plan with renewal managem
   });
   expect(mock.history.post[2].url).toBe(endpoint + '/verify');
   expect(screen.getByText('Pro')).toBeVisible();
+});
+it('stops before purchase when the reservation returns a changed price for the same product', async () => {
+  localStorage.setItem('hsm.lang', 'en');
+  const changed = {
+    ...market,
+    store: { ...market.store, products: [{ ...product, annualPriceSyp: 1_500_000 }] },
+  };
+  mock.onPost(endpoint).replyOnce(200, market).onPost(endpoint).reply(200, changed);
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: /1,000,000 SYP/ }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/unconfirmed/));
+  expect(store.purchase).not.toHaveBeenCalled();
+  expect(mock.history.post.some((call) => call.url === endpoint + '/verify')).toBe(false);
 });
 it('does not present a failed restoration as a verified grant', async () => {
   localStorage.setItem('hsm.lang', 'en');

@@ -1,5 +1,6 @@
 import type { StaffWorkItem } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
+import { formatSyp } from '../annual-plans/pricing';
 import { localTime, nameByRole } from './staff-copy';
 
 const labels: Record<string, [string, string]> = {
@@ -20,7 +21,7 @@ const labels: Record<string, [string, string]> = {
   campaign: ['الحملة', 'Campaign'],
   clicks: ['النقرات', 'Clicks'],
   signups: ['التسجيلات', 'Sign-ups'],
-  amountUsd: ['المبلغ بالدولار', 'Amount (USD)'],
+  amountSyp: ['المبلغ', 'Amount'],
   method: ['الطريقة', 'Method'],
   roles: ['الأدوار', 'Roles'],
   createdAt: ['تاريخ الإنشاء', 'Created'],
@@ -81,6 +82,8 @@ export function WorkState({ value }: { value: string }) {
   ) : null;
 }
 function display(label: string, value: string, ar: boolean) {
+  if (label === 'amountSyp')
+    return /^\d+$/u.test(value) ? formatSyp(Number(value), ar ? 'ar' : 'en') : '—';
   if (label === 'roles')
     return value
       .split(',')

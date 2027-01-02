@@ -24,7 +24,6 @@ const config = {
   qrImageUrl,
   instructionsAr: '',
   instructionsEn: '',
-  sypPerUsd: 12000,
 };
 const method = {
   ...config,
@@ -199,11 +198,25 @@ describe('private annual QR destinations', () => {
     expect(objects.deleteObject).not.toHaveBeenCalled();
     const { data } = db.shamCashGatewayConfig.updateMany.mock.calls[0][0];
     db.annualPlanAudit.findMany.mockResolvedValue([
-      { previous: config, next: data.value, createdAt: new Date() },
+      {
+        previous: {
+          ...config,
+          sypPerUsd: 12000,
+          instructionsEn: 'Pay USD 80',
+          instructionsAr: 'حوّل ٨٠ دولار',
+        },
+        next: data.value,
+        createdAt: new Date(),
+      },
+      { previous: null, next: { code: 'pro', annualPriceUsd: 80 }, createdAt: new Date() },
     ]);
     const catalog = await service.adminCatalog();
     expect(catalog.shamCash.qrImageUrl).toEqual(qrImageUrl);
-    expect(JSON.stringify(catalog.history)).not.toMatch(/data:image|b2-annual-qr/u);
+    expect(JSON.stringify(catalog.history)).not.toMatch(
+      /data:image|b2-annual-qr|annualPriceUsd|sypPerUsd/u,
+    );
+    expect(catalog.history[0].previous).toMatchObject({ instructionsEn: '', instructionsAr: '' });
+    expect(catalog.history[1].next).toEqual({ code: 'pro' });
   });
 
   it('never sends unapproved images to storage or publishes a truncated upload', async () => {

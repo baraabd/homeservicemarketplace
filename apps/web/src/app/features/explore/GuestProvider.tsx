@@ -1,3 +1,4 @@
+import { formatSyp, hasAnnualPrice } from '../annual-plans/pricing';
 import { nativeRuntime } from '../../../runtime/environment';
 import type { PublicAnnualPlan } from '@homeservicemarketplace/contracts';
 import { useQuery } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { invitationTarget } from '../programs/programs';
 import { Link, useLocation } from 'react-router';
 import { api } from '../../../lib/api';
 import { useLang } from '../../i18n/LanguageContext';
-import { planName, usd } from '../annual-plans/display';
+import { planName } from '../annual-plans/display';
 import { planBenefits } from '../annual-plans/plan-benefits';
 
 import {
@@ -26,13 +27,15 @@ function PublicPlans() {
   const ar = lang === 'ar';
   const plans = useQuery({
     queryKey: ['services', 'annual-plans'],
-    queryFn: async ({ signal }) =>
-      (
-        await api.get<PublicAnnualPlan[]>('/v1/services/annual-plans', {
-          signal,
-          withCredentials: false,
-        })
-      ).data,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<PublicAnnualPlan[]>('/v1/services/annual-plans', {
+        signal,
+        withCredentials: false,
+      });
+      if (!Array.isArray(data) || !data.every(hasAnnualPrice))
+        throw new Error('Invalid public plans');
+      return data;
+    },
     staleTime: 60_000,
     retry: false,
   });
@@ -56,10 +59,12 @@ function PublicPlans() {
               <span className="block text-lg">
                 <bdi className="min-w-0 flex-1 break-words">{planName(plan, lang)}</bdi>
               </span>
-              <bdi dir="ltr" className="text-3xl text-pv-accent">
-                {usd(plan.annualPriceUsd)}
-              </bdi>
-              <small>{ar ? ' سنويًا' : ' per year'}</small>
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <bdi className="text-xl tabular-nums text-pv-accent sm:text-2xl">
+                  {formatSyp(plan.annualPriceSyp, lang)}
+                </bdi>
+                <small className="text-pv-muted">{ar ? 'سنويًا' : 'per year'}</small>
+              </span>
             </h3>
             <dl className="divide-y divide-pv-border border-t border-pv-border px-4 text-pv-body">
               {planBenefits(plan, lang).map(({ label, value }) => (
@@ -75,8 +80,8 @@ function PublicPlans() {
       {plans.isSuccess && (
         <p className="text-pv-label text-pv-muted">
           {ar
-            ? 'الأسعار بالدولار الأمريكي للسنة. يعتمد توفّر الباقات على منطقة عملك وحالة حسابك.'
-            : 'Annual prices in USD. Availability depends on your service area and account status.'}
+            ? 'الأسعار السنوية بالليرة السورية. يعتمد توفّر الباقات على منطقة عملك وحالة حسابك.'
+            : 'Annual prices in SYP. Availability depends on your service area and account status.'}
         </p>
       )}
     </ProviderSection>

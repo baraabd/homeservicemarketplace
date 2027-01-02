@@ -21,7 +21,6 @@ const shamCash: ShamCashConfig = {
   instructionsEn: '',
   qrImageUrl: '',
   recipientLabel: '',
-  sypPerUsd: null,
 };
 const payment = {
   ...newMethod('SA', 'LINK', 'مدى', 'mada'),
@@ -29,7 +28,7 @@ const payment = {
   enabled: true,
   version: 7,
   recipientLabel: 'Operator',
-  checkoutUrl: 'https://payments.example.test/{plan}?usd={amount}',
+  checkoutUrl: 'https://payments.example.test/{plan}?syp={amountSyp}',
 };
 let mock: MockAdapter;
 let client: QueryClient;
@@ -189,7 +188,7 @@ describe('Annual payment settings', () => {
     expect(screen.getByText(/Purchases are paused here/)).toBeVisible();
   });
 
-  it('protects hosted links and requires an indicative rate for a Syrian pound template', async () => {
+  it('protects hosted links and accepts only the SYP amount template with no exchange rate', async () => {
     await start();
     fireEvent.click(button('Paymera'));
     expect(screen.getByLabelText('Enable method in this country')).not.toBeChecked();
@@ -200,14 +199,17 @@ describe('Annual payment settings', () => {
       'https://user:pass@example.test',
       'https://buy.stripe.com/x',
       'https://example.test/{invalid}',
+      'https://example.test/?price={amount}',
     ]) {
       fill('Approved checkout URL', invalid);
       expect(button('Save changes')).toBeDisabled();
     }
+    fill('Approved checkout URL', 'https://payments.example.test/{plan}?currency=USD');
+    expect(button('Save changes')).toBeDisabled();
+    expect(screen.getByText(/link in SYP only/)).toHaveAttribute('role', 'alert');
     const checkoutUrl = 'https://payments.example.test/{plan}?total={amountSyp}';
     fill('Approved checkout URL', checkoutUrl);
-    expect(button('Save changes')).toBeDisabled();
-    fill('SYP per USD (optional)', '120');
+    expect(screen.queryByLabelText(/exchange rate|per USD/i)).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
     expect(await save()).toEqual({
       method: {
@@ -215,7 +217,6 @@ describe('Annual payment settings', () => {
         enabled: true,
         recipientLabel: 'Operator',
         checkoutUrl,
-        sypPerUsd: 120,
       },
       reason: 'Approved for testing',
     });

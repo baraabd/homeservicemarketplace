@@ -1,10 +1,11 @@
+import { formatSyp } from './pricing';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ChevronDown, ExternalLink, ReceiptText } from 'lucide-react';
 import type { AnnualPlan } from '@homeservicemarketplace/contracts';
 import { useLang } from '../../i18n/LanguageContext';
 import type { Proof } from './annual-plans.api';
-import { codeLabel, dateLabel, usd } from './display';
+import { codeLabel, dateLabel } from './display';
 import { PlanMedal, TransferDetails, TransferStatus } from './PlanCard';
 import { ReceiptInspection } from './ReceiptInspection';
 import './payment-review.css';
@@ -117,7 +118,7 @@ function PurchaseDetails({ proof }: { proof: Proof }) {
           <div>
             <dt>{ar ? 'المبلغ المطلوب' : 'Amount due'}</dt>
             <dd>
-              <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
+              <bdi>{formatSyp(proof.amountSyp, lang)}</bdi>
             </dd>
           </div>
         </dl>
@@ -185,7 +186,7 @@ export function PaymentReview({
             <span id={`purchase-${proof.id}`}>
               <strong>
                 <bdi>{proof.providerName}</bdi> · {codeLabel(proof.planCode, plans, lang)} ·{' '}
-                <bdi dir="ltr">{usd(proof.amountUsd)}</bdi>
+                <bdi>{formatSyp(proof.amountSyp, lang)}</bdi>
               </strong>
               <span className="ap-hint">
                 {method && (

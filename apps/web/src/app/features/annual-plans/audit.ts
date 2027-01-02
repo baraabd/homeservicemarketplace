@@ -1,10 +1,12 @@
-import type {
-  AnnualPlan,
-  AnnualPaymentMethod,
-  ShamCashConfig,
+import { formatSyp } from './pricing';
+import {
+  isSypPaymentText,
+  type AnnualPlan,
+  type AnnualPaymentMethod,
+  type ShamCashConfig,
 } from '@homeservicemarketplace/contracts';
 import { kindLabel } from './payment-settings';
-import { directoryLabels, usd, type Lang } from './display';
+import { directoryLabels, type Lang } from './display';
 
 type Field = Exclude<keyof AnnualPlan | keyof AnnualPaymentMethod, 'code' | 'version' | 'id'>;
 const labels: Record<Field, [string, string]> = {
@@ -18,7 +20,7 @@ const labels: Record<Field, [string, string]> = {
   nameAr: ['الاسم بالعربية', 'Arabic name'],
   nameEn: ['الاسم بالإنجليزية', 'English name'],
   isActive: ['متاحة للاشتراك', 'Open for subscription'],
-  annualPriceUsd: ['السعر السنوي', 'Annual price'],
+  annualPriceSyp: ['السعر السنوي', 'Annual price'],
   serviceCommissionSyp: ['عمولة الخدمة بالليرة السورية', 'Service commission in SYP'],
   maxSpecialties: ['حد التخصصات', 'Specialty limit'],
   specialtyApprovalMode: ['مراجعة التخصص', 'Specialty review'],
@@ -40,7 +42,6 @@ const labels: Record<Field, [string, string]> = {
   recipientLabel: ['حساب المستلم', 'Recipient account'],
   instructionsAr: ['تعليمات التحويل بالعربية', 'Arabic instructions'],
   instructionsEn: ['تعليمات التحويل بالإنجليزية', 'English instructions'],
-  sypPerUsd: ['ليرات سورية لكل دولار', 'SYP per USD'],
 };
 
 export function changedFields(
@@ -50,12 +51,18 @@ export function changedFields(
 ) {
   const ar = lang === 'ar';
   const format = (key: Field, value: unknown) => {
+    if (
+      (key === 'instructionsAr' || key === 'instructionsEn') &&
+      typeof value === 'string' &&
+      !isSypPaymentText(value)
+    )
+      return ar ? 'تعليمات سابقة' : 'Previous instructions';
     if (key === 'kind' && value) return kindLabel(value as AnnualPaymentMethod['kind'], lang);
     if (key === 'officePhotos' && Array.isArray(value)) return value.length.toLocaleString(lang);
     if (key === 'checkoutUrl' && typeof value === 'string' && URL.canParse(value))
       return new URL(value).host;
     if (key === 'qrImageUrl' && value) return ar ? 'صورة QR' : 'QR image';
-    if (key === 'annualPriceUsd' && typeof value === 'number') return usd(value);
+    if (key === 'annualPriceSyp' && typeof value === 'number') return formatSyp(value, lang);
     if (key === 'maxRadiusKm' && value === null) return ar ? 'كامل المدينة' : 'Citywide';
     if (key === 'maxSpecialties' && value === null) return ar ? 'بلا حد' : 'Unlimited';
     if (key === 'directoryTier' && value)

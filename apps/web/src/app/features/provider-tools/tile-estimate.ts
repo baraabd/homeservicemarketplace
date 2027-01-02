@@ -6,7 +6,7 @@ export const tileFields = {
   length: { min: 1, max: 1_000, whole: false },
   width: { min: 1, max: 1_000, whole: false },
   perBox: { min: 1, max: 10_000, whole: true },
-  boxPrice: { min: 0, max: 9_999.99, whole: false },
+  boxPrice: { min: 0, max: 1_000_000_000, whole: true },
 } as const;
 
 export type TileField = keyof typeof tileFields;
@@ -46,12 +46,12 @@ export function estimateTiles(input: TileInputs) {
   if (invalid.length) return { invalid, result: null };
 
   // Integer arithmetic prevents rounding up an exact multiple by one tile.
-  // Area is in 0.01 m², dimensions in 0.01 cm, and price in cents. The
-  // field bounds keep all products below Number.MAX_SAFE_INTEGER.
+  // Area is in 0.01 m² and dimensions are in 0.01 cm.
   const hundredths = (n: number) => Math.round(n * 100);
   const tileArea = hundredths(length) * hundredths(width);
   const tiles = Math.ceil((hundredths(area) * 10_000 * (100 + waste)) / tileArea);
   const boxes = Math.ceil(tiles / perBox);
-  const cost = boxPrice === null ? null : (boxes * hundredths(boxPrice)) / 100;
+  // Whole-pound totals can exceed Number.MAX_SAFE_INTEGER on large projects.
+  const cost = boxPrice === null ? null : BigInt(boxes) * BigInt(boxPrice);
   return { invalid, result: { tiles, boxes, packedTiles: boxes * perBox, cost } };
 }

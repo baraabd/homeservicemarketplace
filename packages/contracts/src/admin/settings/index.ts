@@ -70,8 +70,8 @@ export const ADMIN_SETTINGS_SCHEMA: readonly AdminSettingFieldSchema[] = [
     key: 'default_currency',
     type: 'currency',
     description:
-      'Not read by the platform. New bids are priced in SAR by server policy (K02, hsm.amount-unit.v1); changing this value changes nothing. There is no conversion.',
-    default: 'USD',
+      'Annual plan prices and quotes for services in Syria are in Syrian pounds (SYP). The server enforces the currency.',
+    default: 'SYP',
     inEffect: false,
   },
   {

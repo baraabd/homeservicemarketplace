@@ -16,7 +16,6 @@ const shamCash: ShamCashConfig = {
   qrImageUrl: 'data:image/png;base64,' + walletImage,
   instructionsAr: 'تحقق من المستلم',
   instructionsEn: 'Verify recipient',
-  sypPerUsd: 100,
 };
 const shamCashMethod = {
   ...shamCash,
@@ -35,7 +34,7 @@ const current: AnnualPlan = {
   isActive: true,
   nameAr: 'المجانية',
   nameEn: 'Free',
-  annualPriceUsd: 0,
+  annualPriceSyp: 0,
   serviceCommissionSyp: 0,
   maxSpecialties: 1,
   specialtyApprovalMode: 'admin_low_priority',
@@ -58,7 +57,7 @@ const silver: AnnualPlan = {
   code: 'pro',
   nameAr: 'الفضية',
   nameEn: 'Silver',
-  annualPriceUsd: 80,
+  annualPriceSyp: 1_000_000,
   maxSpecialties: 3,
   maxConcurrentActiveJobs: 3,
   specialtyApprovalMode: 'ai_auto',
@@ -78,7 +77,7 @@ const plans: AnnualPlan[] = [
     code: 'pro_plus',
     nameAr: 'الذهبية',
     nameEn: 'Gold',
-    annualPriceUsd: 100,
+    annualPriceSyp: 1_500_000,
     maxRadiusKm: 15,
     directoryTier: 'certified_craftsman_plus',
     directBookingEnabled: true,
@@ -90,7 +89,7 @@ const plans: AnnualPlan[] = [
     code: 'business',
     nameAr: 'الورش والشركات',
     nameEn: 'Workshops & companies',
-    annualPriceUsd: 120,
+    annualPriceSyp: 1_800_000,
     maxRadiusKm: null,
     maxSpecialties: null,
     directoryTier: 'certified_workshop',
@@ -102,6 +101,20 @@ const plans: AnnualPlan[] = [
   },
 ];
 
+for (const lang of ['ar', 'en'] as const) {
+  test(`Guest sees only Syrian-pound annual prices in ${lang}`, async ({ page }) => {
+    await seedLanguage(page, lang);
+    await stubApi(page, { extra: { '/v1/services/annual-plans': plans } });
+    await page.goto('/explore/pro');
+    const currency = lang === 'ar' ? 'ليرة سورية' : 'SYP';
+    for (const amount of ['0', '1,000,000', '1,500,000', '1,800,000']) {
+      await expect(page.getByText(`${amount} ${currency}`, { exact: true })).toBeVisible();
+    }
+    await expect(page.locator('body')).not.toContainText(/USD|دولار|\$/i);
+    await expectNoHorizontalPageOverflow(page);
+  });
+}
+
 const pendingShamCash = {
   id: 'receipt-1',
   providerName: 'هالة',
@@ -112,8 +125,7 @@ const pendingShamCash = {
   planCode: silver.code,
   planVersion: silver.version,
   transactionRef: 'BROWSER-123',
-  amountUsd: silver.annualPriceUsd,
-  indicativeSypShown: 8000,
+  amountSyp: silver.annualPriceSyp,
   status: 'pending_review',
   adminNote: null,
   createdAt: '2026-12-01T10:00:00Z',
@@ -146,7 +158,7 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   let update: unknown;
   await page.route('**/v1/admin/annual-plans/pro', async (route) => {
     update = route.request().postDataJSON();
-    await route.fulfill({ json: { ...silver, annualPriceUsd: 12.5, version: 2 } });
+    await route.fulfill({ json: { ...silver, annualPriceSyp: 1_250_000, version: 2 } });
   });
   await page.goto('/admin/financials');
   await expect(page.getByRole('heading', { name: 'اشتراكات المهنيين' })).toBeVisible();
@@ -155,12 +167,12 @@ test('Arabic financial dashboard edits a versioned plan with native price valida
   await expect(page.getByRole('heading', { name: 'طلبات شراء الباقات' })).toBeVisible();
   await page.getByRole('button', { name: 'الباقات', exact: true }).click();
   await page.getByRole('button', { name: 'تعديل الفضية' }).click();
-  await page.getByLabel('السعر السنوي بالدولار').fill('12.50');
+  await page.getByLabel('السعر السنوي بالليرة السورية').fill('1250000');
   await page.getByLabel('سبب التعديل').fill('تحديث السعر');
   await expectNoHorizontalPageOverflow(page);
   await page.getByRole('button', { name: 'حفظ التغييرات' }).click();
   await expect(page.getByText('تم حفظ التغييرات وتسجيل الإصدار الجديد.')).toBeVisible();
-  expect(update).toEqual({ plan: { ...silver, annualPriceUsd: 12.5 }, reason: 'تحديث السعر' });
+  expect(update).toEqual({ plan: { ...silver, annualPriceSyp: 1_250_000 }, reason: 'تحديث السعر' });
 });
 
 test('Arabic Finance replaces the QR and shares only the new wallet code', async ({ page }) => {
@@ -313,7 +325,7 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   const upgrade = page.getByRole('button', { name: 'ترقية إلى الفضية' });
   await expect(upgrade).toBeVisible();
   await expect(page.getByRole('button', { name: 'ترقية إلى الورش والشركات' })).toBeVisible();
-  await expect(page.getByText('$120', { exact: true })).toBeVisible();
+  await expect(page.getByText('1,800,000 ليرة سورية', { exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expectNoHorizontalPageOverflow(page);
   await upgrade.click();
@@ -344,7 +356,7 @@ test('Arabic ShamCash checkout submits a multipart receipt for manual review wit
   expect(submitted).toContain(pendingShamCash.transactionRef);
   expect(submitted).toContain('name="methodId"\r\n\r\nshamcash');
   expect(submitted).toContain('filename="proof.png"');
-  expect(submitted).not.toContain('amountUsd');
+  expect(submitted).not.toContain('amountSyp');
   await page.getByRole('button', { name: 'عرض الإيصال', exact: true }).click();
   await expect(page.getByRole('button', { name: 'تكبير الإيصال' })).toBeEnabled();
   await expect(page.getByText(pendingShamCash.transactionRef).first()).toBeVisible();
@@ -445,7 +457,7 @@ test('Arabic Finance shows country purchases, enlarges the private receipt and v
       '/admin/annual-plans/payments/count': { count: 1 },
       '/admin/annual-plans/payments/receipt-1/analyze': {
         transactionRef: proof.transactionRef,
-        amountUsd: 82,
+        amountSyp: 1_020_000,
       },
       '/admin/annual-plans/payments': { proofs: [proof] },
       '/admin/annual-plans': { paymentMode: 'SANDBOX', plans, shamCash, history: [] },
@@ -472,17 +484,17 @@ test('Arabic Finance shows country purchases, enlarges the private receipt and v
   await expect(viewer).toBeHidden();
   await page.getByRole('button', { name: 'استخراج الأرقام من الإيصال' }).click();
   await expect(page.getByLabel('مرجع الدفعة الواردة')).toHaveValue(proof.transactionRef);
-  const amount = page.getByLabel('المبلغ المستلم بالدولار');
-  await expect(amount).toHaveValue('82');
+  const amount = page.getByLabel('المبلغ المستلم بالليرة السورية');
+  await expect(amount).toHaveValue('1020000');
   const submit = page.getByRole('button', { name: 'تسجيل الدفعة المستلمة' });
   await expect(submit).toBeDisabled();
-  await amount.fill('80');
+  await amount.fill('1000000');
   await expect(submit).toBeDisabled();
   await page.getByLabel(/راجعت الإيصال/).check();
   await expectNoHorizontalPageOverflow(page);
   await submit.click();
   await expect(page.getByText('تم تسجيل الإجراء.')).toBeVisible();
-  expect(settlement).toEqual({ transactionRef: proof.transactionRef, amountUsd: 80 });
+  expect(settlement).toEqual({ transactionRef: proof.transactionRef, amountSyp: 1_000_000 });
 });
 
 test('Arabic provider switches country payment methods and confirms the destination before leaving', async ({
@@ -564,7 +576,7 @@ test('Arabic provider switches country payment methods and confirms the destinat
   await page.getByRole('checkbox', { name: /تحقّقت من أن هذا الرابط/ }).check();
   await expect(destination).toHaveAttribute(
     'href',
-    'https://payments.example.test/pro_plus?amount=10000',
+    'https://payments.example.test/pro_plus?amount=1500000',
   );
   await expect(page.getByRole('button', { name: 'إرسال الإيصال للمراجعة' })).toBeDisabled();
   await expectNoHorizontalPageOverflow(page);
@@ -618,7 +630,7 @@ test('Arabic Finance verifies ShamCash against the company statement before inde
   await expect(page.getByText('قيد المراجعة اليدوية')).toBeVisible();
   await page.getByRole('button', { name: 'عرض الإيصال ومراجعته' }).click();
   await page.getByLabel('مرجع الدفعة الواردة').fill(proof.transactionRef);
-  await page.getByLabel('المبلغ المستلم بالدولار').fill('80');
+  await page.getByLabel('المبلغ المستلم بالليرة السورية').fill('1000000');
   const button = page.getByRole('button', { name: 'تسجيل الدفعة المستلمة' });
   await expect(button).toBeDisabled();
   const paidAt = '2026-11-30T12:23:54';
@@ -636,7 +648,7 @@ test('Arabic Finance verifies ShamCash against the company statement before inde
   expect(settlements).toEqual([
     {
       transactionRef: proof.transactionRef,
-      amountUsd: proof.amountUsd,
+      amountSyp: proof.amountSyp,
       paidAt: await page.evaluate((value) => new Date(value).toISOString(), paidAt),
       companyAccountVerified: true,
     },

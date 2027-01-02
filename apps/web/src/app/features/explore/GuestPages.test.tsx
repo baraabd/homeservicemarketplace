@@ -109,7 +109,7 @@ const plan: PublicAnnualPlan = {
   code: 'pro',
   nameEn: 'Silver',
   nameAr: 'الفضية',
-  annualPriceUsd: 80,
+  annualPriceSyp: 1_000_000,
   maxSpecialties: 3,
   maxRadiusKm: 10,
   mapDelayMinutes: 0,
@@ -120,11 +120,44 @@ const plan: PublicAnnualPlan = {
 };
 
 describe('professional visitor', () => {
+  it('lists every Arabic annual price in whole Syrian pounds with no alternate currency', async () => {
+    mock
+      .onGet(publicCatalog)
+      .reply(200, [
+        { ...plan, code: 'basic', nameAr: 'المجانية', annualPriceSyp: 0 },
+        plan,
+        { ...plan, code: 'pro_plus', nameAr: 'الذهبية', annualPriceSyp: 1_500_000 },
+        { ...plan, code: 'business', nameAr: 'الورش والشركات', annualPriceSyp: 1_800_000 },
+      ]);
+    visit('/explore/pro', 'ar');
+    await screen.findByText('الفضية');
+    for (const [name, price] of [
+      ['المجانية', '0'],
+      ['الفضية', '1,000,000'],
+      ['الذهبية', '1,500,000'],
+      ['الورش والشركات', '1,800,000'],
+    ]) {
+      const card = within(screen.getByText(name).closest('article')!);
+      expect(card.getByText(price + ' ليرة سورية')).toBeVisible();
+      expect(card.getByText('سنويًا')).toBeVisible();
+    }
+    expect(document.body).not.toHaveTextContent(/دولار|USD|\$/);
+  });
+
+  it('fails safely on a cached plan without a price in Syrian pounds', async () => {
+    mock
+      .onGet(publicCatalog)
+      .reply(200, [{ ...plan, annualPriceSyp: undefined, annualPriceUsd: 80 }]);
+    visit('/explore/pro');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load plans.');
+    expect(screen.queryByText('Silver')).toBeNull();
+  });
+
   it('compares public plans and estimates quantities on-device without any private APIs', async () => {
     mock.onGet(publicCatalog).reply(200, [plan]);
     visit('/explore/pro');
     fireEvent.click(await screen.findByText('Silver'));
-    expect(screen.getByText('$80')).toBeVisible();
+    expect(screen.getByText('1,000,000 SYP')).toBeVisible();
     expect(screen.getByText('10 km')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Useful tools' })).toHaveAttribute('href', '/tools');
     const tools = render(
@@ -137,14 +170,14 @@ describe('professional visitor', () => {
       ['Tile length (cm)', '60'],
       ['Tile width (cm)', '60'],
       ['Tiles per box', '4'],
-      ['Box price ($, optional)', '18'],
+      ['Box price (SYP, optional)', '180000'],
     ]) {
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     }
     expect(screen.getByText('16 (64 tiles)')).toBeVisible();
-    expect(screen.getByText('$288')).toBeVisible();
+    expect(screen.getByText('2,880,000 SYP')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    expect(screen.queryByText('$288')).toBeNull();
+    expect(screen.queryByText('2,880,000 SYP')).toBeNull();
     tools.unmount();
     expect(mock.history.get.map((call) => call.url).sort()).toEqual([offer, publicCatalog]);
     expect(mock.history.get.every((call) => call.withCredentials === false)).toBe(true);

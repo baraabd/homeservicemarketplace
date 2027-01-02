@@ -1,3 +1,4 @@
+import { MAX_ANNUAL_PRICE_SYP } from '@homeservicemarketplace/contracts';
 import type { Selection } from './action-input';
 import {
   ARTICLE_CATEGORIES,
@@ -133,13 +134,14 @@ export function ActionFields({ action, item }: Selection) {
             />
           </label>
           <label className="st-field">
-            {ar ? 'المبلغ بالدولار' : 'Amount in USD'}
+            {ar ? 'المبلغ بالليرة السورية' : 'Amount in SYP'}
             <input
-              name="amountUsd"
+              name="amountSyp"
               type="number"
-              step="0.01"
-              min="0.01"
-              max="100000"
+              inputMode="numeric"
+              step="1"
+              min="1"
+              max={MAX_ANNUAL_PRICE_SYP}
               required
               dir="ltr"
             />

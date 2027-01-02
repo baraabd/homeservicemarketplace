@@ -190,7 +190,7 @@ export function AdminPlanBuilderScreen({
       <div className="ap-row">
         <div>
           <h2>{ar ? 'اشتراكات المهنيين' : 'Provider subscriptions'}</h2>
-          <p className="ap-hint">{ar ? 'باقات سنوية بالدولار' : 'Annual plans in USD'}</p>
+          <p className="ap-hint">{ar ? 'باقات سنوية بالليرة السورية' : 'Annual plans in SYP'}</p>
         </div>
         <CommissionBadge />
       </div>

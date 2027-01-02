@@ -46,6 +46,8 @@ export type * from './technical-monitor';
 export type * from './annual-plans';
 export * from './billing';
 export {
+  MAX_ANNUAL_PRICE_SYP,
+  isSypPaymentText,
   isReservedAnnualGateway,
   validAnnualPaymentMethod,
   securePaymentUrl,

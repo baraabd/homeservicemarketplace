@@ -13,7 +13,7 @@ const now = new Date('2027-01-01T00:00:00Z');
 
 function resolved(code: AnnualPlanCode, providerId = sy.id): MarketplaceAccess {
   return {
-    plan: { code, annualPriceUsd: code === 'basic' ? 0 : 80, directBookingEnabled: false },
+    plan: { code, annualPriceSyp: code === 'basic' ? 0 : 1_000_000, directBookingEnabled: false },
     window: { providerId },
   } as MarketplaceAccess;
 }
@@ -36,7 +36,7 @@ describe('pre-bid inquiry entitlement', () => {
 
   it('never substitutes an unrelated subscription for missing or foreign annual access', async () => {
     const inconsistent = resolved('basic');
-    inconsistent.plan.annualPriceUsd = 100;
+    inconsistent.plan.annualPriceSyp = 1_000_000;
     expect(await canInquireBeforeBid(db, sy, inconsistent, now)).toBe(false);
     expect(await canInquireBeforeBid(db, sy, undefined, now)).toBe(false);
     expect(await canInquireBeforeBid(db, sy, resolved('pro', 'other'), now)).toBe(false);

@@ -45,6 +45,19 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ProviderCapabilityService } from '../provider/capability/provider-capability.service';
 import { RealtimeEventsPublisher } from '../realtime/realtime-events.publisher';
 
+/** A pending foreign quote cannot become a new Syrian booking.
+ * Keep accepted quotes in the original currency of the agreement. */
+function isStaleQuote(
+  request: { countryCode: string | null; currency: string | null },
+  bid: { status: string; currency: string },
+) {
+  return (
+    bid.status === 'PENDING' &&
+    (request.countryCode === 'SY' || request.currency === 'SYP') &&
+    bid.currency !== 'SYP'
+  );
+}
+
 @Injectable()
 export class BidsService {
   constructor(
@@ -84,7 +97,9 @@ export class BidsService {
       sort: (query.sort ?? 'recommended') as RepoSortKey,
     });
     return {
-      items: rows.map((row) => this.seekerBid(row, request.status, seekerUserId)),
+      items: rows
+        .filter((row) => !isStaleQuote(request, row))
+        .map((row) => this.seekerBid(row, request.status, seekerUserId)),
       // Slice 2.1 returns all bids in one envelope; pagination is a
       // future concern.
       nextCursor: null,
@@ -95,7 +110,7 @@ export class BidsService {
   async detail(seekerUserId: string, requestId: string, bidId: string): Promise<BidSummary> {
     const request = await this.requireOwnedRequest(seekerUserId, requestId);
     const row = await this.bids.findSeekerBid(requestId, bidId);
-    if (!row) {
+    if (!row || isStaleQuote(request, row)) {
       throw new AppError('NOT_FOUND', 'Bid not found.', 404);
     }
     return this.seekerBid(row, request.status, seekerUserId);
@@ -185,6 +200,11 @@ export class BidsService {
       }
       if (bid.status !== 'PENDING') {
         throw new AppError('CONFLICT', 'This bid is no longer accept-able.', 409);
+      }
+      if (isStaleQuote(request, bid)) {
+        throw new AppError('CONFLICT', 'A new offer in Syrian pounds is required.', 409, {
+          reason: 'REQUEST_CURRENCY_MISMATCH',
+        });
       }
 
       // 1c. R17-E (E-3) — the provider must be able to take NEW work now, not

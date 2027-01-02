@@ -12,15 +12,6 @@ export function codeLabel(code: AnnualPlanCode, plans: AnnualPlan[], lang: Lang)
   return plan ? planName(plan, lang) : code;
 }
 
-export function usd(amount: number) {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount);
-}
-
 export function dateLabel(iso: string, lang: Lang) {
   return new Intl.DateTimeFormat(lang, {
     dateStyle: 'medium',

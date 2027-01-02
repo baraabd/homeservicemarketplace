@@ -4,8 +4,9 @@ import type { AnnualPaymentMethod, AnnualPlan } from '@homeservicemarketplace/co
 import { RequestMediaGallery } from '../../components/ds/RequestMediaGallery';
 import { useLang } from '../../i18n/LanguageContext';
 import { countryName } from '../provider-onboarding-v2/copy/market-copy';
-import { kindLabel, methodName } from './payment-settings';
+import { kindLabel, methodName, validInstructions } from './payment-settings';
 import { securePaymentUrl } from './payment-method-media';
+import { hasAnnualPrice } from './pricing';
 
 import './checkout.css';
 
@@ -65,10 +66,9 @@ function HostedPayment({
   const { lang } = useLang();
   const ar = lang === 'ar';
   const [testDestination, setTestDestination] = useState(false);
-  if (method.checkoutUrl.includes('{amountSyp}') && !method.sypPerUsd) return null;
+  if (!hasAnnualPrice(plan) || !securePaymentUrl(method.checkoutUrl)) return null;
   const href = method.checkoutUrl
-    .replace(/\{amount\}/g, plan.annualPriceUsd.toFixed(2))
-    .replace(/\{amountSyp\}/g, String(Math.round(plan.annualPriceUsd * (method.sypPerUsd ?? 0))))
+    .replace(/\{amountSyp\}/g, String(plan.annualPriceSyp))
     .replace(/\{plan\}/g, encodeURIComponent(plan.code));
   if (!securePaymentUrl(href)) return null;
   return (
@@ -146,7 +146,7 @@ export function PaymentInstructions({
           </p>
         </>
       )}
-      {instructions && (
+      {instructions && validInstructions(method) && (
         <p className="ap-lines">
           <bdi>{instructions}</bdi>
         </p>

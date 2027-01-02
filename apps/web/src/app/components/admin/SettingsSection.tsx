@@ -229,8 +229,18 @@ export function SettingsSection({ lang }: { lang: string }) {
                 }}
               />
             ))}
+          {data.schema.some((field) => field.key === 'default_currency') && (
+            <div data-testid="setting-readonly-default_currency">
+              <p className="text-sm font-bold">{isAr ? 'عملة التسعير' : 'Pricing currency'}</p>
+              <p className="ar-muted">
+                {isAr
+                  ? 'أسعار الباقات السنوية وعروض الخدمات في سوريا بالليرة السورية (SYP).'
+                  : 'Annual plans and service quotes in Syria are priced in Syrian pounds (SYP).'}
+              </p>
+            </div>
+          )}
           {data.schema
-            .filter((field) => field.key !== 'auth.otpChannel')
+            .filter((field) => field.key !== 'auth.otpChannel' && field.key !== 'default_currency')
             .map((field) => (
               <FieldEditor
                 key={field.key}
@@ -322,8 +332,7 @@ function validateClient(field: AdminSettingFieldSchema, value: unknown): string 
       return null;
     }
     case 'currency':
-      if (typeof value !== 'string' || !/^[A-Z]{3}$/.test(value))
-        return 'Must be a 3-letter ISO code (e.g., USD).';
+      if (value !== 'SYP') return 'Use Syrian pounds (SYP).';
       return null;
     default:
       return null;

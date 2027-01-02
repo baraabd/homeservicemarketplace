@@ -219,7 +219,8 @@
 }
 .ap-price strong {
   color: var(--pv-text);
-  font-size: 1.95rem;
+  font-size: clamp(1.25rem, 6cqi, 1.625rem);
+  text-wrap: balance;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1.4;

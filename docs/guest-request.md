@@ -4,7 +4,7 @@
 
 The customer card on `/select` opens `/explore`. The professional card opens `/explore/pro`. Both retain an explicit sign-in action. Authenticated workspaces, admin pages and mutation endpoints still use the existing access checks.
 
-The public directory at `/explore/directory` uses the marketplace eligibility rules and returns an allowlist of public fields. The professional preview reads active annual plans and computes tile quantities locally. The estimate uses surface area, tile size, waste and whole boxes. An optional price gives the purchase cost in USD.
+The public directory at `/explore/directory` uses the marketplace eligibility rules and returns an allowlist of public fields. The professional preview reads active annual plans and computes tile quantities locally. The estimate uses surface area, tile size, waste and whole boxes. An optional box price gives the purchase cost in whole Syrian pounds (SYP). Annual plan prices on `/explore/pro` also use SYP.
 
 ## Ownership and publication
 

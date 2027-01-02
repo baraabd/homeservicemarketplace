@@ -103,6 +103,7 @@ export class StoreService {
               productId,
               nameAr,
               nameEn,
+              annualPriceSyp: plan.annualPriceSyp,
               maxConcurrentActiveJobs,
               maxSpecialties,
               maxRadiusKm,

@@ -42,7 +42,19 @@ const amountLabel =
   /(?:total |transfer |payment )?amount(?: paid| received)?|المبلغ(?: المحول| المستلم| المدفوع)?|مبلغ (?:التحويل|الحوالة|الدفع)/iu;
 const dateLike =
   /^(?:\d{1,4}[-./]\d{1,2}[-./]\d{1,4}|(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$/u;
-const usd = /^(?:USD|\$|دولار(?: [أا]مريكي)?) *| *(?:USD|\$|دولار(?: [أا]مريكي)?)$/iu;
+const syp = /^(?:SYP|ل\. ?س\.?|ليرة سورية) *| *(?:SYP|ل\. ?س\.?|ليرة سورية)$/iu;
+
+function receiptAmount(value: string) {
+  if (!syp.test(value)) return null;
+  const digits = value.replace(syp, '').trim();
+  // A single period could be a decimal point. Accept dotted grouping only
+  // with multiple complete groups, and never round an actual fraction.
+  const dotted = /^\d{1,3}(?:\.\d{3}){2,3}$/u.test(digits);
+  if (!dotted && !/^(?:\d{1,10}|\d{1,3}(?:,\d{3}){1,3})(?:[.٫]0{1,2})?$/u.test(digits)) return null;
+  const whole = dotted ? digits.replaceAll('.', '') : digits.replaceAll(',', '').split(/[.٫]/u)[0];
+  const result = settlementInput.shape.amountSyp.safeParse(Number(whole));
+  return result.success ? result.data : null;
+}
 
 function field(line: string, label: RegExp): string | null {
   const match = label.exec(line);
@@ -60,36 +72,38 @@ function single<T>(values: Set<T>) {
   return values.size === 1 ? [...values][0] : null;
 }
 
-/** Suggestions only. Ambiguous values, unlabeled numbers and non-USD amounts
+/** Suggestions only. Ambiguous values, unlabeled numbers and non-SYP amounts
  * must stay blank for the reviewer to check against the receiving account. */
 export function receiptSuggestions(text: string) {
   const references = new Set<string>();
   const amounts = new Set<number>();
+  let uncertainAmount = false;
   const normalized = text
     .normalize('NFKC')
     .replace(/\p{Bidi_Control}|\u0640|[\u064b-\u065f]/gu, '')
     .replace(/[٠-٩۰-۹]/gu, (digit) => String(digit.charCodeAt(0) & 15))
-    .replace(/٫/gu, '.')
     .replace(/٬/gu, ',');
   for (const raw of normalized.split(/\r?\n/u)) {
     if (raw.length > 256) continue;
     const line = raw
       .trim()
       .replace(/\s+/gu, ' ')
-      .replace(/\(USD\) *:?|USD *:/iu, 'USD ');
+      .replace(/\(SYP\) *:?|SYP *:/iu, 'SYP ');
     const ref = field(line, referenceLabel);
     if (ref && /\d/u.test(ref) && !dateLike.test(ref)) {
       const result = settlementInput.shape.transactionRef.safeParse(ref);
       if (result.success) references.add(result.data);
     }
     const value = field(line, amountLabel);
-    if (!value || !usd.test(value)) continue;
-    const digits = value.replace(usd, '').trim();
-    if (!/^(?:\d{1,6}|\d{1,3},\d{3})(?:\.\d{1,2})?$/u.test(digits)) continue;
-    const result = settlementInput.shape.amountUsd.safeParse(Number(digits.replace(',', '')));
-    if (result.success) amounts.add(result.data);
+    if (!value) continue;
+    const amount = receiptAmount(value);
+    if (amount === null) uncertainAmount = true;
+    else amounts.add(amount);
   }
-  return { transactionRef: single(references), amountUsd: single(amounts) };
+  return {
+    transactionRef: single(references),
+    amountSyp: uncertainAmount ? null : single(amounts),
+  };
 }
 
 export async function analyzeReceiptNumbers(bytes: Buffer) {
