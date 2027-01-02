@@ -3,6 +3,7 @@ import { nativeRuntime } from '../runtime/environment';
 import { isDedicatedSession, isStaffSession } from '../lib/staff-access';
 import { RuntimeLinks } from '../runtime/RuntimeLinks';
 import { isOffline as offlineSnapshot, observeConnectivity } from '../runtime/connectivity';
+import { NEIGHBORHOOD_REQUEST } from '../runtime/neighborhood-route';
 import {
   RequestEntryContext,
   createRequestEntryChannel,
@@ -460,7 +461,9 @@ function RootInner() {
 // language. LanguageProvider always gives an explicit stored preference priority.
 function isPublicLanding(path: string) {
   return (
-    path === '/' || /^\/(?:cities|about|press|faq|guides|tools|services|apps)(?:\/|$)/.test(path)
+    path === '/' ||
+    path.startsWith(NEIGHBORHOOD_REQUEST) ||
+    /^\/(?:cities|about|press|faq|guides|tools|services|apps)(?:\/|$)/.test(path)
   );
 }
 

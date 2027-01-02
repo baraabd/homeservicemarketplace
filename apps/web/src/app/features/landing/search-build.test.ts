@@ -28,6 +28,33 @@ describe('BAmrak static search documents', () => {
       expect(rewrite(path)).toBeUndefined();
   });
 
+  it('reserves the anonymous neighborhood endpoints ahead of general city and service paths', () => {
+    const proxies = Object.entries(publishingProxy('https://api.example.com'));
+    const rewrite = (path: string) =>
+      proxies.find(([rule]) => new RegExp(rule).test(path))?.[1].rewrite?.(path);
+    const base = '/cities/aleppo/neighborhoods';
+    expect(files['cities/aleppo.html']).toContain('href="/cities/aleppo/neighborhoods"');
+    const target = '/v1/neighborhood-pages/cities/aleppo';
+    for (const tail of ['', '/hamdaniya', '/hamdaniya/electrical']) {
+      expect(rewrite(base + tail + '/?ignored=yes')).toBe(target + tail);
+    }
+    expect(rewrite('/sitemap-neighborhoods.xml')).toBe('/v1/neighborhood-pages/sitemap');
+    for (const path of [
+      '/cities/aleppo',
+      '/cities/aleppo/ac-repair',
+      base + '/bad/extra/path',
+      base + '/bad%2fpath',
+      base + '/UPPER',
+      base + '/../private',
+    ])
+      expect(rewrite(path)).toBeUndefined();
+    const config = readFileSync('nginx.conf', 'utf8');
+    expect(config.indexOf('location ~ ^/(?:cities/[^/]+/neighborhoods')).toBeGreaterThan(0);
+    expect(config.indexOf('location ~ ^/(?:cities/[^/]+/neighborhoods')).toBeLessThan(
+      config.indexOf('location ~ ^/(cities'),
+    );
+  });
+
   it('generates one XML location per unique, curated page without account or duplicate URLs', () => {
     const xml = files['sitemap.xml'];
     expect(files['robots.txt']).toContain('Sitemap: ' + SITE + '/sitemap.xml');

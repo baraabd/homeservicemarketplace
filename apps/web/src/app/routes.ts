@@ -171,6 +171,10 @@ export const router = createBrowserRouter([
 
       // ── Public ──────────────────────────────────────────────────────
       {
+        path: 'r/customer/neighborhood/:city/:neighborhood/:service?',
+        Component: lazyPage(() => import('./features/landing/local/NeighborhoodRequest')),
+      },
+      {
         path: 'r/:surface?/:slug',
         loader: async ({ request, params }) => {
           const { smartDestination } = await import('../lib/tracking/resolve');

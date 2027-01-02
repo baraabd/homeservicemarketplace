@@ -5,6 +5,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { invitationDestination } from '../lib/provider-invitation';
 import { campaign } from '../lib/tracking/attribution';
 import { getChoice } from '../lib/tracking/consent';
+import { parseNeighborhoodRequest } from './neighborhood-route';
 
 // A build may accept one legacy namespace or the unified set. No surface
 // grants access to the underlying resource; routing and API guards still run.
@@ -21,6 +22,7 @@ export function appLink(raw: string, origin: string, surface: unknown): string |
   if (!origin || !origin.startsWith('https://') || !raw.startsWith(origin + '/')) return null;
   // Match before URL normalization to reject encoded and relative segments.
   const path = raw.slice(origin.length);
+  if (parseNeighborhoodRequest(path)) return accepts(surface, 'seeker') ? path : null;
   // Welcome messages link to a workspace root. Leave all authorization
   // and onboarding state decisions to the normal guarded route.
   if (path === '/home' || path === '/provider')
