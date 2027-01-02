@@ -34,7 +34,7 @@
           font-family: system-ui, sans-serif;
         "
       >
-        <div id="startup-loading" role="status">
+        <div id="startup-loading" role="status" data-nosnippet>
           <span class="startup-label">
             <span lang="ar" dir="rtl">جارٍ تحميل تطبيق بأمرك…</span>
             <span lang="en" dir="ltr">Loading BAmrak…</span>
@@ -54,18 +54,17 @@
             <div class="startup-dots" dir="ltr"><i></i><i></i><i></i></div>
           </div>
         </div>
-        <div id="startup-error" hidden>
-          <div role="alert">
-            <p lang="ar" dir="rtl">تعذّر بدء التطبيق. أعد تحميل الصفحة للمحاولة مجددًا.</p>
-            <p>The application could not start. Reload the page to try again.</p>
-          </div>
-          <button id="startup-retry" type="button">إعادة المحاولة / Retry</button>
+        <!-- The link works even if no entry script ran. It does not declare a failure. -->
+        <div class="startup-delayed" data-nosnippet>
+          <a href="" aria-label="تحديث الصفحة / Reload page">↻</a>
         </div>
-        <noscript
-          >Please enable JavaScript to use this application. يرجى تفعيل JavaScript.</noscript
-        >
+        <noscript>
+          <span data-nosnippet
+            >Please enable JavaScript to use this application. يرجى تفعيل JavaScript.</span
+          >
+        </noscript>
       </main>
     </div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script type="module" src="/src/startup-entry.ts"></script>
   </body>
 </html>

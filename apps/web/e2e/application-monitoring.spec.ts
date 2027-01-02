@@ -118,6 +118,65 @@ for (const [application, path, role] of [
   });
 }
 
+const bootstrapModule = /\/(?:src\/bootstrap\.tsx|assets\/bootstrap-[\w-]+\.js)(?:\?.*)?$/u;
+
+test.describe('public content without JavaScript', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the home, city and service documents stay linked without a loading overlay', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await expect(page.locator('#startup-loading')).toBeHidden();
+    await page.getByRole('link', { name: 'دليل المدن', exact: true }).click();
+    await page.locator('a[href="/cities/aleppo"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('خدمات منزلية في حلب');
+    await expect(page.locator('#startup-error, #startup-retry')).toHaveCount(0);
+    await page.locator('a[href="/cities/aleppo/ac-repair"]').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/تكييف.*حلب/);
+  });
+});
+
+test('a blocked entry script eventually reveals the homepage and a script-free reload link', async ({
+  page,
+}) => {
+  // Scripting is enabled so the noscript styles cannot hide the splash for us.
+  await page.route('**/*.js', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startup-error')).toHaveCount(0);
+  // Advance only the two fallback animations, leaving infinite decorative motion alone.
+  await page.evaluate(() => {
+    for (const animation of document.getAnimations()) {
+      if (
+        animation instanceof CSSAnimation &&
+        /startup-(uncover|offer-reload)/.test(animation.animationName)
+      ) {
+        animation.finish();
+      }
+    }
+  });
+  await expect(page.locator('#startup-loading')).toBeHidden();
+  await page.locator('article a[href="/cities"]').click({ trial: true });
+  const reload = page.getByRole('link', { name: 'تحديث الصفحة / Reload page' });
+  await expect(reload).toHaveAttribute('href', '');
+  await expect(reload).toBeVisible();
+});
+
+test('a failed production bootstrap leaves the public document readable and linked', async ({
+  page,
+}) => {
+  await page.route(bootstrapModule, (route) => route.abort());
+  await page.route('**/v1/technical/incidents/startup', (route) => route.abort());
+  await page.goto('/');
+  await expect(page.locator('#startup-error[data-nosnippet]')).toBeVisible();
+  await expect(page.locator('#startup-loading')).toBeHidden();
+  await expect(page.locator('article h1')).toHaveText(/بأمرك/);
+  const cities = page.getByRole('link', { name: 'دليل المدن', exact: true });
+  await expect(cities).toHaveAttribute('href', '/cities');
+  // An opaque loading overlay must not intercept clicks on the static links.
+  await cities.click({ trial: true });
+});
+
 test('a failed bootstrap sends only a fixed anonymous signal and leaves Retry available', async ({
   page,
 }) => {
@@ -129,9 +188,7 @@ test('a failed bootstrap sends only a fixed anonymous signal and leaves Retry av
       value: 'private-cookie',
     },
   ]);
-  await page.route(/\/(?:src\/bootstrap\.tsx|assets\/bootstrap-[\w-]+\.js)(?:\?.*)?$/u, (route) =>
-    route.abort(),
-  );
+  await page.route(bootstrapModule, (route) => route.abort());
   await page.route(startup, (route) => route.abort());
   const request = page.waitForRequest(startup);
   await page.goto('/provider/support?ticket=private-identifier');
