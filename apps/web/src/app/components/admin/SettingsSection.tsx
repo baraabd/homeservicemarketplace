@@ -1,3 +1,4 @@
+import { setupLink } from '../../features/passkeys/passkey-route';
 import { useMemo, useState } from 'react';
 import { Save, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router';
@@ -132,6 +133,21 @@ export function SettingsSection({ lang }: { lang: string }) {
   return (
     <div className="admin-review ar-stack">
       <IdentityScanSettings lang={lang} />
+      {isPrimaryAdmin(user) && (
+        <Link to={setupLink} className="ar-card ar-settings-link">
+          <ShieldCheck size={24} aria-hidden />
+          <div className="ar-stack">
+            <h2 className="ar-heading">
+              {isAr ? 'مفاتيح مرور المسؤول الرئيسي' : 'Administrator passkeys'}
+            </h2>
+            <p className="ar-muted">
+              {isAr
+                ? 'سجّل مفتاح مرور لتأكيد القرارات الحساسة وأضف مفتاحًا احتياطيًا.'
+                : 'Register a passkey for sensitive decisions and add a backup key.'}
+            </p>
+          </div>
+        </Link>
+      )}
       {isPrimaryAdmin(user) && (
         <Link to="/admin/settings/technical-team" className="ar-card ar-settings-link">
           <ShieldCheck size={24} aria-hidden />

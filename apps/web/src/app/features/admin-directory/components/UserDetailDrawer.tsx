@@ -4,7 +4,8 @@ import { BriefcaseBusiness, History, ShieldCheck, X } from 'lucide-react';
 import type { AdminUserSummary } from '@homeservicemarketplace/contracts';
 import { useAuth } from '../../../../lib/auth-provider';
 import { isDedicatedSession } from '../../../../lib/staff-access';
-import { roleManagementMode } from '../../../../lib/admin/primary-admin';
+import { setupLink } from '../../passkeys/passkey-route';
+import { isPrimaryAdmin, roleManagementMode } from '../../../../lib/admin/primary-admin';
 import { useLang } from '../../../i18n/LanguageContext';
 import { extractAuthError } from '../../../../lib/auth-errors';
 import {
@@ -18,7 +19,15 @@ import { StatusBadge } from '../../admin-provider-review/components/ReviewPrimit
 import { DirectoryError } from './DirectoryPrimitives';
 import { UserRoles } from './UserRoles';
 
-function AccountSecurity({ user, lang }: { user: AdminUserSummary; lang: ReviewLanguage }) {
+function AccountSecurity({
+  user,
+  lang,
+  owner,
+}: {
+  user: AdminUserSummary;
+  lang: ReviewLanguage;
+  owner: boolean;
+}) {
   const isAr = lang === 'ar';
   const contacts = [
     {
@@ -72,7 +81,15 @@ function AccountSecurity({ user, lang }: { user: AdminUserSummary; lang: ReviewL
           </div>
         ))}
         <div>
-          <dt>{isAr ? 'المصادقة متعددة العوامل' : 'Multi-factor authentication'}</dt>
+          <dt>
+            {user.isPrimaryAdmin
+              ? isAr
+                ? 'المصادقة متعددة العوامل عند تسجيل الدخول'
+                : 'Multi-factor authentication at sign-in'
+              : isAr
+                ? 'المصادقة متعددة العوامل'
+                : 'Multi-factor authentication'}
+          </dt>
           <dd>
             {user.mfaEnabled ? (isAr ? 'مفعّلة' : 'Enabled') : isAr ? 'غير مفعّلة' : 'Disabled'}
           </dd>
@@ -90,6 +107,18 @@ function AccountSecurity({ user, lang }: { user: AdminUserSummary; lang: ReviewL
           </dd>
         </div>
       </dl>
+      {user.isPrimaryAdmin && (
+        <p className="ar-muted">
+          {isAr
+            ? 'مفاتيح المرور لتأكيد القرارات الحساسة منفصلة عن المصادقة عند تسجيل الدخول.'
+            : 'Passkey confirmation for sensitive actions is separate from sign-in authentication.'}
+          {owner && (
+            <Link to={setupLink} className="ar-button ar-button-primary mt-2 w-full">
+              {isAr ? 'إدارة مفاتيح المرور' : 'Manage passkeys'}
+            </Link>
+          )}
+        </p>
+      )}
     </section>
   );
 }
@@ -232,7 +261,7 @@ export function UserDetailDrawer({
                   )}
                 </div>
               )}
-              <AccountSecurity user={user} lang={lang} />
+              <AccountSecurity user={user} lang={lang} owner={isSelf && isPrimaryAdmin(meUser)} />
               <UserRoles
                 user={user}
                 isAr={isAr}

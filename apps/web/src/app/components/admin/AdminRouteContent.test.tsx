@@ -60,7 +60,7 @@ function view(section: 'users' | 'dashboard') {
 describe('admin chart isolation', () => {
   it('does not request charts for users and keeps application statistics visible while charts load', async () => {
     const page = render(view('users'));
-    expect(screen.getByText('User directory')).toBeInTheDocument();
+    expect(await screen.findByText('User directory')).toBeInTheDocument();
     expect(charts.requested).toBe(false);
     page.rerender(view('dashboard'));
     expect(screen.getByTestId('approval-count-pendingReview').closest('a')).toHaveAttribute(

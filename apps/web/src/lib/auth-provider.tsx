@@ -1,6 +1,7 @@
 import { deviceLogoutPending, forgetSession } from '../runtime/session';
 import { attachTechnicalMonitoring } from './technical/technical-monitoring';
 import { attachCredentialFreeMonitoring } from './technical/technical-guest';
+import { isPrimaryAdmin } from './admin/primary-admin';
 import { isStaffSession } from './staff-access';
 import { isTechnicalOnlySession } from './technical-access';
 import { monitorQueryFailures } from './technical/technical-handled';
@@ -34,6 +35,7 @@ import {
 } from './auth-session-boundary';
 // Keep authenticated transport, polling and renewal out of the public selector.
 // Its startup must also work in workspaces with a legacy CommonJS Vite config.
+const OwnerApprovalDialog = lazy(() => import('../app/features/passkeys/OwnerApprovalDialog'));
 const SessionRealtime = lazy(() => import('./realtime/SessionRealtime'));
 
 // ─── Query client factory ────────────────────────────────────────────────────
@@ -336,6 +338,11 @@ function AuthProviderInner({ children }: { children: ReactNode }) {
         logoutState,
       }}
     >
+      {user?.id && isPrimaryAdmin(user) && !isError && logoutState !== 'pending' && (
+        <Suspense fallback={null}>
+          <OwnerApprovalDialog key={user.id} />
+        </Suspense>
+      )}
       {user?.id && !staffUser && (
         <Suspense fallback={null}>
           <SessionRealtime userId={user.id} technicalOnly={technicalUser} />

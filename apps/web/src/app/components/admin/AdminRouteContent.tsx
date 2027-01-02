@@ -2,7 +2,6 @@ import { lazy } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { AsyncBoundary } from '../../AsyncBoundary';
 import { useLang } from '../../i18n/LanguageContext';
-import { UsersSection } from '../../features/admin-directory/components/UsersSection';
 import { Headset, Scale } from 'lucide-react';
 import { AdminProviderCenter } from '../../features/admin-directory/AdminProviderCenter';
 import { AdminSectionNav } from './AdminSectionNav';
@@ -15,6 +14,11 @@ import { directoryReturn, type AdminRoute } from './admin-routes';
 import { useAuth } from '../../../lib/auth-provider';
 
 // Load each operational area only when selected.
+const UsersSection = lazy(() =>
+  import('../../features/admin-directory/components/UsersSection').then((module) => ({
+    default: module.UsersSection,
+  })),
+);
 const Team = lazy(() => import('../../features/staff/Team'));
 const MarketplaceRecord = lazy(() => import('./MarketplaceRecord'));
 const Catalog = lazy(() => import('./Catalog'));
@@ -186,7 +190,11 @@ export function AdminRouteContent({ route, desk }: { route: AdminRoute; desk?: D
         </AsyncBoundary>
       );
     case 'users':
-      return <UsersSection lang={lang} />;
+      return (
+        <AsyncBoundary>
+          <UsersSection lang={lang} />
+        </AsyncBoundary>
+      );
     case 'providers':
     case 'reviews':
     case 'identity-cases':

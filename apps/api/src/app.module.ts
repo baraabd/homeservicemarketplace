@@ -1,3 +1,4 @@
+import { OwnerPasskeysModule } from './modules/owner-passkeys/owner-passkeys.module';
 import { StaffWorkModule } from './modules/staff-work/staff-work.module';
 import { StaffManagementModule } from './modules/staff-management/staff-management.module';
 import { EditorialModule } from './modules/editorial/editorial.module';
@@ -188,6 +189,7 @@ import { TechnicalMonitorModule } from './modules/technical-monitor/technical-mo
     SupportModule,
     TechnicalMonitorModule,
     StaffManagementModule,
+    OwnerPasskeysModule,
     EditorialModule,
     StaffWorkModule,
     ProgramsModule,

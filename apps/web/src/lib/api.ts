@@ -16,7 +16,7 @@ import type {
   TechnicalIncidentReportResponse,
 } from '@homeservicemarketplace/contracts';
 import { AUTH_CONFIG_PATH } from './auth-policy-query';
-import type { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import type { AxiosError } from 'axios';
 import { authRequestScope, isLocallySignedOut } from './auth-session-boundary';
 import { accessWindow, recordAccessWindow } from './auth-access-window';
 import { withAuthCookieLock } from './auth-cookie-lock';
@@ -28,17 +28,21 @@ import {
   TECHNICAL_APPLICATION_HEADER,
   TECHNICAL_PAGE_HEADER,
 } from './technical/technical-events';
+import {
+  APPROVAL_HEADER,
+  handleOwnerApproval,
+  OWNER_KEYS_PATH,
+  type OwnerRequest,
+} from './owner-approval';
 import { createDocumentReadGate } from './document-read-gate';
 
 const CSRF_COOKIE_NAME = csrfCookieName(import.meta.env.VITE_AUTH_COOKIE_PREFIX);
 
-interface RetryableConfig extends InternalAxiosRequestConfig {
+interface RetryableConfig extends OwnerRequest {
   _retry?: boolean;
   _nativeSession?: boolean;
   _passiveIncident?: boolean;
-  _authScope?: string;
   _refreshGeneration?: number;
-  _csrfAtDispatch?: string;
   _technicalPage?: string | null;
   _technicalOperation?: 'avatar_upload';
   _startedAt?: number;
@@ -183,11 +187,16 @@ api.interceptors.request.use(async (config: RetryableConfig) => {
     requireCurrentScope(config);
   }
   config._refreshGeneration = refreshGeneration;
-  config._csrfAtDispatch = getCsrfToken();
+  const csrfAtDispatch = getCsrfToken();
+  if (config._ownerApproved && (!csrfAtDispatch || config._csrfAtDispatch !== csrfAtDispatch)) {
+    throw new axios.CanceledError('Session changed before approval');
+  }
+  config._csrfAtDispatch = csrfAtDispatch;
   // A suspended document may resume after expiry. Protect the first
   // action even when the proactive timer was paused or disabled.
   if (
     !config._retry &&
+    !config._ownerApproved &&
     config.url !== DELETE_ACCOUNT_PATH &&
     config.baseURL === API_BASE_URL &&
     (config.url?.startsWith('/v1/me/') || config.url === '/v1/media/presigned-url') &&
@@ -260,6 +269,8 @@ export const BROWSER_LOGOUT_PATH = '/v1/auth/refresh/logout';
 export const DELETE_ACCOUNT_PATH = '/v1/me/account';
 const NO_RETRY_PATHS = new Set([
   DELETE_ACCOUNT_PATH,
+  OWNER_KEYS_PATH + '/register/verify',
+  OWNER_KEYS_PATH + '/verify',
   mobileLogout,
   '/v1/auth/config',
   '/v1/auth/email/challenge',
@@ -348,7 +359,8 @@ function gatewayStatus(response: AxiosError['response']): number | undefined {
   return response.status;
 }
 
-function stripDeviceHeaders(config?: RetryableConfig) {
+function stripPrivateHeaders(config?: RetryableConfig) {
+  config?.headers.delete(APPROVAL_HEADER);
   config?.headers.delete('X-Tracking-Session');
   if (!config?._nativeSession) return;
   config.headers.delete('Authorization');
@@ -358,8 +370,10 @@ function stripDeviceHeaders(config?: RetryableConfig) {
 api.interceptors.response.use(
   async (response) => {
     const config = response.config as RetryableConfig;
-    stripDeviceHeaders(config);
+    stripPrivateHeaders(config);
     requireCurrentScope(config);
+    const approved = handleOwnerApproval(api, API_BASE_URL, getCsrfToken, response);
+    if (approved) return approved;
     if (
       config.baseURL === API_BASE_URL &&
       sessionResponses.has(config.url ?? '') &&
@@ -401,9 +415,13 @@ api.interceptors.response.use(
   },
   async (error: AxiosError) => {
     const config = error.config as RetryableConfig | undefined;
-    stripDeviceHeaders(config);
+    stripPrivateHeaders(config);
     requireCurrentScope(config);
     const url = config?.url ?? '';
+    if (error.response) {
+      const approved = handleOwnerApproval(api, API_BASE_URL, getCsrfToken, error.response);
+      if (approved) return approved;
+    }
 
     // The portfolio uploader owns transport reporting for its three stages,
     // including the signed PUT outside Axios. Do not also enqueue a generic
@@ -432,6 +450,7 @@ api.interceptors.response.use(
       !config ||
       (config.withCredentials === false && !config._nativeSession) ||
       config._passiveIncident ||
+      config._ownerApproved ||
       NO_RETRY_PATHS.has(url)
     ) {
       return Promise.reject(error);

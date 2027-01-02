@@ -168,8 +168,21 @@ it('protects the primary administrator from role edits and suspension', async ()
   target.isPrimaryAdmin = true;
   const dialog = await openDrawer();
   expect(dialog.getByText('Primary administrator')).toBeVisible();
+  expect(dialog.getByText('Multi-factor authentication at sign-in')).toBeVisible();
+  expect(dialog.queryByRole('link', { name: 'Manage passkeys' })).toBeNull();
   expect(dialog.getByText(/primary administrator is protected/)).toBeVisible();
   expect(dialog.queryByRole('button', { name: /Suspend|Activate|Add |Remove / })).toBeNull();
+});
+
+it('separates the owner’s decision passkeys from the sign-in MFA flag', async () => {
+  viewer.id = target.id;
+  target.isPrimaryAdmin = true;
+  const dialog = await openDrawer('ar');
+  expect(dialog.getByText('المصادقة متعددة العوامل عند تسجيل الدخول')).toBeVisible();
+  expect(dialog.getByRole('link', { name: 'إدارة مفاتيح المرور' })).toHaveAttribute(
+    'href',
+    '/admin/team#owner-passkeys',
+  );
 });
 
 it('never offers an administrator grant outside a pending review', async () => {

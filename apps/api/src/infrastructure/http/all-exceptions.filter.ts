@@ -10,7 +10,7 @@ import {
 import type { Request, Response } from 'express';
 
 import { AppConfigService } from '../../config/app-config.service';
-import { AppError, type AppErrorCode } from '../../shared/errors/app-error';
+import { AppError, OWNER_PASSKEY_ERRORS, type AppErrorCode } from '../../shared/errors/app-error';
 import { pathOnly } from '../logger/redaction';
 import { elapsedRequestMs } from '../telemetry/http-telemetry.middleware';
 import { safeRequestId } from './request-id.middleware';
@@ -24,6 +24,7 @@ import { AuthErrorCode } from '@homeservicemarketplace/contracts';
 // Only stable client protocol codes cross this boundary.
 const PUBLIC_HTTP_CODES = new Set<string>([
   ...Object.values(AuthErrorCode),
+  ...OWNER_PASSKEY_ERRORS,
   'VALIDATION_ERROR',
   'UNSUPPORTED_MEDIA_TYPE',
   'PAYLOAD_TOO_LARGE',

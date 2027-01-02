@@ -5,6 +5,7 @@ import type {
   StaffChangeInput,
   StaffAction,
 } from '@homeservicemarketplace/contracts';
+import { ApprovalCancelled } from '../../../lib/owner-approval';
 import { extractAuthError } from '../../../lib/auth-error-code';
 
 type Copy = [string, string];
@@ -105,6 +106,10 @@ const permissionLabels: Record<string, Copy> = {
 export const permissionName = (key: string, ar: boolean) =>
   permissionLabels[key]?.[ar ? 0 : 1] ?? key;
 export function staffError(error: unknown, ar: boolean) {
+  if (error instanceof ApprovalCancelled)
+    return ar
+      ? 'لم يُنفّذ القرار. اختر تعديل ثم راجعه مجددًا لتأكيده بمفتاح المرور.'
+      : 'This decision was not submitted. Select Edit and review it again to confirm with your passkey.';
   const { status } = extractAuthError(error);
   if (status === 401 || status === 403)
     return ar

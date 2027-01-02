@@ -318,6 +318,7 @@
             "RUN_DB_INTEGRATION",
             "RUN_DISPUTE_BROWSER",
             "RUN_DISPUTE_WORKER",
+            "RUN_OWNER_PASSKEY_BROWSER",
             "RUN_PROVIDER_BROWSER"
           ]
         },
@@ -1144,6 +1145,11 @@
     "RUN_DISPUTE_WORKER": {
       "owner": "R17-C disputes",
       "suites": ["apps/api/test/integration/dispute-worker-process.integration.spec.ts"],
+      "setBy": ["ci.yml#dispute-workspace"]
+    },
+    "RUN_OWNER_PASSKEY_BROWSER": {
+      "owner": "Primary administrator decision verification",
+      "suites": ["apps/api/test/integration/owner-passkeys-browser.integration.spec.ts"],
       "setBy": ["ci.yml#dispute-workspace"]
     },
     "RUN_PROVIDER_BROWSER": {

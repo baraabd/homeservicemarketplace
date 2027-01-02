@@ -1,0 +1,54 @@
+#owner-passkeys {
+  scroll-margin-block-start: var(--admin-header-offset, 8rem);
+}
+#owner-passkeys .st-pill {
+  gap: 7px;
+}
+#owner-passkeys .pk-item + .pk-item {
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--st-edge);
+}
+#owner-passkeys .pk-register {
+  align-items: flex-end;
+}
+.pk-register p {
+  width: 100%;
+}
+.pk-overlay {
+  z-index: 2100;
+}
+.pk-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 2101;
+  background: var(--st-paper);
+  width: min(calc(100% - 24px), 435px);
+  height: fit-content;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 22px;
+  padding: clamp(18px, 4vw, 26px);
+  box-shadow: 0 16px 70px #06142633;
+}
+.pk-route {
+  display: block;
+  margin-block-start: 6px;
+  color: var(--st-soft);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.pk-actions .st-btn {
+  flex: 1 1 auto;
+}
+@media (max-width: 560px) {
+  .pk-register .st-field,
+  .pk-register .st-btn {
+    flex-basis: 100%;
+  }
+  .pk-register input {
+    font-size: 16px;
+  }
+}
