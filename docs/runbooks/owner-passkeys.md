@@ -1,5 +1,7 @@
 # Primary administrator passkeys
 
+[دليل التفعيل للمدير الرئيسي](OWNER_PASSKEY_AR.md)
+
 ## Rollout and first use
 
 1. Confirm the [protected owner](initial-operator-bootstrap.md) is in place and the API's
@@ -41,6 +43,16 @@ Review `OWNER_PASSKEY_REGISTERED`, `OWNER_PASSKEY_VERIFIED`, `OWNER_DECISION_AUT
 assertions and approval headers out of logs and tickets. The database holds public
 credential material, usage metadata and temporary challenge state. The device handles
 local verification. The existing TOTP status is independent of this feature.
+
+## Release verification
+
+Confirm the deployable merge has the exact tree of the checked PR head when reusing the
+PR security verdict. If develop moves before merge, synchronize and rerun checks. Do not
+substitute a different tree or relax the evidence policy. Verify the release manifest
+points at the accepted develop commit before deploying. Run
+`node infra/bamrak/release/verify-live.cjs <sourceSha>` after both services are healthy.
+Confirm the protected owner state and enrollment status without registering a test
+credential in production.
 
 ## Loss and recovery
 
