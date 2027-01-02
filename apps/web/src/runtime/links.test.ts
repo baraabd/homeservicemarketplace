@@ -8,6 +8,31 @@ import apps from '../../mobile-apps.json';
 const origin = 'https://bamrak.example';
 
 describe('external destinations', () => {
+  it.each(['aleppo/hamdaniya', 'aleppo/hamdaniya-second/ac-repair'])(
+    'accepts a signed customer neighborhood handoff for %s but never a push destination',
+    (tail) => {
+      const path = '/r/customer/neighborhood/' + tail;
+      expect(appLink(origin + path, origin, 'seeker')).toBe(path);
+      expect(appLink(origin + path, origin, 'unified')).toBe(path);
+      expect(appLink(origin + path, origin, 'provider')).toBeNull();
+      expect(appLink(origin + '.evil.com' + path, origin, 'unified')).toBeNull();
+      expect(installedRoute(path, 'unified')).toBeNull();
+    },
+  );
+  it.each([
+    'aleppo',
+    'aleppo//electrical',
+    'aleppo/Hamdaniya',
+    'aleppo/hamdaniya--second',
+    'aleppo/hamdaniya/%2e%2e',
+    'aleppo/hamdaniya%2Fother',
+    'aleppo/hamdaniya/electrical/more',
+    'aleppo/hamdaniya?address=private',
+    'aleppo/hamdaniya#private',
+    'aleppo/' + 'a'.repeat(65),
+  ])('refuses noncanonical or augmented neighborhood paths %s', (tail) => {
+    expect(appLink(origin + '/r/customer/neighborhood/' + tail, origin, 'unified')).toBeNull();
+  });
   it.each([
     ['/home/bookings/abc', 'seeker'],
     ['/provider/messages/abc', 'provider'],

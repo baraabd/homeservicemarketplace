@@ -18,6 +18,7 @@ import ArticleLibrary, { type LibraryFilters } from './ArticleLibrary';
 import ArticlePreview from './ArticlePreview';
 import DraftFields from './DraftFields';
 import GuideImport from './GuideImport';
+import NeighborhoodReview from './NeighborhoodReview';
 import {
   articlePath,
   editorialEndpoint,
@@ -201,6 +202,7 @@ function Editor({ actorId, publisher }: Props) {
           }}
         />
       )}
+      {publisher && <NeighborhoodReview actorId={actorId} />}
       <div className="bm-editor-grid">
         <ArticleLibrary
           data={list.data}

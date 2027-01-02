@@ -1067,6 +1067,7 @@ model ServiceCategory {
   // moment its last child was deactivated.
   isLeaf Boolean @default(true)
 
+  neighborhoodPages     NeighborhoodSeoPage[]
   serviceRequests       ServiceRequest[]
   requestIntakes        RequestIntakeDraft[]
   providerProfiles      ProviderProfileServiceCategory[]
@@ -1104,6 +1105,9 @@ model ServiceRequestEvent {
 }
 
 model ServiceRequest {
+  /// Reserved for a verified location. Never inferred from a referral or a booking hint.
+  verifiedNeighborhoodId String?
+  verifiedNeighborhood   Neighborhood? @relation(fields: [verifiedNeighborhoodId], references: [id], onDelete: SetNull)
   targetProviderId  String?
   targetProvider    ProviderProfile?              @relation("DirectRequests", fields: [targetProviderId], references: [id], onDelete: Restrict)
   publicCode        String @unique @default(dbgenerated()) @db.VarChar(9)
@@ -1175,6 +1179,7 @@ model ServiceRequest {
   //                degrees, while the longitude bound widens with latitude.
   @@index([status, deletedAt, locationCityKey])
   @@index([status, deletedAt, locationLat, locationLng])
+  @@index([verifiedNeighborhoodId])
 }
 
 model Dispute {
@@ -2238,6 +2243,7 @@ model City {
   updatedAt   DateTime @updatedAt
 
   districts          District[]
+  seoRoutes          NeighborhoodSeoRoute[]
   providerAreas      ProviderServiceArea[]
   operatingProviders ProviderProfile[]        @relation("ProviderOperatingCity")
   workAreaChanges    ProviderWorkAreaChange[]
@@ -2280,9 +2286,84 @@ model Neighborhood {
 
   district      District              @relation(fields: [districtId], references: [id], onDelete: Cascade)
   providerAreas ProviderServiceArea[]
+  seoRoutes     NeighborhoodSeoRoute[]
+  seoPages      NeighborhoodSeoPage[]
+  verifiedRequests ServiceRequest[]
 
   @@unique([districtId, neighborhoodKey])
   @@index([districtId, isActive, sortOrder])
+}
+
+/// Renames retain the old city/slug pair and promote a new route in one transaction.
+/// A partial unique index allows at most one current route per neighborhood.
+model NeighborhoodSeoRoute {
+  cityId           String
+  neighborhoodSlug String   @db.VarChar(64)
+  neighborhoodId   String
+  isCurrent        Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  city         City         @relation(fields: [cityId], references: [id], onDelete: Restrict)
+  neighborhood Neighborhood @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+
+  @@id([cityId, neighborhoodSlug])
+  @@index([neighborhoodId])
+}
+
+/// One overview (NULL serviceCategoryId, partial unique index) plus service pages.
+/// Content timestamps are editorial. Infrastructure updates must not move sitemap lastmod.
+model NeighborhoodSeoPage {
+  id                        String    @id @default(cuid())
+  neighborhoodId            String
+  serviceCategoryId         String?
+  titleAr                   String
+  descriptionAr             String
+  contentAr                 String
+  titleEn                   String?
+  descriptionEn             String?
+  contentEn                 String?
+  guidanceAr                String?
+  guidanceSource            String?
+  guidanceAt                DateTime?
+  requestMessageAr          String?
+  adjacentSlugs             String[]  @default([])
+  isPublished               Boolean   @default(false)
+  acceptsRequests           Boolean   @default(false)
+  manualNoIndex             Boolean   @default(false)
+  qualityApprovedBy         String?
+  qualityApprovedAt         DateTime?
+  allowZeroProviderIndexing Boolean   @default(false)
+  zeroProviderApprovedBy    String?
+  zeroProviderApprovedAt    DateTime?
+  zeroProviderReason        String?
+  contentUpdatedAt          DateTime  @default(now())
+  publishedAt               DateTime?
+  removedAt                 DateTime?
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @default(now()) @updatedAt
+
+  neighborhood    Neighborhood     @relation(fields: [neighborhoodId], references: [id], onDelete: Restrict)
+  serviceCategory ServiceCategory?  @relation(fields: [serviceCategoryId], references: [id], onDelete: Restrict)
+  decisions       NeighborhoodSeoDecision[]
+
+  @@unique([neighborhoodId, serviceCategoryId])
+  @@index([serviceCategoryId])
+}
+
+/// The database records grants, changes and revocations from every writer.
+model NeighborhoodSeoDecision {
+  id                        BigInt    @id @default(autoincrement())
+  pageId                    String
+  allowZeroProviderIndexing Boolean
+  approvedBy                String?
+  approvedAt                DateTime?
+  reason                    String?
+  requestMessageAr          String?
+  changedAt                 DateTime  @default(now())
+
+  page NeighborhoodSeoPage @relation(fields: [pageId], references: [id], onDelete: Restrict)
+
+  @@index([pageId, changedAt])
 }
 
 /// Where a provider will actually travel, at whatever granularity they chose.

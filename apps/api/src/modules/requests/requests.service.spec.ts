@@ -99,6 +99,7 @@ function makeRequest(overrides: Partial<ServiceRequest> = {}): ServiceRequestWit
     scheduledAt: null,
     addressId: 'addr-1',
     locationCityKey: null,
+    verifiedNeighborhoodId: null,
     locationLat: null,
     locationLng: null,
     addressSnapshot: {
