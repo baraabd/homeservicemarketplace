@@ -61,6 +61,34 @@ export class EmailDeliveryRepository {
     });
   }
 
+  /** Issuance and resend already hold the account lock. Release old claims
+   * too, so a failed in-flight sender lookup cannot requeue a replaced code.
+   * This cannot recall an external send. Retain rows for the recipient limit. */
+  expirePendingOtp(
+    userId: string,
+    recipientHash: string,
+    template: string,
+    tx: PrismaTx,
+  ): Promise<{ count: number }> {
+    return tx.emailDelivery.updateMany({
+      where: {
+        userId,
+        recipientHash,
+        template,
+        category: 'AUTH',
+        status: { in: ['QUEUED', 'SENDING'] },
+      },
+      data: {
+        status: 'EXPIRED',
+        lastErrorClass: 'expired',
+        outcomeAt: new Date(),
+        envelope: null,
+        leasedBy: null,
+        leaseUntil: null,
+      },
+    });
+  }
+
   /** Claim one specific row for the post-commit first attempt.
    *
    *  A never-attempted row is claimable regardless of `nextAttemptAt`: that
