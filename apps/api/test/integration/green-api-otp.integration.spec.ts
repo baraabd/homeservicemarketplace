@@ -264,6 +264,28 @@ suite('GREEN-API OTP pipeline (isolated real PostgreSQL)', () => {
     expect(await prisma.emailDelivery.count({ where: { userId } })).toBe(2);
   });
 
+  it('cannot requeue a replaced code when its sender lookup fails after replacement', async () => {
+    const first = await enqueue();
+    let latest: Awaited<ReturnType<typeof enqueue>> | undefined;
+    fetcher.mockImplementationOnce(async () => {
+      latest = await enqueue();
+      return new Response(null, { status: 404 });
+    });
+    await delivery.dispatch(first.ticket);
+    if (!latest) throw new Error('The replacement was not issued during the sender check');
+    await expect(
+      prisma.emailDelivery.findUniqueOrThrow({ where: { id: first.ticket.deliveryId! } }),
+    ).resolves.toMatchObject({
+      status: 'EXPIRED',
+      leasedBy: null,
+      leaseUntil: null,
+      envelope: null,
+    });
+    await delivery.dispatch(latest.ticket);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.message).toContain(latest.challenge.rawCode);
+  });
+
   it('expires an unsent intent without calling the provider and rejects its expired challenge', async () => {
     const { challenge, ticket } = await enqueue();
     const expiredAt = new Date(Date.now() - 1000);

@@ -560,7 +560,7 @@ describe('DurableMailService.enqueue throttle', () => {
     const h = harness();
     const repo = h.repo as unknown as Record<string, jest.Mock>;
     repo.countRecent = jest.fn().mockResolvedValue(recent);
-    repo.expireQueuedOtp = jest.fn().mockResolvedValue({ count: 0 });
+    repo.expirePendingOtp = jest.fn().mockResolvedValue({ count: 0 });
     repo.insertIfAbsent = jest.fn().mockResolvedValue({ id: 'd1' });
     return { ...h, repo };
   }
@@ -702,7 +702,7 @@ describe('DurableMailService.enqueue throttle', () => {
       if (permitted) {
         expect(ticket.deliveryId).toBe('d1');
         expect(h.repo.insertIfAbsent).toHaveBeenCalledTimes(1);
-        expect(h.repo.expireQueuedOtp).toHaveBeenCalledWith(
+        expect(h.repo.expirePendingOtp).toHaveBeenCalledWith(
           'recipient',
           h.repo.insertIfAbsent.mock.calls[0][0].recipientHash,
           template,
@@ -710,7 +710,7 @@ describe('DurableMailService.enqueue throttle', () => {
         );
       } else {
         expect(ticket).toEqual({ deliveryId: null, intent: null });
-        expect(h.repo.expireQueuedOtp).not.toHaveBeenCalled();
+        expect(h.repo.expirePendingOtp).not.toHaveBeenCalled();
         expect(h.repo.insertIfAbsent).not.toHaveBeenCalled();
       }
     },

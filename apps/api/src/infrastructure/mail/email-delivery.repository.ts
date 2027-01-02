@@ -61,18 +61,31 @@ export class EmailDeliveryRepository {
     });
   }
 
-  /** Issuance and resend already hold the account lock. Retire only pending
-   * work for the replaced proof, preserving the rows for the recipient limit.
-   * An in-flight provider call owns its lease and cannot be recalled here. */
-  expireQueuedOtp(
+  /** Issuance and resend already hold the account lock. Release old claims
+   * too, so a failed in-flight sender lookup cannot requeue a replaced code.
+   * This cannot recall an external send. Retain rows for the recipient limit. */
+  expirePendingOtp(
     userId: string,
     recipientHash: string,
     template: string,
     tx: PrismaTx,
   ): Promise<{ count: number }> {
     return tx.emailDelivery.updateMany({
-      where: { userId, recipientHash, template, category: 'AUTH', status: 'QUEUED' },
-      data: { status: 'EXPIRED', lastErrorClass: 'expired', outcomeAt: new Date(), envelope: null },
+      where: {
+        userId,
+        recipientHash,
+        template,
+        category: 'AUTH',
+        status: { in: ['QUEUED', 'SENDING'] },
+      },
+      data: {
+        status: 'EXPIRED',
+        lastErrorClass: 'expired',
+        outcomeAt: new Date(),
+        envelope: null,
+        leasedBy: null,
+        leaseUntil: null,
+      },
     });
   }
 
