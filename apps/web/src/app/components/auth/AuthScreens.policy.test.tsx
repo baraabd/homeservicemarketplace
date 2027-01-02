@@ -10,7 +10,7 @@ afterEach(cleanup);
 
 describe('new login policy guard', () => {
   it.each(['pending', 'error'] as const)(
-    'blocks keyboard submission while %s even if a caller supplies email credentials',
+    'does not mount an email field while %s, then accepts keyboard submission',
     async (status) => {
       const onLogin = vi.fn().mockResolvedValue({
         challengeId: 'confirmed-email-challenge',
@@ -36,14 +36,14 @@ describe('new login policy guard', () => {
         </MemoryRouter>
       );
       const view = render(screenFor({ status, retry: vi.fn() }));
-      const email = screen.getByLabelText('Email Address');
-      fireEvent.change(email, { target: { value: 'draft@example.test' } });
-      expect(screen.getByRole('button', { name: 'Log In' })).toBeDisabled();
-      fireEvent.keyDown(email, { key: 'Enter' });
+      expect(screen.queryByLabelText('Email Address')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Log In' })).toBeNull();
+      expect(screen.getByRole(status === 'pending' ? 'status' : 'alert')).toBeVisible();
       expect(onLogin).not.toHaveBeenCalled();
 
       view.rerender(screenFor({ status: 'ready' }));
-      expect(screen.getByLabelText('Email Address')).toBe(email);
+      const email = screen.getByLabelText('Email Address');
+      fireEvent.change(email, { target: { value: 'draft@example.test' } });
       expect(screen.getByRole('button', { name: 'Log In' })).toBeEnabled();
       fireEvent.keyDown(email, { key: 'Enter' });
       await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));

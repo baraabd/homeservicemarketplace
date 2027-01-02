@@ -567,6 +567,7 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     const enqueue = s.delivery.enqueue.bind(s.delivery);
     const channel = jest.spyOn(s.channels, 'getChannel').mockResolvedValue('whatsapp');
     jest.spyOn(s.channels, 'getPublicConfig').mockImplementation(async () => ({
+      loginMode: await s.channels.getChannel(),
       otpChannel: await s.channels.getChannel(),
       whatsappAvailable: true,
     }));
@@ -616,6 +617,14 @@ suite('R04 account lifecycle invariants (real Postgres)', () => {
     expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
     const initialCode = capture.code();
     capture.channel.mockResolvedValue('email');
+    const changed = { status: 409, response: { code: 'AUTH_CHANNEL_CHANGED' } };
+    await expect(s.auth.resendOtp(f.challenge.challengeId, ctx)).rejects.toMatchObject(changed);
+    await expect(s.auth.verifyOtp(f.challenge.challengeId, initialCode, ctx)).rejects.toMatchObject(
+      changed,
+    );
+    expect(capture.captured).toHaveLength(1);
+    expect(await prisma.session.count({ where: { userId: f.user.id } })).toBe(0);
+    capture.channel.mockResolvedValue('whatsapp');
     await s.auth.resendOtp(f.challenge.challengeId, ctx);
     expect(capture.captured.at(-1)).toMatchObject({
       channel: 'whatsapp',
