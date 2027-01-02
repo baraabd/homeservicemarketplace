@@ -105,6 +105,8 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
 }) => {
   test.setTimeout(300_000);
   for (const lang of LANGS) {
+    const market = lang === 'ar' ? 'في سوريا.' : 'in Syria.';
+    const currency = lang === 'ar' ? 'بالليرة السورية' : 'Syrian pounds (SYP)';
     for (const width of WIDTHS) {
       const context = await browser.newContext({
         viewport: { width, height: 900 },
@@ -148,6 +150,10 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
           await expect(page.getByTestId('legal-draft-banner')).toHaveCount(0);
         }
         await noHorizontalOverflow(page);
+        if (id === 'terms') {
+          await expect(page.locator('body')).toContainText(market);
+          await expect(page.locator('body')).toContainText(currency);
+        }
         if (id !== 'operator') {
           await expect(page.locator('body')).toContainText(
             lang === 'ar' ? 'أو رقم واتساب' : 'or WhatsApp number',
@@ -177,6 +183,11 @@ test('V01 public selector, legal pages and consent dialog: 6 widths × EN/AR, no
         .click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText(market);
+      await expect(dialog).toContainText(currency);
+      await expect(dialog.getByTestId('legal-version')).toHaveText(
+        CURRENT_LEGAL_DOCUMENTS.TERMS_OF_SERVICE.version,
+      );
       await shot(page, `signup-dialog-${lang}-${width}`);
       await page.keyboard.press('Escape');
       await expect(dialog).toBeHidden();
@@ -218,7 +229,8 @@ test('C01 consent journey: policy links never toggle consent; values and returnT
   await page.goto('/provider/wallet');
   await expect(page).toHaveURL(/\/login/);
   await page.getByRole('button', { name: /sign up|create account/i }).click();
-  await page.locator('input').first().fill('Noura Alharbi');
+  // The outgoing login form can still own the first input during navigation.
+  await page.getByRole('textbox', { name: 'Full Name', exact: true }).fill('Noura Alharbi');
   await page.getByRole('button', { name: /next/i }).click();
   await page.locator('input[type="email"]').fill(email);
   const consent = page.getByRole('checkbox', {
